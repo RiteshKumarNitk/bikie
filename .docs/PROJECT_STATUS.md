@@ -66,7 +66,7 @@ what had actually shipped — that file's content is now merged into this matrix
 (Newest first — see `.docs/CHANGELOG.md` for full detail on each.)
 
 0. Rental Service Provider fleet + booking management (ADR-101), on branch
-   `claude/project-thread-yxi35m`, **not committed/pushed/deployed** — awaiting owner review.
+   `claude/project-thread-yxi35m`, PR #3 open, **not merged or deployed** — awaiting owner review.
    Backend: RENTAL-only new listings, bike edit, safe delete, owner booking transitions, renter
    cancel. Mobile: My bikes, Add/Edit bike, Bike bookings, renter "Cancel booking". Typechecks
    and unit-tests clean; **not exercised on a device or against a real database**. No migration.

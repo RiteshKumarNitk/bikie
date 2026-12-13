@@ -2,7 +2,7 @@
 
 ## 2026-12-13 — Rental Service Providers can manage bikes and bookings in the app (ADR-101)
 
-Not committed or deployed yet; typechecks and unit tests only, not tried on a device.
+PR #3, not merged or deployed yet; typechecks and unit tests only, not tried on a device.
 
 **Backend.** New listings via `POST /api/partner/bikes` now require a provider whose service is
 RENTAL (`WRONG_PARTNER_TYPE` otherwise); the slug is generated server-side. New
