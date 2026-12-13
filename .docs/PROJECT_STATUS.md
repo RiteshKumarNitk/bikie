@@ -66,8 +66,10 @@ what had actually shipped — that file's content is now merged into this matrix
 (Newest first — see `.docs/CHANGELOG.md` for full detail on each.)
 
 0. Bikes tab city picker + load more, and leaving a ride removes the rider from its chat (branch
-   `app-release-fixes`, PR #6, **not merged or deployed**, unit-tested only). Still open: hide bikes
-   of suspended/unpaid Service Providers; clean up chat memberships of riders who left earlier;
+   `app-release-fixes`, PR #6, **not merged or deployed**, unit-tested only). Bikes of suspended or
+   unpaid Service Providers are now hidden from riders; before deploy, check how many live bikes
+   this hides (owners without an active SP membership). Still open: clean up chat memberships of
+   riders who left earlier;
    mechanic services screen and Rider Community Groups UI in the app.
 
 0. iOS location fix (branch `claude/project-thread-7gmk2a`, not merged): one shared location

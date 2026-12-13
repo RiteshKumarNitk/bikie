@@ -29,9 +29,33 @@ function toSummary(bike: {
   };
 }
 
+/**
+ * Which bikes riders can see and book. A bike is public when it has no owner (platform/seed
+ * bikes), its owner is an admin, or its owner is a Service Provider who is not suspended and has an
+ * active Service Provider membership (same `status ACTIVE && endDate >= now` rule as
+ * `getActiveMembership`, which gates every `/api/partner/**` route — a provider who couldn't
+ * answer a booking request shouldn't be getting one). Renewing the plan or lifting the
+ * suspension makes the bikes visible again; nothing about the bike itself changes.
+ * The owner's own fleet list (`findBikesByOwner`) is deliberately NOT filtered.
+ */
+export function publicBikeWhere(now: Date = new Date()): Prisma.BikeWhereInput {
+  return {
+    OR: [
+      { ownerId: null },
+      { owner: { role: "ADMIN" } },
+      {
+        owner: {
+          NOT: { partner: { is: { verificationStatus: "SUSPENDED" } } },
+          partnerMembership: { some: { status: "ACTIVE", endDate: { gte: now } } },
+        },
+      },
+    ],
+  };
+}
+
 export async function findFeaturedBikes(limit: number) {
   const bikes = await prisma.bike.findMany({
-    where: { isFeatured: true },
+    where: { isFeatured: true, ...publicBikeWhere() },
     take: limit,
     orderBy: { createdAt: "desc" },
     include: { category: true },
@@ -55,12 +79,13 @@ export interface BikeSearchFilters {
 /** Raw per-city bike counts. City is free text typed by each provider, so the caller merges
  * spelling/casing variants ("Goa" vs "goa") — see catalog `mergeBikeCities`. */
 export async function countBikesByCity() {
-  const rows = await prisma.bike.groupBy({ by: ["city"], _count: { _all: true } });
+  const rows = await prisma.bike.groupBy({ by: ["city"], where: publicBikeWhere(), _count: { _all: true } });
   return rows.map((r) => ({ city: r.city, count: r._count._all }));
 }
 
 export async function searchBikes(filters: BikeSearchFilters) {
   const where: Prisma.BikeWhereInput = {
+    AND: [publicBikeWhere()],
     ...(filters.location && {
       OR: [
         { city: { contains: filters.location, mode: "insensitive" } },
@@ -103,8 +128,8 @@ export async function searchBikes(filters: BikeSearchFilters) {
 }
 
 export async function findBikeBySlug(slug: string) {
-  const bike = await prisma.bike.findUnique({
-    where: { slug },
+  const bike = await prisma.bike.findFirst({
+    where: { slug, ...publicBikeWhere() },
     include: { category: true, destination: true },
   });
   if (!bike) return null;
@@ -127,8 +152,8 @@ export async function findBikeBySlug(slug: string) {
 }
 
 export async function findBikeForBooking(id: string) {
-  const bike = await prisma.bike.findUnique({
-    where: { id },
+  const bike = await prisma.bike.findFirst({
+    where: { id, ...publicBikeWhere() },
     select: { id: true, pricePerDay: true, instantBooking: true },
   });
   if (!bike) return null;

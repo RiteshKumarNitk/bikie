@@ -104,8 +104,14 @@ bikes, from `GET /api/bikes/cities`, case/spacing variants merged). The picked c
 device and the tab opens on it next time; it is sent as `city` (exact, case-insensitive), separate
 from the free-text `location` search. The list loads 12 bikes a page and appends the next page on
 scroll or "Load more bikes" (before 2026-12-13 only the first 12 bikes were ever shown). Riders
-have no stored home city, so there is no automatic city on first open. Bikes of suspended or unpaid
-Service Providers are still listed (no `Bike.isActive` yet).
+have no stored home city, so there is no automatic city on first open.
+
+**Who riders see (since 2026-12-13, owner decision)**: bikes with no owner or an admin owner, and
+bikes of Service Providers who are not SUSPENDED and have an active Service Provider membership
+(`publicBikeWhere` in `bike.repository.ts`). Bikes of suspended or unpaid providers are hidden
+from search, featured, the city list, destination pages and bike detail, and can't be booked; they
+come back as soon as the plan is renewed or the suspension is lifted. The provider's own My bikes
+list is not filtered. No migration (relation filter, not a `Bike` column).
 
 **API endpoints**: `GET /api/bikes` (`city`, `location`, `category`, price, sort, `page`,
 `pageSize`), `GET /api/bikes/cities`, `GET /api/bikes/:id`, `POST /api/bookings`,

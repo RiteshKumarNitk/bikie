@@ -12,7 +12,12 @@ next time) and pagination with "Load more bikes" (before, only the first 12 bike
 longer see, send to or get pushes from the ride chat. Existing leftover memberships are not cleaned
 up (would need a data fix on the live database).
 
-**Tests.** `vitest` 685/685 (`mergeBikeCities`, leaveRide chat removal); new
+**Hidden bikes (owner decision).** Riders no longer see or book bikes of suspended Service
+Providers or ones without an active Service Provider membership (`publicBikeWhere`, applied to
+search, featured, cities, destination bikes, detail and booking). Ownerless and admin-owned bikes
+stay visible. No migration.
+
+**Tests.** `vitest` 687/687 (`mergeBikeCities`, leaveRide chat removal, `bike.repository.test.ts`); new
 `test/features/bikes/bike_list_provider_test.dart` (3); `flutter test` 1,190 passed; OpenAPI
 inventory regenerated (191 routes).
 
