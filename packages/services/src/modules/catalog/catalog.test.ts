@@ -15,6 +15,7 @@ import {
   DEFAULT_BIKE_SEARCH_PAGE,
   DEFAULT_BIKE_SEARCH_PAGE_SIZE,
   createCatalogModule,
+  mergeBikeCities,
 } from "./public";
 
 describe("catalog search defaults", () => {
@@ -26,6 +27,7 @@ describe("catalog search defaults", () => {
         search,
         findBySlug: vi.fn(async () => null),
         findByOwner: vi.fn(async () => []),
+        countByCity: vi.fn(async () => []),
       },
       destinations: {
         findPopular: vi.fn(async () => []),
@@ -52,6 +54,7 @@ describe("catalog search defaults", () => {
         search,
         findBySlug: vi.fn(async () => null),
         findByOwner: vi.fn(async () => []),
+        countByCity: vi.fn(async () => []),
       },
       destinations: {
         findPopular: vi.fn(async () => []),
@@ -66,5 +69,23 @@ describe("catalog search defaults", () => {
     expect(result.page).toBe(3);
     expect(result.pageSize).toBe(24);
     expect(result.total).toBe(40);
+  });
+});
+
+describe("mergeBikeCities", () => {
+  it("merges case/spacing variants under the most-used spelling, busiest city first", () => {
+    expect(
+      mergeBikeCities([
+        { city: "Goa", count: 3 },
+        { city: "goa ", count: 1 },
+        { city: "Manali", count: 2 },
+        { city: "  ", count: 5 },
+        { city: "Leh", count: 2 },
+      ]),
+    ).toEqual([
+      { city: "Goa", count: 4 },
+      { city: "Leh", count: 2 },
+      { city: "Manali", count: 2 },
+    ]);
   });
 });

@@ -246,6 +246,11 @@ final Map<String, Object> _routes = {
       'deliveryAvailable': true,
     },
   },
+  '/api/bikes/cities': {
+    'cities': [
+      {'city': 'North Goa Coastal Belt — Anjuna, Vagator and Morjim', 'count': 2},
+    ],
+  },
   '/api/bikes': {
     'bikes': [_bikeSummary('re-classic-350'), _bikeSummary('re-hunter-350')],
     'total': 2,

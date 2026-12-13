@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-13 — Bikes tab city picker + load more; leaving a ride leaves its chat
+
+Branch `app-release-fixes` (PR #6), not merged or deployed; unit tests only, not tried on a device.
+
+**Bikes.** New public `GET /api/bikes/cities` (cities with bike counts, case variants merged) and a
+`city` filter on `GET /api/bikes`. Mobile Bikes tab: city picker (saved on the device, opens on it
+next time) and pagination with "Load more bikes" (before, only the first 12 bikes ever showed).
+
+**Rides.** Leaving a ride as an approved member now deletes the rider's chat membership, so they no
+longer see, send to or get pushes from the ride chat. Existing leftover memberships are not cleaned
+up (would need a data fix on the live database).
+
+**Tests.** `vitest` 685/685 (`mergeBikeCities`, leaveRide chat removal); new
+`test/features/bikes/bike_list_provider_test.dart` (3); `flutter test` 1,190 passed; OpenAPI
+inventory regenerated (191 routes).
+
 ## 2026-12-13 — iOS location permission fix (branch only, not merged)
 
 All seven one-shot location flows (SOS screen, Send SOS sheet, SOS detail offer, Service Provider

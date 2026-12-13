@@ -393,6 +393,15 @@ export async function linkConversationToTrip(tripId: string, conversationId: str
   await prisma.conversation.update({ where: { id: conversationId }, data: { tripId } });
 }
 
+/** Removes a rider who left the ride from its group chat, so they stop seeing, sending to and
+ * getting pushes from it. The organizer's own row is never touched. Re-approval later re-adds
+ * them through the existing upsert in `approveParticipantAtomically`. */
+export async function removeMemberFromRideConversation(tripId: string, userId: string) {
+  await prisma.conversationParticipant.deleteMany({
+    where: { userId, role: { not: "ORGANIZER" }, conversation: { tripId } },
+  });
+}
+
 export async function findConversationIdForTrip(tripId: string) {
   const conversation = await prisma.conversation.findUnique({ where: { tripId }, select: { id: true } });
   return conversation?.id ?? null;

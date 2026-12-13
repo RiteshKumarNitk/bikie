@@ -99,7 +99,16 @@ proceeds to pickup/return → Rider reviews.
 **Mobile implementation**: browse/detail/booking screens under `apps/mobile/lib/features/bikes/*`
 and `.../bookings/*`.
 
-**API endpoints**: `GET/POST /api/bikes`, `GET /api/bikes/:id`, `POST /api/bookings`,
+**Rider bike list (mobile)**: the Bikes tab has a city picker ("All cities" + every city that has
+bikes, from `GET /api/bikes/cities`, case/spacing variants merged). The picked city is saved on the
+device and the tab opens on it next time; it is sent as `city` (exact, case-insensitive), separate
+from the free-text `location` search. The list loads 12 bikes a page and appends the next page on
+scroll or "Load more bikes" (before 2026-12-13 only the first 12 bikes were ever shown). Riders
+have no stored home city, so there is no automatic city on first open. Bikes of suspended or unpaid
+Service Providers are still listed (no `Bike.isActive` yet).
+
+**API endpoints**: `GET /api/bikes` (`city`, `location`, `category`, price, sort, `page`,
+`pageSize`), `GET /api/bikes/cities`, `GET /api/bikes/:id`, `POST /api/bookings`,
 `PATCH /api/bookings/:id`, `POST /api/bikes/:id/reviews`, `POST/DELETE /api/wishlist/:bikeId`.
 
 **DB dependencies**: `Bike`, `Booking`, `Review`, `WishlistItem`, `BikeImage`.
@@ -126,7 +135,9 @@ corrected status. (This line previously read "Admin seeds Groups/Clubs, no user-
 yet" — that was stale as of commit `2cd6ba8`; corrected in this consolidation pass.)
 
 **Business rules**: join requests require organizer approval; a destination filter and reschedule
-validation guard against bad input (ADR-068); leaving a ride notifies the organizer; rate limiting
+validation guard against bad input (ADR-068); leaving a ride notifies the organizer and removes
+the rider from the ride's group chat (`removeMemberFromRideConversation`, since 2026-12-13; riders
+who left before that are still in old chats until cleaned up); rate limiting
 applies to join-request spam (ADR-068).
 
 **Workflow**: Rider creates a ride (web) → others request to join → organizer approves/rejects →

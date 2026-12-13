@@ -47,3 +47,4 @@ export function setCatalogModuleForTests(module: CatalogModule | null): void {
 
 export type { CatalogPorts } from "./ports";
 export { DEFAULT_BIKE_SEARCH_PAGE, DEFAULT_BIKE_SEARCH_PAGE_SIZE } from "./domain/search-defaults";
+export { mergeBikeCities } from "./domain/bike-cities";

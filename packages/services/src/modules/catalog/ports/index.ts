@@ -18,6 +18,7 @@ export interface BikeCatalogPort {
   search(params: BikeSearchParams & { page: number; pageSize: number }): Promise<BikeSearchResult>;
   findBySlug(slug: string): Promise<BikeDetailDTO | null>;
   findByOwner(ownerId: string): Promise<BikeSummaryDTO[]>;
+  countByCity(): Promise<Array<{ city: string; count: number }>>;
 }
 
 export interface DestinationCatalogPort {

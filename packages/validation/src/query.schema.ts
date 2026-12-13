@@ -14,6 +14,7 @@ export const featuredTestimonialsQuerySchema = z.object({
 
 export const bikeSearchQuerySchema = z.object({
   location: z.string().trim().min(1).optional(),
+  city: z.string().trim().min(1).max(100).optional(),
   category: z.string().trim().min(1).optional(),
   priceMin: z.coerce.number().min(0).optional(),
   priceMax: z.coerce.number().min(0).optional(),

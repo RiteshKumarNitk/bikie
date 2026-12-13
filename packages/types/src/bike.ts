@@ -37,8 +37,16 @@ export interface BikeSearchResultDTO {
   pageSize: number;
 }
 
+/** One city riders can filter bikes by, with how many bikes are listed there. */
+export interface BikeCityDTO {
+  city: string;
+  count: number;
+}
+
 export interface BikeSearchParams {
   location?: string;
+  /** Exact city match (case-insensitive) — the app's city picker. `location` stays a free-text search. */
+  city?: string;
   category?: string;
   priceMin?: number;
   priceMax?: number;

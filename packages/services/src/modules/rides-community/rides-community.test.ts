@@ -44,6 +44,7 @@ function emptyPorts(overrides: Partial<RidesCommunityPorts> = {}): RidesCommunit
       decideParticipant: vi.fn(),
       cancelParticipant: vi.fn(),
       incrementSeatsLeft: vi.fn(),
+      removeMemberFromRideConversation: vi.fn(async () => undefined),
       findConversationIdForTrip: vi.fn(async () => null),
       approveParticipantAtomically: vi.fn(),
       cancelTrip: vi.fn(async () => 1),
@@ -672,11 +673,19 @@ describe("leaveRide notifies the organizer", () => {
     const findParticipant = vi.fn(async () => ({ id: "participant-1", status: "APPROVED", message: null }));
     const cancelParticipant = vi.fn(async () => undefined);
     const incrementSeatsLeft = vi.fn(async () => undefined);
+    const removeMemberFromRideConversation = vi.fn(async () => undefined);
     const notify = vi.fn(async () => undefined);
 
     const module = createRidesCommunityModule(
       emptyPorts({
-        trips: { ...emptyPorts().trips, findBySlug, findParticipant, cancelParticipant, incrementSeatsLeft },
+        trips: {
+          ...emptyPorts().trips,
+          findBySlug,
+          findParticipant,
+          cancelParticipant,
+          incrementSeatsLeft,
+          removeMemberFromRideConversation,
+        },
         notifications: { notify, notifyMany: vi.fn(async () => undefined) },
       }),
     );
@@ -684,6 +693,7 @@ describe("leaveRide notifies the organizer", () => {
     await expect(module.trips.leaveRide("goa-ride", "member-1", "Member One")).resolves.toEqual({ ok: true });
 
     expect(incrementSeatsLeft).toHaveBeenCalledWith("trip-1");
+    expect(removeMemberFromRideConversation).toHaveBeenCalledWith("trip-1", "member-1");
     expect(notify).toHaveBeenCalledWith(
       "organizer-1",
       "SYSTEM",

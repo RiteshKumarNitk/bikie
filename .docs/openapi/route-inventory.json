@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-13T12:52:03.121Z",
-  "count": 190,
+  "generatedAt": "2026-12-13T14:47:31.444Z",
+  "count": 191,
   "routes": [
     {
       "path": "/api/account-type-requests",
@@ -496,6 +496,14 @@
       ],
       "auth": "public-or-unclassified",
       "file": "apps/web/app/api/bikes/[slug]/route.ts"
+    },
+    {
+      "path": "/api/bikes/cities",
+      "methods": [
+        "GET"
+      ],
+      "auth": "public-or-unclassified",
+      "file": "apps/web/app/api/bikes/cities/route.ts"
     },
     {
       "path": "/api/bikes/featured",

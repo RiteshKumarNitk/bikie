@@ -313,6 +313,9 @@ export function createTripApplication(ports: RidesCommunityPorts) {
       await ports.trips.cancelParticipant(participant!.id);
       if (decision.wasApproved) {
         await ports.trips.incrementSeatsLeft(trip!.id);
+        // Leaving the ride also means leaving its chat — before this, a rider who left could
+        // still read, send to and get pushes from the ride's group conversation.
+        await ports.trips.removeMemberFromRideConversation(trip!.id, userId);
         const conversationId = await ports.trips.findConversationIdForTrip(trip!.id);
         if (conversationId) {
           await ports.systemMessages.create(conversationId, `${userName} left the ride.`, {

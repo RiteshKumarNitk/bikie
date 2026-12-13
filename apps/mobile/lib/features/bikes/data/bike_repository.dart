@@ -29,6 +29,14 @@ class BikeRepository {
     });
   }
 
+  /// `GET /api/bikes/cities` — cities that have bikes, busiest first.
+  Future<List<BikeCity>> getCities() {
+    return apiGuard(() async {
+      final res = await _dio.get('/api/bikes/cities');
+      return (res.data['cities'] as List).map((e) => BikeCity.fromJson(e as Map<String, dynamic>)).toList();
+    });
+  }
+
   Future<BikeDetail> getBySlug(String slug) {
     return apiGuard(() async {
       final res = await _dio.get('/api/bikes/$slug');

@@ -41,6 +41,7 @@ export async function findFeaturedBikes(limit: number) {
 
 export interface BikeSearchFilters {
   location?: string;
+  city?: string;
   category?: string;
   priceMin?: number;
   priceMax?: number;
@@ -51,6 +52,13 @@ export interface BikeSearchFilters {
   pageSize: number;
 }
 
+/** Raw per-city bike counts. City is free text typed by each provider, so the caller merges
+ * spelling/casing variants ("Goa" vs "goa") — see catalog `mergeBikeCities`. */
+export async function countBikesByCity() {
+  const rows = await prisma.bike.groupBy({ by: ["city"], _count: { _all: true } });
+  return rows.map((r) => ({ city: r.city, count: r._count._all }));
+}
+
 export async function searchBikes(filters: BikeSearchFilters) {
   const where: Prisma.BikeWhereInput = {
     ...(filters.location && {
@@ -59,6 +67,7 @@ export async function searchBikes(filters: BikeSearchFilters) {
         { destination: { name: { contains: filters.location, mode: "insensitive" } } },
       ],
     }),
+    ...(filters.city && { city: { equals: filters.city, mode: "insensitive" } }),
     ...(filters.category && { category: { slug: filters.category } }),
     ...(filters.brand && { brand: { equals: filters.brand, mode: "insensitive" } }),
     ...(filters.instantBooking !== undefined && { instantBooking: filters.instantBooking }),

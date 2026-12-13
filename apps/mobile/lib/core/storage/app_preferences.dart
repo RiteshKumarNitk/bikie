@@ -14,6 +14,7 @@ class AppPreferences {
   static const _hasSeenIntroKey = 'bikie_has_seen_intro';
   static const _notificationDenialsKey = 'bikie_notification_permission_denials';
   static const _notificationPromptShownAtKey = 'bikie_notification_prompt_shown_at';
+  static const _bikesCityKey = 'bikie_bikes_city';
 
   bool get hasSeenIntro => _prefs.getBool(_hasSeenIntroKey) ?? false;
 
@@ -37,4 +38,11 @@ class AppPreferences {
 
   Future<void> setNotificationPromptShownAt(DateTime at) =>
       _prefs.setInt(_notificationPromptShownAtKey, at.millisecondsSinceEpoch);
+
+  /// The city the rider last picked on the Bikes tab, so the list opens on their city next time.
+  /// Null means "All cities".
+  String? get bikesCity => _prefs.getString(_bikesCityKey);
+
+  Future<void> setBikesCity(String? city) =>
+      city == null ? _prefs.remove(_bikesCityKey) : _prefs.setString(_bikesCityKey, city);
 }
