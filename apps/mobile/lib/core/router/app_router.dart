@@ -29,6 +29,9 @@ import '../../features/onboarding/presentation/rider_onboarding_screen.dart';
 import '../../features/onboarding/presentation/welcome_screen.dart';
 import '../../features/partner_dashboard/presentation/partner_active_screen.dart';
 import '../../features/partner_dashboard/presentation/partner_history_screen.dart';
+import '../../features/partner_fleet/presentation/fleet_bike_form_screen.dart';
+import '../../features/partner_fleet/presentation/partner_bookings_screen.dart';
+import '../../features/partner_fleet/presentation/partner_fleet_screen.dart';
 import '../../features/partner_dashboard/presentation/partner_home_screen.dart';
 import '../../features/partner_dashboard/presentation/partner_requests_screen.dart';
 import '../../features/partner_dashboard/presentation/partner_sos_request_screen.dart';
@@ -60,7 +63,15 @@ const _preAuthPaths = {'/intro', '/welcome', '/login', '/signup'};
 /// non-SUSPENDED `Partner` row), so a SERVICE_PROVIDER-accountType account with no profile yet
 /// — freshly approved via an Account Type Change Request, or a brand-new signup who abandoned
 /// the onboarding form — must be sent to create one first, not shown a raw 403 from one of these.
-const _partnerOperationalPaths = {'/', '/partner/requests', '/partner/active', '/sos', '/partner/history'};
+const _partnerOperationalPaths = {
+  '/',
+  '/partner/requests',
+  '/partner/active',
+  '/sos',
+  '/partner/history',
+  '/partner/fleet',
+  '/partner/bookings',
+};
 
 final routerProvider = Provider<GoRouter>((ref) {
   final authStatus = ref.watch(authControllerProvider.select((s) => s.status));
@@ -156,6 +167,13 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/partners', builder: (context, state) => const PartnersScreen()),
       GoRoute(path: '/sos/history', builder: (context, state) => const SosHistoryScreen()),
       GoRoute(path: '/partner/history', builder: (context, state) => const PartnerHistoryScreen()),
+      GoRoute(path: '/partner/fleet', builder: (context, state) => const PartnerFleetScreen()),
+      GoRoute(path: '/partner/fleet/new', builder: (context, state) => const FleetBikeFormScreen()),
+      GoRoute(
+        path: '/partner/fleet/:id/edit',
+        builder: (context, state) => FleetBikeFormScreen(bikeId: state.pathParameters['id']),
+      ),
+      GoRoute(path: '/partner/bookings', builder: (context, state) => const PartnerBookingsScreen()),
       GoRoute(
         path: '/sos/:id',
         builder: (context, state) => isPartner

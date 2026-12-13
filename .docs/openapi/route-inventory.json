@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-11-26T06:42:53.260Z",
-  "count": 188,
+  "generatedAt": "2026-12-13T12:52:03.121Z",
+  "count": 190,
   "routes": [
     {
       "path": "/api/account-type-requests",
@@ -538,6 +538,14 @@
       "file": "apps/web/app/api/billing/invoices/[id]/route.ts"
     },
     {
+      "path": "/api/bookings/{id}/cancel",
+      "methods": [
+        "POST"
+      ],
+      "auth": "session",
+      "file": "apps/web/app/api/bookings/[id]/cancel/route.ts"
+    },
+    {
       "path": "/api/bookings",
       "methods": [
         "GET",
@@ -986,6 +994,8 @@
     {
       "path": "/api/partner/bikes/{id}",
       "methods": [
+        "GET",
+        "PATCH",
         "DELETE"
       ],
       "auth": "partner",
@@ -999,6 +1009,14 @@
       ],
       "auth": "partner",
       "file": "apps/web/app/api/partner/bikes/route.ts"
+    },
+    {
+      "path": "/api/partner/bookings/{id}",
+      "methods": [
+        "PATCH"
+      ],
+      "auth": "partner",
+      "file": "apps/web/app/api/partner/bookings/[id]/route.ts"
     },
     {
       "path": "/api/partner/bookings",

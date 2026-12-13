@@ -5308,3 +5308,24 @@ than needing a third implementation to add it only for admin.
   `.docs/PROJECT_STATUS.md` for this feature's up-to-date implementation/deployment status —
   **do not mark this feature "done"** on the strength of this ADR alone; it documents architecture,
   not deployment or UI completion.
+
+## ADR-101: Service Provider features follow the service they offer; owners drive the booking lifecycle
+
+- **Context.** `Partner.type` (RENTAL, MECHANIC, ...) was collected at onboarding but gated
+  nothing except mechanic listings. Any provider type could list bikes, no provider could edit
+  one, and only an admin could change a booking's status, so rental bookings sat at PENDING or
+  CONFIRMED forever. The mobile app had no fleet or booking screens at all.
+- **Decision.** One map, `partnerFeaturesForType` (`rentals-bookings/domain/partner-features.ts`):
+  RENTAL → `SOS` + `FLEET`, MECHANIC → `SOS` + `MECHANIC_LISTINGS`, others → `SOS`. Exposed as
+  `features` on `GET /api/partner/profile` so the app and the server can't disagree. Only
+  creating a new bike checks `FLEET`; managing bikes a provider already owns does not, so no
+  existing provider is locked out of bikes listed before this rule.
+- **Booking transitions** live in `domain/booking-transitions.ts` (owner: PENDING→CONFIRMED/
+  CANCELLED, CONFIRMED→ACTIVE/CANCELLED, ACTIVE→COMPLETED; renter: PENDING/CONFIRMED→CANCELLED)
+  and are applied with one conditional `updateMany` scoped by bike owner or booking user (ADR-052).
+- **Not changed.** Verification is still not a capability gate (ADR-049/050): unverified
+  providers' bikes stay public and bookable. Admin's booking override is untouched. The mobile
+  bottom tab bar is unchanged; fleet is reached from Home.
+- **Deferred (needs a migration and owner approval).** `Bike.isActive` to pause a bike or hide
+  one with booking history instead of deleting it; more than one service per provider.
+
