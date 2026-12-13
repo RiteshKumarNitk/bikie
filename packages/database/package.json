@@ -12,6 +12,7 @@
     "db:patch:store-review": "dotenv -e ../../apps/web/.env.local -- tsx prisma/patch-store-review-phones.ts",
     "db:patch:partner-membership-plan": "dotenv -e ../../apps/web/.env.local -- tsx prisma/patch-partner-membership-plan.ts",
     "db:patch:rider-membership-price": "dotenv -e ../../apps/web/.env.local -- tsx prisma/patch-rider-membership-price.ts",
+    "db:patch:bike-categories": "dotenv -e ../../apps/web/.env.local -- tsx prisma/patch-bike-categories.ts",
     "typecheck": "tsc --noEmit"
   },
   "prisma": {

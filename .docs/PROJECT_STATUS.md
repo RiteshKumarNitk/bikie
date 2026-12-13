@@ -65,6 +65,10 @@ what had actually shipped — that file's content is now merged into this matrix
 
 (Newest first — see `.docs/CHANGELOG.md` for full detail on each.)
 
+0. Bike categories: production has none, so Add bike can't be used. Patch script
+   `patch-bike-categories.ts` on `app-release-fixes`, **not yet run on production**; deploy the
+   homepage empty-image guard first.
+
 0. Mobile release-blocker UI fixes (branch `app-release-fixes`, PR #6, **not merged**, tests only,
    **not tried on a device**): router no longer rebuilt on login (signup now reaches onboarding and
    applies the Service Provider type), Profile hides the placeholder email and adds Privacy/Terms

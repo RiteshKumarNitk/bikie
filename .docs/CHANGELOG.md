@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-13 — Bike categories patch script (Add bike dropdown was empty)
+
+Production has no `Category` rows (`seed.ts` seeds none and there is no admin screen for them), so
+the app's Add bike "Category" dropdown was empty and no bike could be listed. New idempotent
+`packages/database/prisma/patch-bike-categories.ts` (`db:patch:bike-categories`) creates one
+category per `BikeCategory` value that is missing, never updates existing rows. The homepage
+category scroller now shows the first letter when a category has no image (next/image throws on an
+empty `src`). The app's Add bike form explains when no categories exist. **Not yet run against
+production**; deploy the web guard first, then run the script. `flutter test` (partner_fleet +
+layout) and web `tsc` clean.
+
 ## 2026-12-13 — Mobile release-blocker UI fixes (signup flow, Profile, Membership)
 
 Branch `app-release-fixes` (PR #6), not merged or deployed; tests only, not tried on a device.

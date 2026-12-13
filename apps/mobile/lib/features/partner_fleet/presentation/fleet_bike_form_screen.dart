@@ -224,7 +224,11 @@ class _FleetBikeFormScreenState extends ConsumerState<FleetBikeFormScreen> {
                                   ? const CircularProgressIndicator()
                                   : const Column(
                                       mainAxisSize: MainAxisSize.min,
-                                      children: [Icon(Icons.add_a_photo_outlined, size: 32), SizedBox(height: 6), Text('Tap to add a photo')],
+                                      children: [
+                                        Icon(Icons.add_a_photo_outlined, size: 32),
+                                        SizedBox(height: 6),
+                                        Text('Tap to add a photo'),
+                                      ],
                                     ),
                             ),
                     ),
@@ -260,23 +264,43 @@ class _FleetBikeFormScreenState extends ConsumerState<FleetBikeFormScreen> {
                     ],
                   ),
                   const SizedBox(height: 20),
-                  TextFormField(controller: _name, decoration: const InputDecoration(labelText: 'Bike name *', hintText: 'e.g. Royal Enfield Classic 350'), validator: _required),
+                  TextFormField(
+                    controller: _name,
+                    decoration: const InputDecoration(
+                      labelText: 'Bike name *',
+                      hintText: 'e.g. Royal Enfield Classic 350',
+                    ),
+                    validator: _required,
+                  ),
                   const SizedBox(height: 12),
-                  TextFormField(controller: _brand, decoration: const InputDecoration(labelText: 'Brand *'), validator: _required),
+                  TextFormField(
+                    controller: _brand,
+                    decoration: const InputDecoration(labelText: 'Brand *'),
+                    validator: _required,
+                  ),
                   const SizedBox(height: 12),
                   categoriesAsync.when(
-                    data: (cats) => DropdownButtonFormField<String>(
-                      initialValue: cats.any((c) => c.id == _categoryId) ? _categoryId : null,
-                      decoration: const InputDecoration(labelText: 'Category *'),
-                      items: [for (final c in cats) DropdownMenuItem(value: c.id, child: Text(c.name))],
-                      onChanged: (v) => setState(() => _categoryId = v),
-                      validator: (v) => v == null ? 'Pick a category' : null,
-                    ),
+                    data: (cats) => cats.isEmpty
+                        ? Text(
+                            'No bike categories are set up yet, so bikes can\'t be added right now. Please contact BIKIE support.',
+                            style: TextStyle(color: theme.colorScheme.error),
+                          )
+                        : DropdownButtonFormField<String>(
+                            initialValue: cats.any((c) => c.id == _categoryId) ? _categoryId : null,
+                            decoration: const InputDecoration(labelText: 'Category *'),
+                            items: [for (final c in cats) DropdownMenuItem(value: c.id, child: Text(c.name))],
+                            onChanged: (v) => setState(() => _categoryId = v),
+                            validator: (v) => v == null ? 'Pick a category' : null,
+                          ),
                     loading: () => const LinearProgressIndicator(),
                     error: (_, __) => const Text("Couldn't load categories. Pull back and try again."),
                   ),
                   const SizedBox(height: 12),
-                  TextFormField(controller: _city, decoration: const InputDecoration(labelText: 'City *'), validator: _required),
+                  TextFormField(
+                    controller: _city,
+                    decoration: const InputDecoration(labelText: 'City *'),
+                    validator: _required,
+                  ),
                   const SizedBox(height: 12),
                   Row(
                     children: [
@@ -329,7 +353,10 @@ class _FleetBikeFormScreenState extends ConsumerState<FleetBikeFormScreen> {
                     controller: _description,
                     maxLines: 4,
                     maxLength: 3000,
-                    decoration: const InputDecoration(labelText: 'Description', hintText: 'Condition, rules, what\'s included'),
+                    decoration: const InputDecoration(
+                      labelText: 'Description',
+                      hintText: 'Condition, rules, what\'s included',
+                    ),
                   ),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
