@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/location/location_fix.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/app_toast.dart';
@@ -113,6 +113,7 @@ class _SendSosSheetState extends ConsumerState<SendSosSheet> {
   double? _lat;
   double? _lng;
   String? _locError;
+  LocationFailure? _locFailure;
 
   bool _sending = false;
   String? _sendError;
@@ -132,6 +133,7 @@ class _SendSosSheetState extends ConsumerState<SendSosSheet> {
       _lat = null;
       _lng = null;
       _locError = null;
+      _locFailure = null;
       _sendError = null;
       _result = null;
     });
@@ -141,26 +143,20 @@ class _SendSosSheetState extends ConsumerState<SendSosSheet> {
   }
 
   Future<void> _captureLocation() async {
-    try {
-      var permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
+    final fix = await getLocationFix();
+    if (!mounted) return;
+    final position = fix.position;
+    setState(() {
+      if (position != null) {
+        _lat = position.latitude;
+        _lng = position.longitude;
+        _locError = null;
+        _locFailure = null;
+      } else {
+        _locFailure = fix.failure;
+        _locError = '${fix.failure!.message} Or enter your city instead.';
       }
-      if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) {
-        if (mounted) setState(() => _locError = "Couldn't get your location — enter your city instead.");
-        return;
-      }
-      final position = await Geolocator.getCurrentPosition();
-      if (mounted) {
-        setState(() {
-          _lat = position.latitude;
-          _lng = position.longitude;
-          _locError = null;
-        });
-      }
-    } catch (_) {
-      if (mounted) setState(() => _locError = "Couldn't get your location — enter your city instead.");
-    }
+    });
   }
 
   Future<void> _handleSend() async {
@@ -221,6 +217,8 @@ class _SendSosSheetState extends ConsumerState<SendSosSheet> {
       cityController: _cityController,
       lat: _lat,
       locError: _locError,
+      locFailure: _locFailure,
+      onRetryLocation: _captureLocation,
       sending: _sending,
       sendError: _sendError,
       onSend: _handleSend,
@@ -337,6 +335,8 @@ class _ConfirmView extends StatelessWidget {
     required this.cityController,
     required this.lat,
     required this.locError,
+    required this.locFailure,
+    required this.onRetryLocation,
     required this.sending,
     required this.sendError,
     required this.onSend,
@@ -350,6 +350,8 @@ class _ConfirmView extends StatelessWidget {
   final TextEditingController cityController;
   final double? lat;
   final String? locError;
+  final LocationFailure? locFailure;
+  final VoidCallback onRetryLocation;
   final bool sending;
   final String? sendError;
   final VoidCallback onSend;
@@ -410,6 +412,15 @@ class _ConfirmView extends StatelessWidget {
             ),
             const SizedBox(height: 4),
             Text(locError!, style: Theme.of(context).textTheme.labelSmall),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: locFailure?.needsSettings == true
+                  ? TextButton(
+                      onPressed: () => openLocationSettingsFor(locFailure!),
+                      child: const Text('Open Settings'),
+                    )
+                  : TextButton(onPressed: onRetryLocation, child: const Text('Try again')),
+            ),
           ] else if (lat == null)
             Text('📍 Getting your location…', style: Theme.of(context).textTheme.labelSmall)
           else

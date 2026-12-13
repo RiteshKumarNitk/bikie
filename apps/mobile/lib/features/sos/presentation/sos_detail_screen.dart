@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/location/location_fix.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../auth/domain/auth_controller.dart';
@@ -64,18 +64,8 @@ class _SosDetailScreenState extends ConsumerState<SosDetailScreen> {
   Future<void> _handleOffer() async {
     setState(() => _busy = true);
     try {
-      Position? position;
-      try {
-        var permission = await Geolocator.checkPermission();
-        if (permission == LocationPermission.denied) {
-          permission = await Geolocator.requestPermission();
-        }
-        if (permission != LocationPermission.denied && permission != LocationPermission.deniedForever) {
-          position = await Geolocator.getCurrentPosition();
-        }
-      } catch (_) {
-        // Offer without a location fix — distance/ETA just come back null.
-      }
+      // Offer without a location fix if none is available — distance/ETA just come back null.
+      final position = (await getLocationFix()).position;
       final offer = await ref.read(sosRepositoryProvider).offerHelp(
             widget.alertId,
             latitude: position?.latitude,

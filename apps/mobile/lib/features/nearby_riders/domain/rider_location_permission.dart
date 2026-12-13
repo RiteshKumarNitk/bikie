@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:permission_handler/permission_handler.dart' as ph;
 
 /// Where the app stands with the Android location permission — mirrors
 /// `NotificationPermissionState` (`push/notification_permission.dart`) deliberately, so both
@@ -89,14 +90,15 @@ class GeolocatorRiderLocationPermissionService implements RiderLocationPermissio
   Future<RiderLocationPermissionState> requestAlways() async {
     if (!Platform.isIOS) return check();
     try {
-      // geolocator_apple issues the native "Always" escalation when the Info.plist carries
-      // NSLocationAlwaysAndWhenInUseUsageDescription and When In Use is already granted —
-      // the same `requestPermission()` call iOS treats differently depending on current state,
-      // never a second, separate plugin method.
-      return _map(await Geolocator.requestPermission());
+      // geolocator's `requestPermission()` returns immediately once any decision exists, so it
+      // can never escalate "When In Use" to "Always". permission_handler's `locationAlways`
+      // issues the real `requestAlwaysAuthorization` call. iOS shows that prompt at most once
+      // per install; after that the Rider can only change it in Settings.
+      await ph.Permission.locationAlways.request();
     } catch (_) {
-      return check();
+      // Fall through: the current state is still correct to report.
     }
+    return check();
   }
 
   @override

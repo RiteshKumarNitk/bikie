@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-13 — iOS location permission fix (branch only, not merged)
+
+All seven one-shot location flows (SOS screen, Send SOS sheet, SOS detail offer, Service Provider
+SOS accept, Find Service Providers, Nearby Riders, Service Provider location bootstrap) now use one
+helper, `getLocationFix()` in `apps/mobile/lib/core/location/location_fix.dart`. It checks Location
+Services first, uses a 15 s time limit with a last-known-position fallback, and returns a reason.
+When permission is blocked (on iOS, one "Don't Allow" is permanent) or Location Services are off,
+the app now shows an "Open Settings" action instead of a dead-end message; the Be Findable toggles
+do the same. Removed duplicate keys from `ios/Runner/Info.plist`. Be Findable's iOS "Always" escalation now uses
+`permission_handler` (`Permission.locationAlways`), because geolocator's `requestPermission()`
+returns early once any decision exists and never showed the Always prompt; new dependency
+`permission_handler ^13.1.1` (SPM reads Info.plist; Podfile sets `PERMISSION_LOCATION=1` for
+CocoaPods builds). Tests: new
+`test/core/location/location_fix_test.dart` (7 cases); `flutter test` 1,173 passed; `flutter
+analyze` shows no new issues. Not verified on an iPhone.
+
 ## 2026-11-25 — Mobile UI polish: wording audit, responsive layout fixes, AutoPay checkout UX
 
 **Wording.** A full pass over every user-facing string in the Flutter app (1,263 strings, plus

@@ -65,7 +65,13 @@ what had actually shipped — that file's content is now merged into this matrix
 
 (Newest first — see `.docs/CHANGELOG.md` for full detail on each.)
 
-1. Mobile UI polish: wording audit across all 1,263 strings, a 35-screen responsive test harness,
+1. iOS location fix (branch `claude/project-thread-7gmk2a`, not merged): one shared location
+   helper (`core/location/location_fix.dart`) with Location Services check, 15 s timeout +
+   last-known fallback, and an "Open Settings" action when permission is blocked (iOS blocks after
+   one "Don't Allow"); duplicate `Info.plist` keys removed. Analyze + tests clean; **not verified on
+   an iPhone**. Be Findable now asks for iOS "Always" via `permission_handler` (geolocator can't
+   escalate). Still open: iOS push is disabled in code (Android-only), so iPhones get no SOS push.
+2. Mobile UI polish: wording audit across all 1,263 strings, a 35-screen responsive test harness,
    AutoPay checkout UX (in-app browser tab, double-tap protection, pending/retry states).
    Completed and tested, except: Razorpay contact/email prefill (**not done, awaiting approval** —
    needs a move to Standard Checkout + `subscription_id`), and a release APK build/device smoke
@@ -169,6 +175,9 @@ what had actually shipped — that file's content is now merged into this matrix
   changes have been exercised on a real device.
 
 ## Device testing requirements
+
+- iOS location fix needs a real-iPhone check: fresh install, "Don't Allow" then "Open Settings",
+  Location Services off, and indoor timeout. Run `pod install` first (`ios/Podfile.lock` is stale).
 
 - A stable Android device or emulator is needed to finish on-device verification of the most
   recent mobile UI/AutoPay work — this sandboxed environment has repeatedly been unable to run

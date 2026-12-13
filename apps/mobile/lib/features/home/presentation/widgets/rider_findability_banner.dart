@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../core/location/location_fix.dart';
 import '../../../../core/network/api_exception.dart';
 import '../../../membership/domain/membership_providers.dart';
 import '../../../nearby_riders/domain/nearby_riders_providers.dart';
@@ -32,8 +33,9 @@ class _RiderFindabilityBannerState extends ConsumerState<RiderFindabilityBanner>
       if (value) {
         final permission = await service.enable();
         if (mounted && permission != RiderLocationPermissionState.granted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Location permission is required to turn this on.')),
+          showLocationFailure(
+            context,
+            permission == RiderLocationPermissionState.blocked ? LocationFailure.blocked : LocationFailure.denied,
           );
         }
       } else {
