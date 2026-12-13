@@ -1,5 +1,24 @@
 # Changelog
 
+## 2026-12-13 — Mobile release-blocker UI fixes (signup flow, Profile, Membership)
+
+Branch `app-release-fixes` (PR #6), not merged or deployed; tests only, not tried on a device.
+
+- **Signup/login flow.** `routerProvider` used to build a new `GoRouter` on every auth change, which
+  disposed Login/Signup mid-flow: new Riders never saw onboarding, a Service Provider signup could
+  stop before `completePhoneSignup`, and Login's role-mismatch step never showed. The router is now
+  built once (`refreshListenable`), `authFlowInProgressProvider` keeps Login/Signup mounted while
+  they finish, and role-based routes (`/`, `/sos`, `/sos/:id`) follow `accountType` live. Rider
+  onboarding gets "Skip for now" when it is the only screen.
+- **Profile.** Placeholder `phone-…@bikie.local` email and phone-number-as-name are no longer shown
+  ("Add your name" + person icon instead). New Privacy Policy / Terms tiles open the current legal
+  documents.
+- **Membership.** Rider and Service Provider Membership screens no longer show the Purchase plan
+  list while the active-membership check is loading or failed (spinner / Retry instead).
+- **Tests.** New `test/core/router/app_router_test.dart` (1) and
+  `test/features/profile/profile_display_test.dart` (4); `flutter test` 1,195 passed; `flutter
+  analyze` on touched folders: no new issues (only SDK `deprecated_member_use` infos).
+
 ## 2026-12-13 — Bikes tab city picker + load more; leaving a ride leaves its chat
 
 Branch `app-release-fixes` (PR #6), not merged or deployed; unit tests only, not tried on a device.

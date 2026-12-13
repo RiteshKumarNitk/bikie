@@ -8,6 +8,7 @@ import '../../../core/widgets/app_toast.dart';
 import '../data/auth_repository.dart';
 import '../data/msg91_otp_repository.dart';
 import '../domain/auth_controller.dart';
+import '../../../core/router/app_router.dart';
 import '../domain/role_provider.dart';
 import 'widgets/dev_otp_banner.dart';
 import 'widgets/otp_channel_toggle.dart';
@@ -66,8 +67,23 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with ResendCountdownM
   // "Continue as X" there means "resume login as that type," not "go to that dashboard."
   bool _mismatchHasSession = false;
 
+  /// See [authFlowInProgressProvider]: keeps this screen mounted while it shows the
+  /// role-mismatch step after the session already exists. Captured up front so [dispose] can clear it.
+  late final StateController<bool> _authFlow;
+
+  @override
+  void initState() {
+    super.initState();
+    _authFlow = ref.read(authFlowInProgressProvider.notifier);
+  }
+
   @override
   void dispose() {
+    // Deferred: providers must not be modified while the widget tree is being torn down.
+    final authFlow = _authFlow;
+    Future.microtask(() {
+      if (authFlow.mounted) authFlow.state = false;
+    });
     _otpController.dispose();
     _emailController.dispose();
     _passwordController.dispose();
@@ -148,6 +164,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with ResendCountdownM
       _error = null;
       _verifying = true;
     });
+    _authFlow.state = true;
+    var showingMismatch = false;
     try {
       await ref
           .read(authControllerProvider.notifier)
@@ -159,6 +177,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with ResendCountdownM
       if (currentType != selectedRole) {
         // Defensive fallback now (_sendCode's phoneExists check already catches this before an
         // OTP is ever sent) — reachable only if accountType changed in the brief window since.
+        showingMismatch = true;
         setState(() {
           _mismatchHasSession = true;
           _mismatchCurrentType = currentType;
@@ -175,6 +194,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with ResendCountdownM
       setState(() => _error = e.message);
       if (mounted) showAppToast(context, e.message, variant: AppToastVariant.error);
     } finally {
+      // Stay on this screen only to show the role-mismatch step; otherwise let the router act.
+      if (!showingMismatch) _authFlow.state = false;
       if (mounted) setState(() => _verifying = false);
     }
   }
@@ -185,6 +206,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with ResendCountdownM
       _error = null;
       _signingIn = true;
     });
+    _authFlow.state = true;
+    var showingMismatch = false;
     try {
       await ref.read(authControllerProvider.notifier).signIn(
             email: _emailController.text.trim(),
@@ -195,6 +218,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with ResendCountdownM
 
       final currentType = user?.accountType ?? 'RIDER';
       if (currentType != selectedRole) {
+        showingMismatch = true;
         setState(() {
           _mismatchHasSession = true;
           _mismatchCurrentType = currentType;
@@ -211,6 +235,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with ResendCountdownM
       setState(() => _error = e.message);
       if (mounted) showAppToast(context, e.message, variant: AppToastVariant.error);
     } finally {
+      if (!showingMismatch) _authFlow.state = false;
       if (mounted) setState(() => _signingIn = false);
     }
   }
@@ -278,6 +303,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with ResendCountdownM
                                   if (_mismatchHasSession) {
                                     // Already logged in (defensive fallback path) — just go there.
                                     context.go('/');
+                                    _authFlow.state = false;
                                     return;
                                   }
                                   // Not logged in yet (the common path) — resume login as the

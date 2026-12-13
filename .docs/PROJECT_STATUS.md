@@ -65,6 +65,14 @@ what had actually shipped — that file's content is now merged into this matrix
 
 (Newest first — see `.docs/CHANGELOG.md` for full detail on each.)
 
+0. Mobile release-blocker UI fixes (branch `app-release-fixes`, PR #6, **not merged**, tests only,
+   **not tried on a device**): router no longer rebuilt on login (signup now reaches onboarding and
+   applies the Service Provider type), Profile hides the placeholder email and adds Privacy/Terms
+   links, Membership never offers Purchase when the status check fails. Verify signup (Rider and
+   Service Provider) and login role-mismatch on a real phone before release. Other UI/UX items
+   from the 2026-12-13 review (findability banner on every tab, Welcome orange CTAs, silent errors
+   on Service Provider Home, Apple IAP question for membership) are still open.
+
 0. Bikes tab city picker + load more, and leaving a ride removes the rider from its chat (branch
    `app-release-fixes`, PR #6, **not merged or deployed**, unit-tested only). Bikes of suspended or
    unpaid Service Providers are now hidden from riders; before deploy, check how many live bikes
