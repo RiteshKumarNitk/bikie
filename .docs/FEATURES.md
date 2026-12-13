@@ -62,6 +62,13 @@ Rider (ADR-082).
 **DB dependencies**: `User`, `Session`, `Account` (Better Auth tables), `AccountTypeChangeRequest`,
 `UserConsent` (§12).
 
+**Mobile routing after login**: the app's `GoRouter` (`core/router/app_router.dart`) is created
+once; session changes only re-run its redirect (`refreshListenable`). Login/Signup set
+`authFlowInProgressProvider` while they finish post-login steps, so they are not redirected away
+mid-flow: Signup applies the chosen account type, then opens Rider onboarding (has "Skip for now")
+or Service Provider onboarding; Login can show the "already registered as …" step. Profile hides the
+phone-signup placeholder email (`phone-…@bikie.local`) and a name that is just the phone number.
+
 **Edge cases**: unrecognized/legacy account-type values now fail loudly instead of silently
 becoming Rider (ADR-082); store-review bypass must never activate without the operator explicitly
 setting its env vars.
@@ -71,6 +78,13 @@ setting its env vars.
 **Related ADRs**: 007, 013-015, 017, 019, 046-051, 053, 055, 072, 082, 089, 091, 097.
 
 ---
+
+
+**Session lifetime and logout (ADR-102).** Sessions last 365 days and slide forward with use (refreshed at most once a
+day), so a user stays signed in until they log out, stored in Postgres with Upstash Redis as a cache. MSG91 widget logins are accepted only
+when MSG91's verify reply names the same phone number. The mobile app signs out only on a 401 for
+the token it currently holds; if the server can't be reached at launch it shows a Retry screen and
+keeps the session.
 
 ## 2. Bike Rental Marketplace
 
@@ -92,7 +106,22 @@ proceeds to pickup/return → Rider reviews.
 **Mobile implementation**: browse/detail/booking screens under `apps/mobile/lib/features/bikes/*`
 and `.../bookings/*`.
 
-**API endpoints**: `GET/POST /api/bikes`, `GET /api/bikes/:id`, `POST /api/bookings`,
+**Rider bike list (mobile)**: the Bikes tab has a city picker ("All cities" + every city that has
+bikes, from `GET /api/bikes/cities`, case/spacing variants merged). The picked city is saved on the
+device and the tab opens on it next time; it is sent as `city` (exact, case-insensitive), separate
+from the free-text `location` search. The list loads 12 bikes a page and appends the next page on
+scroll or "Load more bikes" (before 2026-12-13 only the first 12 bikes were ever shown). Riders
+have no stored home city, so there is no automatic city on first open.
+
+**Who riders see (since 2026-12-13, owner decision)**: bikes with no owner or an admin owner, and
+bikes of Service Providers who are not SUSPENDED and have an active Service Provider membership
+(`publicBikeWhere` in `bike.repository.ts`). Bikes of suspended or unpaid providers are hidden
+from search, featured, the city list, destination pages and bike detail, and can't be booked; they
+come back as soon as the plan is renewed or the suspension is lifted. The provider's own My bikes
+list is not filtered. No migration (relation filter, not a `Bike` column).
+
+**API endpoints**: `GET /api/bikes` (`city`, `location`, `category`, price, sort, `page`,
+`pageSize`), `GET /api/bikes/cities`, `GET /api/bikes/:id`, `POST /api/bookings`,
 `PATCH /api/bookings/:id`, `POST /api/bikes/:id/reviews`, `POST/DELETE /api/wishlist/:bikeId`.
 
 **DB dependencies**: `Bike`, `Booking`, `Review`, `WishlistItem`, `BikeImage`.
@@ -119,7 +148,9 @@ corrected status. (This line previously read "Admin seeds Groups/Clubs, no user-
 yet" — that was stale as of commit `2cd6ba8`; corrected in this consolidation pass.)
 
 **Business rules**: join requests require organizer approval; a destination filter and reschedule
-validation guard against bad input (ADR-068); leaving a ride notifies the organizer; rate limiting
+validation guard against bad input (ADR-068); leaving a ride notifies the organizer and removes
+the rider from the ride's group chat (`removeMemberFromRideConversation`, since 2026-12-13; riders
+who left before that are still in old chats until cleaned up); rate limiting
 applies to join-request spam (ADR-068).
 
 **Workflow**: Rider creates a ride (web) → others request to join → organizer approves/rejects →
@@ -280,15 +311,34 @@ three separate instances of the same gap).
 Service Provider sets map location, availability, and fleet → becomes dispatchable for SOS and
 visible in the marketplace.
 
-**Web implementation**: `apps/web/app/(dashboard)/admin/partners/*` (admin review side); limited
-direct Service Provider web UI (mobile-first for this role).
-**Mobile implementation**: `apps/mobile/lib/features/partner_dashboard/*` — Requests, Fleet,
-Availability tabs; GPS capture for the Requests tab was previously missing a setter entirely for
-Service Provider accounts, now fixed (ADR-083).
+**Web implementation**: `apps/web/app/(dashboard)/admin/partners/*` (admin review side);
+`apps/web/app/(main)/partner/fleet` (add/delete bikes; web is on hold). Limited direct Service
+Provider web UI otherwise (mobile-first for this role).
+**Mobile implementation**: `apps/mobile/lib/features/partner_dashboard/*` — Home, Requests,
+Active, Messages, Profile tabs (SOS-focused; GPS capture for the Requests tab was previously
+missing a setter entirely for Service Provider accounts, now fixed, ADR-083).
+`apps/mobile/lib/features/partner_fleet/*` (ADR-101) — for providers whose service includes
+`FLEET`, a "Rental business" section on Home links to **My bikes** (`/partner/fleet`: list,
+add, edit, delete) and **Bike bookings** (`/partner/bookings`: Confirm/Decline → Hand over bike →
+Mark returned). Hidden for every other provider type; the bottom tab bar is unchanged.
 
-**API endpoints**: `POST /api/partners/register`, `PATCH /api/partners/:id/verify` (admin),
-`PATCH /api/partners/:id/availability`, `PATCH /api/partners/:id/location`,
-`GET/POST/PATCH /api/partners/:id/fleet`.
+**Feature access by service type (ADR-101)**: `partnerFeaturesForType(Partner.type)` in
+`@bikie/services` is the one map — `RENTAL` → `SOS` + `FLEET`, `MECHANIC` → `SOS` +
+`MECHANIC_LISTINGS`, every other type → `SOS`. Returned as `features` by
+`GET /api/partner/profile`. Only *new* bike listings require `FLEET`; reading, editing and
+deleting bikes a provider already owns stays open to any type. Verification status is still not
+a gate (ADR-049/050) — an unverified provider's bikes are bookable like any other.
+
+**Booking lifecycle (ADR-101)**: owner moves PENDING → CONFIRMED / CANCELLED, CONFIRMED →
+ACTIVE / CANCELLED, ACTIVE → COMPLETED; renter may cancel PENDING / CONFIRMED. Each move is one
+atomic conditional UPDATE (ADR-052); a stale move returns 409. Admin's unrestricted
+`PATCH /api/admin/bookings/:id` is unchanged. Instant-booking bikes still start at CONFIRMED.
+
+**API endpoints**: partner profile/application/availability/SOS routes under
+`/api/partner/**` (see `GET /api/openapi`); fleet: `GET/POST /api/partner/bikes`,
+`GET/PATCH/DELETE /api/partner/bikes/:id` (DELETE → 409 `HAS_BOOKINGS` when the bike has any
+booking history), `GET /api/partner/bookings` (now includes `bikeId` and `renter { id, name }`),
+`PATCH /api/partner/bookings/:id`, renter `POST /api/bookings/:id/cancel`.
 
 **DB dependencies**: `Partner` (or `PartnerProfile`), `Bike` (fleet), `PartnerAvailability`.
 
@@ -310,6 +360,10 @@ immutable invoicing and admin-facing revenue reporting.
 
 **Roles**: Rider pays ₹149/year; Service Provider pays ₹99/month; Admin views revenue
 reports/transactions and (for Rider) a subscriptions list mirroring the Service Provider one.
+
+**Mobile**: the Membership screens (Rider and Service Provider) show plans only once the
+active-membership check has succeeded and found none; while loading they show a spinner and on
+error a Retry, never the Purchase list (double-payment guard on the UI side).
 
 **Business rules**: **both account types now support only real recurring Razorpay Subscriptions
 — the one-time "Pay once" fallback was deliberately removed for real (non-test) accounts**
@@ -524,6 +578,8 @@ timestamped.
 **Web implementation**: `apps/web/app/(dashboard)/admin/legal/*` (document management);
 acceptance UI in the signup flow.
 **Mobile implementation**: acceptance UI in the mobile signup flow, same enforcement contract.
+Profile also lists every current document (from `GET /api/legal/current`) so the Privacy Policy and
+terms can be read any time after signup (store requirement).
 
 **API endpoints**: `GET /api/legal/current`, `POST /api/legal/consent`,
 `POST/PATCH /api/admin/legal/documents`.

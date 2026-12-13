@@ -144,6 +144,22 @@ export const auth = betterAuth({
   emailAndPassword: {
     enabled: true,
   },
+  // ADR-102 — sessions must survive the Redis cache. With `secondaryStorage` set and no
+  // `storeSessionInDatabase`, Better Auth keeps sessions ONLY in Upstash (confirmed in
+  // better-auth/dist/db/internal-adapter.mjs `createSession`/`findSession`), so any eviction,
+  // flush or plan limit there silently signed every user out, and `invalidateCachedUserSessions`
+  // (which reads Postgres `session` rows) found nothing to revoke. Postgres is now the system of
+  // record and Redis a cache in front of it. Sessions created before this change still live
+  // only in Redis and keep working until they expire. Owner decision (2026-12-13): a signed-in
+  // user must stay signed in until they log out themselves. `expiresIn` is therefore raised from
+  // Better Auth's 7-day default to 365 days, and it SLIDES: any use at least once a day
+  // (`updateAge`) pushes expiry another 365 days out, so only a full year of not opening the app
+  // ends a session. Explicit sign-out, admin ban/suspend and account deletion still end it.
+  session: {
+    storeSessionInDatabase: true,
+    expiresIn: 60 * 60 * 24 * 365,
+    updateAge: 60 * 60 * 24,
+  },
   user: {
     additionalFields: {
       role: {

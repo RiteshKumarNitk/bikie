@@ -86,6 +86,7 @@ class BikeSearchResult with _$BikeSearchResult {
 class BikeSearchParams {
   const BikeSearchParams({
     this.location,
+    this.city,
     this.category,
     this.priceMin,
     this.priceMax,
@@ -97,6 +98,9 @@ class BikeSearchParams {
   });
 
   final String? location;
+
+  /// Exact city (case-insensitive) from the city picker; null = all cities.
+  final String? city;
   final String? category;
   final num? priceMin;
   final num? priceMax;
@@ -108,6 +112,7 @@ class BikeSearchParams {
 
   Map<String, dynamic> toQuery() => {
         if (location != null && location!.isNotEmpty) 'location': location,
+        if (city != null && city!.isNotEmpty) 'city': city,
         if (category != null && category!.isNotEmpty) 'category': category,
         if (priceMin != null) 'priceMin': priceMin,
         if (priceMax != null) 'priceMax': priceMax,
@@ -120,6 +125,8 @@ class BikeSearchParams {
 
   BikeSearchParams copyWith({
     String? location,
+    String? city,
+    bool clearCity = false,
     String? category,
     num? priceMin,
     num? priceMax,
@@ -130,6 +137,7 @@ class BikeSearchParams {
   }) {
     return BikeSearchParams(
       location: location ?? this.location,
+      city: clearCity ? null : (city ?? this.city),
       category: category ?? this.category,
       priceMin: priceMin ?? this.priceMin,
       priceMax: priceMax ?? this.priceMax,
@@ -138,6 +146,52 @@ class BikeSearchParams {
       sort: sort ?? this.sort,
       page: page ?? this.page,
       pageSize: pageSize,
+    );
+  }
+}
+
+/// One entry of `GET /api/bikes/cities` — a city that has bikes listed, with how many.
+class BikeCity {
+  const BikeCity({required this.city, required this.count});
+
+  factory BikeCity.fromJson(Map<String, dynamic> json) =>
+      BikeCity(city: json['city'] as String, count: (json['count'] as num).toInt());
+
+  final String city;
+  final int count;
+}
+
+/// The Bikes tab's list so far: every page loaded until now, plus whether more exist.
+class BikeListState {
+  const BikeListState({
+    required this.bikes,
+    required this.total,
+    required this.page,
+    this.isLoadingMore = false,
+    this.loadMoreFailed = false,
+  });
+
+  final List<BikeSummary> bikes;
+  final int total;
+  final int page;
+  final bool isLoadingMore;
+  final bool loadMoreFailed;
+
+  bool get hasMore => bikes.length < total;
+
+  BikeListState copyWith({
+    List<BikeSummary>? bikes,
+    int? total,
+    int? page,
+    bool? isLoadingMore,
+    bool? loadMoreFailed,
+  }) {
+    return BikeListState(
+      bikes: bikes ?? this.bikes,
+      total: total ?? this.total,
+      page: page ?? this.page,
+      isLoadingMore: isLoadingMore ?? this.isLoadingMore,
+      loadMoreFailed: loadMoreFailed ?? this.loadMoreFailed,
     );
   }
 }

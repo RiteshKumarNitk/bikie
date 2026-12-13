@@ -106,3 +106,40 @@ export async function sumCompletedBookingRevenue(ownerId?: string) {
 export async function countBookingsByStatus(ownerId: string, status: "ACTIVE" | "CONFIRMED" | "COMPLETED") {
   return prisma.booking.count({ where: { bike: { ownerId }, status } });
 }
+
+type BookingStatusValue = "PENDING" | "CONFIRMED" | "ACTIVE" | "COMPLETED" | "CANCELLED";
+
+/** Atomic conditional status change (claim-before-act, ADR-052): the row only moves if it is
+ * still in one of `from` AND belongs to the given bike owner / renter, all in one UPDATE. A
+ * double-tap, a stale screen, or a renter cancelling at the same moment the owner confirms can
+ * never produce an illegal transition — the loser just gets `false`. */
+export async function transitionBookingStatus(params: {
+  bookingId: string;
+  from: BookingStatusValue[];
+  to: BookingStatusValue;
+  ownerId?: string;
+  userId?: string;
+}): Promise<boolean> {
+  if (!params.ownerId && !params.userId) return false;
+  const { count } = await prisma.booking.updateMany({
+    where: {
+      id: params.bookingId,
+      status: { in: params.from },
+      ...(params.ownerId && { bike: { ownerId: params.ownerId } }),
+      ...(params.userId && { userId: params.userId }),
+    },
+    data: { status: params.to },
+  });
+  return count === 1;
+}
+
+/** Same list as `findBookingsForPartnerBikes`, plus the renter's display name — a Service
+ * Provider needs to know who is picking the bike up. Name only; contact goes through Messages. */
+export async function findBookingsForPartnerBikesWithRenter(ownerId: string) {
+  const bookings = await prisma.booking.findMany({
+    where: { bike: { ownerId } },
+    orderBy: { startDate: "desc" },
+    include: { bike: true, review: true, user: { select: { id: true, name: true } } },
+  });
+  return bookings.map((b) => ({ ...toDTO(b), bikeId: b.bikeId, renter: { id: b.user.id, name: b.user.name } }));
+}

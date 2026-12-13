@@ -96,6 +96,8 @@ export interface TripRepositoryPort {
   decideParticipant(participantId: string, status: "APPROVED" | "REJECTED"): Promise<void>;
   cancelParticipant(participantId: string): Promise<void>;
   incrementSeatsLeft(tripId: string): Promise<void>;
+  /** Drops a (non-organizer) rider from the ride's group chat when they leave the ride. */
+  removeMemberFromRideConversation(tripId: string, userId: string): Promise<void>;
   findConversationIdForTrip(tripId: string): Promise<string | null>;
   /** Guarded by `WHERE status: "UPCOMING"` — returns how many rows actually transitioned (0 means
    * it was already cancelled/completed by the time this ran), the same conditional-update

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { PartnerService } from "@bikie/services";
+import { PartnerService, partnerFeaturesForType } from "@bikie/services";
 import { refreshCachedUserSessions } from "@bikie/auth";
 import { partnerProfileSchema } from "@bikie/validation";
 import { requireSession } from "@/lib/require-role";
@@ -23,7 +23,9 @@ export async function GET() {
   }
 
   const profile = await PartnerService.getProfile(session.user.id);
-  return NextResponse.json({ profile });
+  // Which operational features this provider gets from the service they offer (RENTAL → FLEET,
+  // MECHANIC → MECHANIC_LISTINGS, everyone → SOS); the mobile tab bar reads this.
+  return NextResponse.json({ profile, features: partnerFeaturesForType(profile?.type) });
 }
 
 /** ADR-053 — open to any authenticated `accountType: SERVICE_PROVIDER` account (never membership-

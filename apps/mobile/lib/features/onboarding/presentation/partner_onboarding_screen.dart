@@ -7,6 +7,7 @@ import '../../../core/network/api_exception.dart';
 import '../../../core/widgets/app_toast.dart';
 import '../../auth/data/auth_repository.dart';
 import '../../auth/domain/auth_controller.dart';
+import '../../partner_fleet/domain/partner_fleet_providers.dart';
 import '../../sos/domain/sos_providers.dart';
 import '../data/geocoding_repository.dart';
 import '../data/partner_profile_model.dart';
@@ -247,6 +248,9 @@ class _PartnerOnboardingScreenState extends ConsumerState<PartnerOnboardingScree
       // the Profile tab both need the app's local auth state to reflect that immediately, not
       // just after an incidental name update. `role` itself is never touched here anymore.
       await ref.read(authControllerProvider.notifier).refreshSession();
+      // The service type may have just changed (e.g. to Rental), which decides whether Home shows
+      // the "Rental business" section — refetch it instead of keeping the old answer.
+      ref.invalidate(partnerFeaturesProvider);
       if (!mounted) return;
       showAppToast(
         context,

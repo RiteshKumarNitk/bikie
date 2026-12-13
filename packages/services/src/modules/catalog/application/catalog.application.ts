@@ -1,4 +1,5 @@
 import type { BikeSearchParams } from "@bikie/types";
+import { mergeBikeCities } from "../domain/bike-cities";
 import { DEFAULT_BIKE_SEARCH_PAGE, DEFAULT_BIKE_SEARCH_PAGE_SIZE } from "../domain/search-defaults";
 import type { CatalogPorts } from "../ports";
 
@@ -21,6 +22,10 @@ export function createBikeApplication(ports: CatalogPorts) {
 
     getByOwner(ownerId: string) {
       return ports.bikes.findByOwner(ownerId);
+    },
+
+    async getCities() {
+      return mergeBikeCities(await ports.bikes.countByCity());
     },
   };
 }

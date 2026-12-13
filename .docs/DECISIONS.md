@@ -5308,3 +5308,64 @@ than needing a third implementation to add it only for admin.
   `.docs/PROJECT_STATUS.md` for this feature's up-to-date implementation/deployment status —
   **do not mark this feature "done"** on the strength of this ADR alone; it documents architecture,
   not deployment or UI completion.
+
+## ADR-101: Service Provider features follow the service they offer; owners drive the booking lifecycle
+
+- **Context.** `Partner.type` (RENTAL, MECHANIC, ...) was collected at onboarding but gated
+  nothing except mechanic listings. Any provider type could list bikes, no provider could edit
+  one, and only an admin could change a booking's status, so rental bookings sat at PENDING or
+  CONFIRMED forever. The mobile app had no fleet or booking screens at all.
+- **Decision.** One map, `partnerFeaturesForType` (`rentals-bookings/domain/partner-features.ts`):
+  RENTAL → `SOS` + `FLEET`, MECHANIC → `SOS` + `MECHANIC_LISTINGS`, others → `SOS`. Exposed as
+  `features` on `GET /api/partner/profile` so the app and the server can't disagree. Only
+  creating a new bike checks `FLEET`; managing bikes a provider already owns does not, so no
+  existing provider is locked out of bikes listed before this rule.
+- **Booking transitions** live in `domain/booking-transitions.ts` (owner: PENDING→CONFIRMED/
+  CANCELLED, CONFIRMED→ACTIVE/CANCELLED, ACTIVE→COMPLETED; renter: PENDING/CONFIRMED→CANCELLED)
+  and are applied with one conditional `updateMany` scoped by bike owner or booking user (ADR-052).
+- **Not changed.** Verification is still not a capability gate (ADR-049/050): unverified
+  providers' bikes stay public and bookable. Admin's booking override is untouched. The mobile
+  bottom tab bar is unchanged; fleet is reached from Home.
+- **Deferred (needs a migration and owner approval).** `Bike.isActive` to pause a bike or hide
+  one with booking history instead of deleting it; more than one service per provider.
+
+<!-- Renumbered from ADR-101 when branches claude/project-thread-yxi35m (rental fleet) and
+     claude/project-thread-hort8e (login/session) were combined on 2026-12-13; both had taken 101.
+     The rental-fleet entry kept 101. -->
+## ADR-102: Login and session hardening — phone-bound MSG91 verify, durable sessions, no logout on network errors
+
+- **Date.** 2026-12-13. **Status.** Implemented on branch `claude/project-thread-hort8e`; unit-tested
+  only, **not deployed, not verified on a device or against production**.
+- **Context.** Three field reports from the owner: (1) a phone login could end up in the account of
+  a different number; (2) Service Provider (and Rider) accounts were signed out "after some time";
+  (3) Razorpay asked for mobile/email again.
+- **Decision 1 — MSG91 widget verify fails closed.** `verifyLoginOtp` previously accepted a
+  verified widget access token whenever MSG91's reply carried no recognizable phone field (ADR-034
+  had left this "not yet load-bearing"). A token verified on number A could therefore sign in to
+  number B — reachable in normal use too, because the mobile app's MSG91 WebView keeps one widget
+  session across "Change number". A verified token now must carry a phone that matches the claimed
+  number, or the login is rejected. The adapter logs the reply's field names (never values) when no
+  phone is found. **Deploy risk:** if MSG91's live reply never contains the number in `mobile`,
+  `identifier` or `message`, every widget (release-build/web) login will fail; check one live
+  login's server log (`[MSG91-WIDGET][VERIFY]`) on staging or right after deploy.
+- **Decision 2 — sessions are stored in Postgres, Redis is a cache.** With `secondaryStorage` set
+  and no `storeSessionInDatabase`, Better Auth 1.6 kept sessions only in Upstash, so any eviction or
+  flush signed everyone out, and `invalidateCachedUserSessions` (which reads Postgres) revoked
+  nothing. `session.storeSessionInDatabase: true` fixes both. Per the owner (2026-12-13: a signed-in user must
+  stay signed in until they log out), `expiresIn` is raised from the 7-day default to 365 days,
+  sliding (each day of use pushes expiry another 365 days out via `updateAge`), so only a year of
+  not opening the app, explicit sign-out, admin ban/suspend or account deletion ends a session. No migration — the
+  `session` table already exists. Sessions created before the change live only in Redis and keep
+  working until they expire.
+- **Decision 3 — the app only signs out on a real session rejection.** `AuthController.bootstrap()`
+  used to map every failure (offline, timeout, 5xx) to `unauthenticated`, dropping a valid session
+  onto the login screen. Network/5xx errors are now retried twice and then shown on the splash
+  screen with a Retry button, token kept. `AuthInterceptor` only clears the token on a 401 for the
+  token that is still stored (not a stale request from before a fresh login), and never for the
+  sign-in/sign-up/phone-number/OTP endpoints.
+- **Razorpay (no code change).** Re-confirmed the 2026-11-25 finding: the hosted `short_url` page
+  cannot be prefilled (Razorpay: `notify_info` "will not be prefilled in the checkout as per the
+  government guidelines"). The fix is operational — set `RAZORPAY_SUBSCRIPTION_CHECKOUT_MODE=native`
+  on the server after testing in Razorpay test mode; the app already supports it. Phone-only
+  accounts have a placeholder email that is deliberately not sent, so Razorpay will still ask
+  them for an email.

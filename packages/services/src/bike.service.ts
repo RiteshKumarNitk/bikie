@@ -1,5 +1,5 @@
 import { getCatalogModule } from "./modules/catalog/public";
-import type { BikeDetailDTO, BikeSearchParams, BikeSearchResultDTO, BikeSummaryDTO } from "@bikie/types";
+import type { BikeCityDTO, BikeDetailDTO, BikeSearchParams, BikeSearchResultDTO, BikeSummaryDTO } from "@bikie/types";
 
 /** Compatibility facade — routes keep importing BikeService. */
 export const BikeService = {
@@ -13,6 +13,10 @@ export const BikeService = {
 
   async getBySlug(slug: string): Promise<BikeDetailDTO | null> {
     return getCatalogModule().bikes.getBySlug(slug);
+  },
+
+  async getCities(): Promise<BikeCityDTO[]> {
+    return getCatalogModule().bikes.getCities();
   },
 
   async getByOwner(ownerId: string): Promise<BikeSummaryDTO[]> {

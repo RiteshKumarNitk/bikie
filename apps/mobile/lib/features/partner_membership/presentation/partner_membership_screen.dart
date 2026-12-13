@@ -13,6 +13,7 @@ import '../../../core/payments/razorpay_subscription_checkout.dart';
 import '../../../core/payments/subscription_authorization.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/async_value_view.dart';
+import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/app_toast.dart';
 import '../../../core/widgets/in_app_payment_webview_screen.dart';
 import '../../auth/domain/auth_controller.dart';
@@ -123,10 +124,19 @@ class _PartnerMembershipScreenState extends ConsumerState<PartnerMembershipScree
                   // list below rendered (previously unconditional — a provider who'd just
                   // activated still saw a live "Purchase"/"Activate" button for the same plan).
                   : _ActivePartnerMembershipCard(membership: membership),
-              loading: () => const SizedBox.shrink(),
-              error: (_, __) => const SizedBox.shrink(),
+              // Until we know for sure whether a membership is already active, never fall through
+              // to the purchasable plan list below — a failed/slow status check used to look like
+              // "no membership" and offered Purchase again (double-payment risk).
+              loading: () => const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator())),
+              error: (_, __) => EmptyState(
+                icon: Icons.error_outline,
+                title: "Couldn't check your membership",
+                message: 'Check your connection and try again.',
+                actionLabel: 'Retry',
+                onAction: () => ref.invalidate(activePartnerMembershipProvider),
+              ),
             ),
-            if (!hasActiveMembership) ...[
+            if (active.hasValue && !hasActiveMembership) ...[
               const SizedBox(height: 16),
               Text('Plans', style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: 12),

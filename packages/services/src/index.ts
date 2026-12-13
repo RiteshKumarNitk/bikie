@@ -106,12 +106,24 @@ export {
   computeBookingTotal,
   rentalDaysBetween,
   evaluateReviewEligibility,
+  allowedFromStatuses,
+  canListBikes,
+  partnerFeaturesForType,
+  generateBikeSlug,
 } from "./modules/rentals-bookings/public";
 export type {
   RentalsBookingsModule,
   RentalsBookingsPorts,
   CreateBookingResult,
   CreateReviewResult,
+  BookingActor,
+  BookingStatusValue,
+  PartnerFeature,
+  FleetFailureReason,
+  BookingTransitionFailureReason,
+  OwnerBikeDetail,
+  PartnerBikeFields,
+  PartnerBookingDTO,
 } from "./modules/rentals-bookings/public";
 export {
   createPartnersModule,

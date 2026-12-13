@@ -1,7 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:geolocator/geolocator.dart';
+
+import '../../../core/location/location_fix.dart';
 
 import '../data/sos_model.dart';
 import '../data/sos_repository.dart';
@@ -23,19 +24,9 @@ final sosActiveAlertsLocationProvider = StateProvider<({double latitude, double 
 /// in their tab set. Returns `null` (never throws) on a denied/failed permission or a location
 /// fetch error — callers decide how to surface that.
 Future<({double latitude, double longitude})?> captureOneShotLocation() async {
-  try {
-    var permission = await Geolocator.checkPermission();
-    if (permission == LocationPermission.denied) {
-      permission = await Geolocator.requestPermission();
-    }
-    if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) {
-      return null;
-    }
-    final position = await Geolocator.getCurrentPosition();
-    return (latitude: position.latitude, longitude: position.longitude);
-  } catch (_) {
-    return null;
-  }
+  final position = (await getLocationFix()).position;
+  if (position == null) return null;
+  return (latitude: position.latitude, longitude: position.longitude);
 }
 
 /// [captureOneShotLocation] behind a provider, so screens that capture a fix on demand (Service

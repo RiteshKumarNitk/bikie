@@ -6,6 +6,7 @@ import '../../../core/network/api_exception.dart';
 import '../data/auth_repository.dart';
 import '../data/msg91_otp_repository.dart';
 import '../domain/auth_controller.dart';
+import '../../../core/router/app_router.dart';
 import '../domain/role_provider.dart';
 import '../../../core/widgets/app_logo.dart';
 import '../../../core/widgets/app_toast.dart';
@@ -54,8 +55,23 @@ class _SignupScreenState extends ConsumerState<SignupScreen> with ResendCountdow
   bool _legalAccepted = false;
   CurrentLegalDocuments? _consentedLegal;
 
+  /// See [authFlowInProgressProvider]: keeps this screen mounted while it finishes the steps
+  /// that run after the session already exists (apply account type, open onboarding).
+  late final StateController<bool> _authFlow;
+
+  @override
+  void initState() {
+    super.initState();
+    _authFlow = ref.read(authFlowInProgressProvider.notifier);
+  }
+
   @override
   void dispose() {
+    // Deferred: providers must not be modified while the widget tree is being torn down.
+    final authFlow = _authFlow;
+    Future.microtask(() {
+      if (authFlow.mounted) authFlow.state = false;
+    });
     _otpController.dispose();
     super.dispose();
   }
@@ -129,6 +145,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> with ResendCountdow
       _error = null;
       _verifying = true;
     });
+    _authFlow.state = true;
     try {
       final consented = _consentedLegal;
       await ref.read(authControllerProvider.notifier).verifyOtp(
@@ -197,6 +214,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> with ResendCountdow
       setState(() => _error = e.message);
       if (mounted) showAppToast(context, e.message, variant: AppToastVariant.error);
     } finally {
+      _authFlow.state = false;
       if (mounted) setState(() => _verifying = false);
     }
   }

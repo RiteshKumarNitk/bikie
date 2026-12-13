@@ -13,6 +13,7 @@ import '../../../core/payments/razorpay_subscription_checkout.dart';
 import '../../../core/payments/subscription_authorization.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/async_value_view.dart';
+import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/app_toast.dart';
 import '../../../core/widgets/in_app_payment_webview_screen.dart';
 import '../../auth/domain/auth_controller.dart';
@@ -117,14 +118,23 @@ class _MembershipScreenState extends ConsumerState<MembershipScreen> with Widget
               // for the exact plan they were already on — this is the fix for that.
               data: (membership) =>
                   membership == null ? const SizedBox.shrink() : _ActiveMembershipCard(membership: membership),
-              loading: () => const SizedBox.shrink(),
-              error: (_, __) => const SizedBox.shrink(),
+              // Until we know for sure whether a membership is already active, never fall through
+              // to the purchasable plan list below — a failed/slow status check used to look like
+              // "no membership" and offered Purchase again (double-payment risk).
+              loading: () => const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator())),
+              error: (_, __) => EmptyState(
+                icon: Icons.error_outline,
+                title: "Couldn't check your membership",
+                message: 'Check your connection and try again.',
+                actionLabel: 'Retry',
+                onAction: () => ref.invalidate(activeMembershipProvider),
+              ),
             ),
             // Not yet webhook-confirmed — never shown as active. Razorpay's own AutoPay
             // authorization step can genuinely take a while, or the Rider may need to retry; this
             // is the honest "we don't know the final result yet" state, never faked to "active".
             if (!hasActiveMembership && pending.valueOrNull != null) _PendingSubscriptionCard(pending: pending.valueOrNull!),
-            hasActiveMembership
+            (hasActiveMembership || !active.hasValue)
                 ? const SizedBox.shrink()
                 : Column(
                     crossAxisAlignment: CrossAxisAlignment.start,

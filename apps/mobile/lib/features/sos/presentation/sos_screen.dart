@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/location/location_fix.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../data/sos_model.dart';
@@ -102,29 +102,14 @@ class SosScreen extends ConsumerWidget {
   /// silently hid otherwise-nearby alerts whenever sender and viewer typed their city
   /// differently.
   Future<void> _shareLocation(BuildContext context, WidgetRef ref) async {
-    try {
-      var permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
-      }
-      if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) {
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text("Couldn't get your location — check your location permission and try again.")),
-          );
-        }
-        return;
-      }
-      final position = await Geolocator.getCurrentPosition();
-      ref.read(sosActiveAlertsLocationProvider.notifier).state =
-          (latitude: position.latitude, longitude: position.longitude);
-    } catch (_) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text("Couldn't get your location. Please try again.")),
-        );
-      }
+    final fix = await getLocationFix();
+    final position = fix.position;
+    if (position == null) {
+      if (context.mounted) showLocationFailure(context, fix.failure!);
+      return;
     }
+    ref.read(sosActiveAlertsLocationProvider.notifier).state =
+        (latitude: position.latitude, longitude: position.longitude);
   }
 }
 

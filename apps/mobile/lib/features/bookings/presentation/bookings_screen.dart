@@ -2,10 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/network/api_exception.dart';
+import '../../../core/widgets/app_toast.dart';
 import '../../../core/widgets/async_value_view.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../reviews/presentation/create_review_sheet.dart';
+import '../../partner_fleet/data/partner_fleet_models.dart' show renterCanCancel;
 import '../data/booking_model.dart';
+import '../data/booking_repository.dart';
 import '../domain/booking_providers.dart';
 
 const _statusColors = {
@@ -53,13 +57,36 @@ class BookingsScreen extends ConsumerWidget {
   }
 }
 
-class _BookingCard extends StatelessWidget {
+class _BookingCard extends ConsumerWidget {
   const _BookingCard({required this.booking});
 
   final BookingModel booking;
 
+  Future<void> _cancel(BuildContext context, WidgetRef ref) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Cancel this booking?'),
+        content: Text('Your booking for ${booking.bike.name} will be cancelled.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep booking')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Cancel booking')),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    try {
+      await ref.read(bookingRepositoryProvider).cancel(booking.id);
+      if (context.mounted) showAppToast(context, 'Booking cancelled', variant: AppToastVariant.success);
+    } on ApiException catch (e) {
+      if (context.mounted) showAppToast(context, e.message, variant: AppToastVariant.error);
+    } finally {
+      ref.invalidate(myBookingsProvider);
+    }
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final canReview = booking.status == 'COMPLETED' && !booking.hasReview;
     return Card(
       clipBehavior: Clip.antiAlias,
@@ -106,6 +133,16 @@ class _BookingCard extends StatelessWidget {
                       Text('₹${booking.totalPrice.toStringAsFixed(0)}', style: Theme.of(context).textTheme.titleSmall),
                     ],
                   ),
+                  if (renterCanCancel(booking.status)) ...[
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton(
+                        onPressed: () => _cancel(context, ref),
+                        child: const Text('Cancel booking'),
+                      ),
+                    ),
+                  ],
                   if (canReview) ...[
                     const SizedBox(height: 8),
                     Align(

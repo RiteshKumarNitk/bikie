@@ -89,6 +89,7 @@ dependencies:
   # so the location push loop survives the UI being backgrounded/screen-locked. Paired with the
   # existing `geolocator` dependency above for the actual position reads, not a replacement for it.
   flutter_foreground_task: ^11.0.3
+  permission_handler: ^13.1.1
 
 dev_dependencies:
   flutter_test:

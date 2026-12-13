@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../../../core/location/location_fix.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../data/partner_model.dart';
@@ -42,6 +42,7 @@ class _Badge extends StatelessWidget {
 class _PartnersScreenState extends ConsumerState<PartnersScreen> {
   bool _loading = false;
   String? _error;
+  LocationFailure? _locationFailure;
   List<NearbyPartner>? _partners;
   LatLng? _center;
 
@@ -49,18 +50,19 @@ class _PartnersScreenState extends ConsumerState<PartnersScreen> {
     setState(() {
       _loading = true;
       _error = null;
+      _locationFailure = null;
       _partners = null;
     });
     try {
-      var permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
-      }
-      if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) {
-        setState(() => _error = 'Location permission is required to find nearby Service Providers.');
+      final fix = await getLocationFix();
+      final position = fix.position;
+      if (position == null) {
+        setState(() {
+          _locationFailure = fix.failure;
+          _error = fix.failure!.message;
+        });
         return;
       }
-      final position = await Geolocator.getCurrentPosition();
       final center = LatLng(position.latitude, position.longitude);
       final partners = await ref
           .read(partnersRepositoryProvider)
@@ -72,7 +74,7 @@ class _PartnersScreenState extends ConsumerState<PartnersScreen> {
     } on ApiException catch (e) {
       setState(() => _error = e.message);
     } catch (_) {
-      setState(() => _error = "Couldn't get your location");
+      setState(() => _error = LocationFailure.unavailable.message);
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -145,8 +147,10 @@ class _PartnersScreenState extends ConsumerState<PartnersScreen> {
               icon: Icons.error_outline,
               title: "Couldn't load nearby Service Providers",
               message: _error,
-              actionLabel: 'Retry',
-              onAction: _findNearby,
+              actionLabel: _locationFailure?.needsSettings == true ? 'Open Settings' : 'Retry',
+              onAction: _locationFailure?.needsSettings == true
+                  ? () => openLocationSettingsFor(_locationFailure!)
+                  : _findNearby,
             ),
           if (_partners != null && _partners!.isEmpty)
             const EmptyState(

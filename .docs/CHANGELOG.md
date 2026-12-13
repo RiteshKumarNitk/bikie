@@ -1,5 +1,99 @@
 # Changelog
 
+## 2026-12-13 — Mobile release-blocker UI fixes (signup flow, Profile, Membership)
+
+Branch `app-release-fixes` (PR #6), not merged or deployed; tests only, not tried on a device.
+
+- **Signup/login flow.** `routerProvider` used to build a new `GoRouter` on every auth change, which
+  disposed Login/Signup mid-flow: new Riders never saw onboarding, a Service Provider signup could
+  stop before `completePhoneSignup`, and Login's role-mismatch step never showed. The router is now
+  built once (`refreshListenable`), `authFlowInProgressProvider` keeps Login/Signup mounted while
+  they finish, and role-based routes (`/`, `/sos`, `/sos/:id`) follow `accountType` live. Rider
+  onboarding gets "Skip for now" when it is the only screen.
+- **Profile.** Placeholder `phone-…@bikie.local` email and phone-number-as-name are no longer shown
+  ("Add your name" + person icon instead). New Privacy Policy / Terms tiles open the current legal
+  documents.
+- **Membership.** Rider and Service Provider Membership screens no longer show the Purchase plan
+  list while the active-membership check is loading or failed (spinner / Retry instead).
+- **Tests.** New `test/core/router/app_router_test.dart` (1) and
+  `test/features/profile/profile_display_test.dart` (4); `flutter test` 1,195 passed; `flutter
+  analyze` on touched folders: no new issues (only SDK `deprecated_member_use` infos).
+
+## 2026-12-13 — Bikes tab city picker + load more; leaving a ride leaves its chat
+
+Branch `app-release-fixes` (PR #6), not merged or deployed; unit tests only, not tried on a device.
+
+**Bikes.** New public `GET /api/bikes/cities` (cities with bike counts, case variants merged) and a
+`city` filter on `GET /api/bikes`. Mobile Bikes tab: city picker (saved on the device, opens on it
+next time) and pagination with "Load more bikes" (before, only the first 12 bikes ever showed).
+
+**Rides.** Leaving a ride as an approved member now deletes the rider's chat membership, so they no
+longer see, send to or get pushes from the ride chat. Existing leftover memberships are not cleaned
+up (would need a data fix on the live database).
+
+**Hidden bikes (owner decision).** Riders no longer see or book bikes of suspended Service
+Providers or ones without an active Service Provider membership (`publicBikeWhere`, applied to
+search, featured, cities, destination bikes, detail and booking). Ownerless and admin-owned bikes
+stay visible. No migration.
+
+**Tests.** `vitest` 687/687 (`mergeBikeCities`, leaveRide chat removal, `bike.repository.test.ts`); new
+`test/features/bikes/bike_list_provider_test.dart` (3); `flutter test` 1,190 passed; OpenAPI
+inventory regenerated (191 routes).
+
+## 2026-12-13 — iOS location permission fix (branch only, not merged)
+
+All seven one-shot location flows (SOS screen, Send SOS sheet, SOS detail offer, Service Provider
+SOS accept, Find Service Providers, Nearby Riders, Service Provider location bootstrap) now use one
+helper, `getLocationFix()` in `apps/mobile/lib/core/location/location_fix.dart`. It checks Location
+Services first, uses a 15 s time limit with a last-known-position fallback, and returns a reason.
+When permission is blocked (on iOS, one "Don't Allow" is permanent) or Location Services are off,
+the app now shows an "Open Settings" action instead of a dead-end message; the Be Findable toggles
+do the same. Removed duplicate keys from `ios/Runner/Info.plist`. Be Findable's iOS "Always" escalation now uses
+`permission_handler` (`Permission.locationAlways`), because geolocator's `requestPermission()`
+returns early once any decision exists and never showed the Always prompt; new dependency
+`permission_handler ^13.1.1` (SPM reads Info.plist; Podfile sets `PERMISSION_LOCATION=1` for
+CocoaPods builds). Tests: new
+`test/core/location/location_fix_test.dart` (7 cases); `flutter test` 1,173 passed; `flutter
+analyze` shows no new issues. Not verified on an iPhone.
+
+## 2026-12-13 — Rental Service Providers can manage bikes and bookings in the app (ADR-101)
+
+PR #3, not merged or deployed yet; typechecks and unit tests only, not tried on a device.
+
+**Backend.** New listings via `POST /api/partner/bikes` now require a provider whose service is
+RENTAL (`WRONG_PARTNER_TYPE` otherwise); the slug is generated server-side. New
+`GET/PATCH /api/partner/bikes/:id` (edit price, photos, specs, deposit, instant booking, helmet,
+ABS, delivery). Deleting a bike with booking history returns 409 `HAS_BOOKINGS` instead of a
+foreign-key 500. New `PATCH /api/partner/bookings/:id` lets the bike owner confirm, decline,
+hand over and close bookings (bookings previously never moved past their first status unless an
+admin changed them). New `POST /api/bookings/:id/cancel` for renters. `GET /api/partner/profile`
+returns `features`; `GET /api/partner/bookings` adds the renter's name.
+
+**Mobile.** New `features/partner_fleet`: My bikes, Add/Edit bike (photo + gallery upload), Bike
+bookings with action buttons, and a "Rental business" section on the Service Provider Home shown
+only to rental providers. Riders get a "Cancel booking" button on PENDING/CONFIRMED bookings.
+
+**Docs.** FEATURES.md §6 no longer claims a mobile Fleet tab or `/api/partners/:id/fleet` routes
+that never existed. OpenAPI inventory regenerated (190 routes).
+
+**Tests.** `fleet.test.ts` (9), `partner_fleet_models_test.dart` (5). `vitest` 683/683.
+
+## 2026-12-13 — Login and session fixes (ADR-102) — branch only, not deployed
+
+- **Security:** MSG91 widget login now requires MSG91's reply to name the same phone number the
+  login is for; previously a missing phone field was accepted, so an OTP verified on one number
+  could sign in to another account. Logs the reply's field names when no phone is found.
+- **Sessions:** Better Auth sessions are now stored in Postgres with Redis as a cache
+  (`storeSessionInDatabase`), and last 365 days, sliding with use, instead of 7 (owner: stay signed in until the user logs out). No migration.
+- **Mobile:** opening the app while offline or during a server error no longer signs the user
+  out — it retries, then shows "Couldn't connect to BIKIE" with a Retry button. A 401 only clears
+  the token when it is about the token still stored, and never on login/OTP endpoints.
+- **Razorpay:** no code change; prefill still needs `RAZORPAY_SUBSCRIPTION_CHECKOUT_MODE=native`
+  on the server (owner action, after test-mode check).
+- **Tests:** vitest 675/675, `tsc --noEmit` clean for `@bikie/auth` and `@bikie/services`;
+  `flutter analyze` (touched files: only pre-existing SDK deprecation infos) and `flutter test`
+  1175/1175 on Flutter 3.50.3. Not verified on a device or against production.
+
 ## 2026-11-25 — Mobile UI polish: wording audit, responsive layout fixes, AutoPay checkout UX
 
 **Wording.** A full pass over every user-facing string in the Flutter app (1,263 strings, plus

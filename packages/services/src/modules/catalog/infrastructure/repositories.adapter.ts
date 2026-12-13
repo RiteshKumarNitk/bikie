@@ -17,6 +17,7 @@ export function createBikeCatalogAdapter(): BikeCatalogPort {
     search: (params) => bikeRepository.searchBikes(params),
     findBySlug: (slug) => bikeRepository.findBikeBySlug(slug),
     findByOwner: (ownerId) => bikeRepository.findBikesByOwner(ownerId),
+    countByCity: () => bikeRepository.countBikesByCity(),
   };
 }
 

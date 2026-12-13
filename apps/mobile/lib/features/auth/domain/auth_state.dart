@@ -5,7 +5,10 @@ enum AuthStatus { unknown, authenticated, unauthenticated }
 class AuthState {
   const AuthState({required this.status, this.user, this.error});
 
-  const AuthState.unknown() : this(status: AuthStatus.unknown);
+  /// [error] non-null means `bootstrap()` could not reach the server (offline, timeout, 5xx)
+  /// while a token IS stored — the splash screen shows it with a Retry button instead of
+  /// treating the user as signed out. See ADR-102.
+  const AuthState.unknown([String? error]) : this(status: AuthStatus.unknown, error: error);
   const AuthState.authenticated(UserModel user) : this(status: AuthStatus.authenticated, user: user);
   const AuthState.unauthenticated([String? error]) : this(status: AuthStatus.unauthenticated, error: error);
 

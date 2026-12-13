@@ -65,6 +65,38 @@ what had actually shipped — that file's content is now merged into this matrix
 
 (Newest first — see `.docs/CHANGELOG.md` for full detail on each.)
 
+0. Mobile release-blocker UI fixes (branch `app-release-fixes`, PR #6, **not merged**, tests only,
+   **not tried on a device**): router no longer rebuilt on login (signup now reaches onboarding and
+   applies the Service Provider type), Profile hides the placeholder email and adds Privacy/Terms
+   links, Membership never offers Purchase when the status check fails. Verify signup (Rider and
+   Service Provider) and login role-mismatch on a real phone before release. Other UI/UX items
+   from the 2026-12-13 review (findability banner on every tab, Welcome orange CTAs, silent errors
+   on Service Provider Home, Apple IAP question for membership) are still open.
+
+0. Bikes tab city picker + load more, and leaving a ride removes the rider from its chat (branch
+   `app-release-fixes`, PR #6, **not merged or deployed**, unit-tested only). Bikes of suspended or
+   unpaid Service Providers are now hidden from riders; before deploy, check how many live bikes
+   this hides (owners without an active SP membership). Still open: clean up chat memberships of
+   riders who left earlier;
+   mechanic services screen and Rider Community Groups UI in the app.
+
+0. iOS location fix (branch `claude/project-thread-7gmk2a`, not merged): one shared location
+   helper (`core/location/location_fix.dart`) with Location Services check, 15 s timeout +
+   last-known fallback, and an "Open Settings" action when permission is blocked (iOS blocks after
+   one "Don't Allow"); duplicate `Info.plist` keys removed. Analyze + tests clean; **not verified on
+   an iPhone**. Be Findable now asks for iOS "Always" via `permission_handler` (geolocator can't
+   escalate). Still open: iOS push is disabled in code (Android-only), so iPhones get no SOS push.
+0. Rental Service Provider fleet + booking management (ADR-101), on branch
+   `claude/project-thread-yxi35m`, PR #3 open, **not merged or deployed** — awaiting owner review.
+   Backend: RENTAL-only new listings, bike edit, safe delete, owner booking transitions, renter
+   cancel. Mobile: My bikes, Add/Edit bike, Bike bookings, renter "Cancel booking". Typechecks
+   and unit-tests clean; **not exercised on a device or against a real database**. No migration.
+   Open: bike pause/hide (`Bike.isActive`, needs a migration), multiple services per provider.
+
+0. Login and session fixes (ADR-102): fail-closed MSG91 phone binding, Postgres-backed 365-day sliding
+   sessions, no app logout on network/5xx errors. Unit-tested; **on branch
+   `claude/project-thread-hort8e`, not merged or deployed; now also in the combined branch `claude/project-thread-7gmk2a`**. Before deploy, confirm from one live
+   login log that MSG91's verify reply contains the phone number, or widget logins will fail.
 1. Mobile UI polish: wording audit across all 1,263 strings, a 35-screen responsive test harness,
    AutoPay checkout UX (in-app browser tab, double-tap protection, pending/retry states).
    Completed and tested, except: Razorpay contact/email prefill (**not done, awaiting approval** —
@@ -164,11 +196,19 @@ what had actually shipped — that file's content is now merged into this matrix
   `@bikie/validation`, `@bikie/auth`; `next build` green; `web lint` 0 new issues.
 - Mobile: `flutter analyze` 0 errors/warnings (79 SDK-deprecation infos, up from 75 — informational
   only, not a regression); `flutter test` 883/883.
+- 2026-12-13 (ADR-101 branch): `vitest` 683/683; `tsc --noEmit` clean on `apps/web`,
+  `@bikie/services`, `@bikie/database`, `@bikie/validation`. Mobile, run with Flutter 3.50.3 (the
+  lockfile needs it): `flutter analyze` 0 errors/warnings (86 infos, all `deprecated_member_use`
+  from the newer SDK); `flutter test` on partner_fleet, bookings, partner_dashboard and layout:
+  920 passed. `next build` not run.
 - A release APK build and real-device/emulator smoke test have **not** been run as part of the
   most recent mobile work (blocked by the Gradle mismatch above) — don't assume the latest mobile
   changes have been exercised on a real device.
 
 ## Device testing requirements
+
+- iOS location fix needs a real-iPhone check: fresh install, "Don't Allow" then "Open Settings",
+  Location Services off, and indoor timeout. Run `pod install` first (`ios/Podfile.lock` is stale).
 
 - A stable Android device or emulator is needed to finish on-device verification of the most
   recent mobile UI/AutoPay work — this sandboxed environment has repeatedly been unable to run

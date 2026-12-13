@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../auth/domain/auth_controller.dart';
+import '../../partner_fleet/domain/partner_fleet_providers.dart';
+import '../../partner_fleet/presentation/rental_business_section.dart';
 import '../../partner_membership/domain/partner_membership_providers.dart';
 import '../../sos/data/sos_model.dart';
 import '../data/partner_dashboard_model.dart';
@@ -41,6 +43,9 @@ class PartnerHomeScreen extends ConsumerWidget {
           ref.invalidate(partnerPendingOffersProvider);
           ref.invalidate(partnerActiveSessionsProvider);
           ref.invalidate(activePartnerMembershipProvider);
+          ref.invalidate(partnerFeaturesProvider);
+          ref.invalidate(myFleetBikesProvider);
+          ref.invalidate(partnerBookingsProvider);
         },
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
@@ -53,6 +58,7 @@ class PartnerHomeScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 16),
             const _ActivationCard(),
+            const RentalBusinessSection(),
             statsAsync.when(
               data: (stats) => _StatsGrid(stats: stats),
               loading: () => const Center(child: Padding(padding: EdgeInsets.all(16), child: CircularProgressIndicator())),

@@ -40,6 +40,8 @@ export function createTripRepositoryAdapter(): TripRepositoryPort {
       await tripRepository.cancelParticipant(id);
     },
     incrementSeatsLeft: (tripId) => tripRepository.incrementSeatsLeft(tripId),
+    removeMemberFromRideConversation: (tripId, userId) =>
+      tripRepository.removeMemberFromRideConversation(tripId, userId),
     findConversationIdForTrip: (tripId) => tripRepository.findConversationIdForTrip(tripId),
     cancelTrip: (tripId) => tripRepository.cancelTrip(tripId),
     findPendingRequesterIds: (tripId) => tripRepository.findPendingRequesterIds(tripId),

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:geolocator/geolocator.dart';
 
+import '../../../core/location/location_fix.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../data/nearby_riders_repository.dart';
@@ -33,8 +33,11 @@ class _NearbyRidersScreenState extends ConsumerState<NearbyRidersScreen> {
       final service = ref.read(riderFindabilityServiceProvider);
       if (enabled) {
         final permission = await service.enable();
-        if (permission != RiderLocationPermissionState.granted) {
-          _showMessage('Location permission is required to share your position.');
+        if (permission != RiderLocationPermissionState.granted && mounted) {
+          showLocationFailure(
+            context,
+            permission == RiderLocationPermissionState.blocked ? LocationFailure.blocked : LocationFailure.denied,
+          );
         }
       } else {
         await service.disable();
@@ -66,15 +69,12 @@ class _NearbyRidersScreenState extends ConsumerState<NearbyRidersScreen> {
 
   Future<void> _pushLocation({bool silent = false}) async {
     try {
-      var permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
-      }
-      if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) {
-        if (!silent) _showMessage('Location permission is required to share your position.');
+      final fix = await getLocationFix();
+      final position = fix.position;
+      if (position == null) {
+        if (!silent && mounted) showLocationFailure(context, fix.failure!);
         return;
       }
-      final position = await Geolocator.getCurrentPosition();
       await ref.read(nearbyRidersRepositoryProvider).updateLocation(position.latitude, position.longitude);
       if (!silent) {
         _showMessage('Location updated');

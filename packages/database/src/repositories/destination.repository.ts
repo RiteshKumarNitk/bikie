@@ -1,4 +1,5 @@
 import { prisma } from "../client";
+import { publicBikeWhere } from "./bike.repository";
 
 function toSummary(destination: {
   id: string;
@@ -36,7 +37,7 @@ export async function findDestinationBySlug(slug: string) {
   const destination = await prisma.destination.findUnique({
     where: { slug },
     include: {
-      bikes: { include: { category: true }, take: 12 },
+      bikes: { where: publicBikeWhere(), include: { category: true }, take: 12 },
     },
   });
   if (!destination) return null;

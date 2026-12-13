@@ -1,7 +1,16 @@
-import { bikeRepository, bookingRepository, reviewRepository, wishlistRepository } from "@bikie/database";
+import {
+  bikeRepository,
+  bookingRepository,
+  partnerRepository,
+  reviewRepository,
+  wishlistRepository,
+} from "@bikie/database";
 import type {
   BikeLookupPort,
   BookingRepositoryPort,
+  BookingStatusPort,
+  FleetBikeRepositoryPort,
+  FleetPartnerLookupPort,
   ReviewRepositoryPort,
   WishlistRepositoryPort,
 } from "../ports";
@@ -48,5 +57,30 @@ export function createWishlistRepositoryAdapter(): WishlistRepositoryPort {
     findByUser: (userId) => wishlistRepository.findWishlistByUser(userId),
     add: (userId, bikeId) => wishlistRepository.addToWishlist(userId, bikeId),
     remove: (userId, bikeId) => wishlistRepository.removeFromWishlist(userId, bikeId),
+  };
+}
+
+export function createFleetPartnerLookupAdapter(): FleetPartnerLookupPort {
+  return {
+    async findPartnerByUserId(userId) {
+      const partner = await partnerRepository.findPartnerByUserId(userId);
+      return partner ? { id: partner.id, type: partner.type } : null;
+    },
+  };
+}
+
+export function createFleetBikeRepositoryAdapter(): FleetBikeRepositoryPort {
+  return {
+    findOwn: (bikeId, ownerId) => bikeRepository.findOwnBike(bikeId, ownerId),
+    create: (ownerId, slug, data) => bikeRepository.createOwnBike(ownerId, slug, data),
+    updateOwn: (bikeId, ownerId, data) => bikeRepository.updateOwnBike(bikeId, ownerId, data),
+    deleteOwnIfUnbooked: (bikeId, ownerId) => bikeRepository.deleteOwnBikeIfUnbooked(bikeId, ownerId),
+  };
+}
+
+export function createBookingStatusAdapter(): BookingStatusPort {
+  return {
+    transition: (params) => bookingRepository.transitionBookingStatus(params),
+    findForPartnerWithRenter: (ownerId) => bookingRepository.findBookingsForPartnerBikesWithRenter(ownerId),
   };
 }

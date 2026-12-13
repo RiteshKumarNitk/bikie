@@ -29,9 +29,33 @@ function toSummary(bike: {
   };
 }
 
+/**
+ * Which bikes riders can see and book. A bike is public when it has no owner (platform/seed
+ * bikes), its owner is an admin, or its owner is a Service Provider who is not suspended and has an
+ * active Service Provider membership (same `status ACTIVE && endDate >= now` rule as
+ * `getActiveMembership`, which gates every `/api/partner/**` route — a provider who couldn't
+ * answer a booking request shouldn't be getting one). Renewing the plan or lifting the
+ * suspension makes the bikes visible again; nothing about the bike itself changes.
+ * The owner's own fleet list (`findBikesByOwner`) is deliberately NOT filtered.
+ */
+export function publicBikeWhere(now: Date = new Date()): Prisma.BikeWhereInput {
+  return {
+    OR: [
+      { ownerId: null },
+      { owner: { role: "ADMIN" } },
+      {
+        owner: {
+          NOT: { partner: { is: { verificationStatus: "SUSPENDED" } } },
+          partnerMembership: { some: { status: "ACTIVE", endDate: { gte: now } } },
+        },
+      },
+    ],
+  };
+}
+
 export async function findFeaturedBikes(limit: number) {
   const bikes = await prisma.bike.findMany({
-    where: { isFeatured: true },
+    where: { isFeatured: true, ...publicBikeWhere() },
     take: limit,
     orderBy: { createdAt: "desc" },
     include: { category: true },
@@ -41,6 +65,7 @@ export async function findFeaturedBikes(limit: number) {
 
 export interface BikeSearchFilters {
   location?: string;
+  city?: string;
   category?: string;
   priceMin?: number;
   priceMax?: number;
@@ -51,14 +76,23 @@ export interface BikeSearchFilters {
   pageSize: number;
 }
 
+/** Raw per-city bike counts. City is free text typed by each provider, so the caller merges
+ * spelling/casing variants ("Goa" vs "goa") — see catalog `mergeBikeCities`. */
+export async function countBikesByCity() {
+  const rows = await prisma.bike.groupBy({ by: ["city"], where: publicBikeWhere(), _count: { _all: true } });
+  return rows.map((r) => ({ city: r.city, count: r._count._all }));
+}
+
 export async function searchBikes(filters: BikeSearchFilters) {
   const where: Prisma.BikeWhereInput = {
+    AND: [publicBikeWhere()],
     ...(filters.location && {
       OR: [
         { city: { contains: filters.location, mode: "insensitive" } },
         { destination: { name: { contains: filters.location, mode: "insensitive" } } },
       ],
     }),
+    ...(filters.city && { city: { equals: filters.city, mode: "insensitive" } }),
     ...(filters.category && { category: { slug: filters.category } }),
     ...(filters.brand && { brand: { equals: filters.brand, mode: "insensitive" } }),
     ...(filters.instantBooking !== undefined && { instantBooking: filters.instantBooking }),
@@ -94,8 +128,8 @@ export async function searchBikes(filters: BikeSearchFilters) {
 }
 
 export async function findBikeBySlug(slug: string) {
-  const bike = await prisma.bike.findUnique({
-    where: { slug },
+  const bike = await prisma.bike.findFirst({
+    where: { slug, ...publicBikeWhere() },
     include: { category: true, destination: true },
   });
   if (!bike) return null;
@@ -118,8 +152,8 @@ export async function findBikeBySlug(slug: string) {
 }
 
 export async function findBikeForBooking(id: string) {
-  const bike = await prisma.bike.findUnique({
-    where: { id },
+  const bike = await prisma.bike.findFirst({
+    where: { id, ...publicBikeWhere() },
     select: { id: true, pricePerDay: true, instantBooking: true },
   });
   if (!bike) return null;
@@ -141,4 +175,80 @@ export async function findBikesByOwner(ownerId: string) {
 
 export async function countBikes() {
   return prisma.bike.count();
+}
+
+// --- Partner fleet (Service Provider managing their own bikes) ---
+
+/** Every field a Service Provider can set on their own bike. `slug`/`ownerId` are never taken
+ * from the client — the slug is generated server-side and the owner is always the caller. */
+export type PartnerBikeFields = {
+  name: string;
+  brand: string;
+  categoryId: string;
+  city: string;
+  pricePerDay: number;
+  imageUrl: string;
+  gallery?: string[];
+  description?: string | null;
+  securityDeposit?: number;
+  engineCc?: number | null;
+  mileageKmpl?: number | null;
+  fuelTankLitres?: number | null;
+  hasAbs?: boolean;
+  instantBooking?: boolean;
+  helmetIncluded?: boolean;
+  deliveryAvailable?: boolean;
+};
+
+function toOwnerBikeDetail(bike: Prisma.BikeGetPayload<{ include: { category: true } }>) {
+  return {
+    ...toSummary(bike),
+    categoryId: bike.categoryId,
+    gallery: bike.gallery,
+    description: bike.description,
+    securityDeposit: bike.securityDeposit.toNumber(),
+    engineCc: bike.engineCc,
+    mileageKmpl: bike.mileageKmpl,
+    fuelTankLitres: bike.fuelTankLitres,
+    hasAbs: bike.hasAbs,
+    helmetIncluded: bike.helmetIncluded,
+    deliveryAvailable: bike.deliveryAvailable,
+  };
+}
+
+export async function findOwnBike(bikeId: string, ownerId: string) {
+  const bike = await prisma.bike.findFirst({ where: { id: bikeId, ownerId }, include: { category: true } });
+  return bike ? toOwnerBikeDetail(bike) : null;
+}
+
+export async function createOwnBike(ownerId: string, slug: string, data: PartnerBikeFields) {
+  const bike = await prisma.bike.create({ data: { ...data, slug, ownerId }, include: { category: true } });
+  return toOwnerBikeDetail(bike);
+}
+
+/** Ownership is part of the WHERE clause itself (claim-before-act, ADR-052) — a bike that isn't
+ * the caller's is indistinguishable from one that doesn't exist. Returns null in both cases. */
+export async function updateOwnBike(bikeId: string, ownerId: string, data: Partial<PartnerBikeFields>) {
+  const { count } = await prisma.bike.updateMany({ where: { id: bikeId, ownerId }, data });
+  if (count === 0) return null;
+  return findOwnBike(bikeId, ownerId);
+}
+
+/** Booking rows reference Bike with no cascade, so a bike with any booking history can't be
+ * hard-deleted (Prisma would throw a foreign-key error → 500). Checked and deleted inside one
+ * transaction with the Bike row locked, the same lock `createBookingIfAvailable` takes, so a
+ * booking can't slip in between the check and the delete. */
+export async function deleteOwnBikeIfUnbooked(
+  bikeId: string,
+  ownerId: string,
+): Promise<"DELETED" | "NOT_FOUND" | "HAS_BOOKINGS"> {
+  return prisma.$transaction(async (tx) => {
+    const locked = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM "Bike" WHERE id = ${bikeId} AND "ownerId" = ${ownerId} FOR UPDATE`;
+    if (locked.length === 0) return "NOT_FOUND";
+    const bookings = await tx.booking.count({ where: { bikeId } });
+    if (bookings > 0) return "HAS_BOOKINGS";
+    await tx.bike.delete({ where: { id: bikeId } });
+    return "DELETED";
+  });
 }
