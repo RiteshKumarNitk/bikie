@@ -62,6 +62,13 @@ Rider (ADR-082).
 **DB dependencies**: `User`, `Session`, `Account` (Better Auth tables), `AccountTypeChangeRequest`,
 `UserConsent` (§12).
 
+**Mobile routing after login**: the app's `GoRouter` (`core/router/app_router.dart`) is created
+once; session changes only re-run its redirect (`refreshListenable`). Login/Signup set
+`authFlowInProgressProvider` while they finish post-login steps, so they are not redirected away
+mid-flow: Signup applies the chosen account type, then opens Rider onboarding (has "Skip for now")
+or Service Provider onboarding; Login can show the "already registered as …" step. Profile hides the
+phone-signup placeholder email (`phone-…@bikie.local`) and a name that is just the phone number.
+
 **Edge cases**: unrecognized/legacy account-type values now fail loudly instead of silently
 becoming Rider (ADR-082); store-review bypass must never activate without the operator explicitly
 setting its env vars.
@@ -354,6 +361,10 @@ immutable invoicing and admin-facing revenue reporting.
 **Roles**: Rider pays ₹149/year; Service Provider pays ₹99/month; Admin views revenue
 reports/transactions and (for Rider) a subscriptions list mirroring the Service Provider one.
 
+**Mobile**: the Membership screens (Rider and Service Provider) show plans only once the
+active-membership check has succeeded and found none; while loading they show a spinner and on
+error a Retry, never the Purchase list (double-payment guard on the UI side).
+
 **Business rules**: **both account types now support only real recurring Razorpay Subscriptions
 — the one-time "Pay once" fallback was deliberately removed for real (non-test) accounts**
 (ADR-097, mirroring the Service Provider's earlier ADR-094-era narrowing); one active membership
@@ -567,6 +578,8 @@ timestamped.
 **Web implementation**: `apps/web/app/(dashboard)/admin/legal/*` (document management);
 acceptance UI in the signup flow.
 **Mobile implementation**: acceptance UI in the mobile signup flow, same enforcement contract.
+Profile also lists every current document (from `GET /api/legal/current`) so the Privacy Policy and
+terms can be read any time after signup (store requirement).
 
 **API endpoints**: `GET /api/legal/current`, `POST /api/legal/consent`,
 `POST/PATCH /api/admin/legal/documents`.

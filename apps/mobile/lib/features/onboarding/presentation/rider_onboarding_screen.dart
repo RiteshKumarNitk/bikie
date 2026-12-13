@@ -317,6 +317,13 @@ class _RiderOnboardingScreenState extends ConsumerState<RiderOnboardingScreen> {
       appBar: AppBar(
         title: const Text("Let's get you ready to ride"),
         actions: [
+          // Right after signup this screen is the only route on the stack (no back arrow), and
+          // every field is optional, so give new Riders a clear way out instead of a dead end.
+          if (!Navigator.of(context).canPop())
+            TextButton(
+              onPressed: _saving ? null : () => context.go('/'),
+              child: const Text('Skip for now'),
+            ),
           if (!_loadingProfile && !_editing)
             TextButton(
               onPressed: () => setState(() => _editing = true),

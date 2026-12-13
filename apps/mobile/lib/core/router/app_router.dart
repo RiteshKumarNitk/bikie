@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -73,30 +74,53 @@ const _partnerOperationalPaths = {
   '/partner/bookings',
 };
 
+/// True while Login/Signup is finishing a flow that continues *after* the session already exists
+/// (Signup: apply the chosen account type, then open onboarding; Login: show the "already
+/// registered as …" role-mismatch step). While set, the redirect below does not bounce an
+/// authenticated user off `/login` / `/signup`, so the screen stays mounted and can finish.
+/// The screen clears it once it has navigated away (or the flow failed).
+final authFlowInProgressProvider = StateProvider<bool>((ref) => false);
+
+class _RouterRefresh extends ChangeNotifier {
+  void notify() => notifyListeners();
+}
+
+/// Created ONCE for the app's lifetime. It used to `ref.watch` auth state and rebuild a brand-new
+/// GoRouter on every login/logout/account-type change, which reset the whole navigation stack and
+/// disposed the Login/Signup screen in the middle of its own post-login steps (new Riders never
+/// saw onboarding; a Service Provider signup could stop before its account type was applied).
+/// Auth changes now only re-run [GoRouter.redirect] via `refreshListenable`.
 final routerProvider = Provider<GoRouter>((ref) {
-  final authStatus = ref.watch(authControllerProvider.select((s) => s.status));
-  final hasSeenIntro = ref.watch(hasSeenIntroProvider);
-  // ADR-044/053: a Service Provider-accountType account gets a purpose-built Emergency
-  // Assistance Dashboard instead of the renter marketplace Home/SOS screens — branched here
-  // rather than as a second parallel route tree, so every other route (bookings, messages,
-  // profile, …) stays reachable identically for both roles. `accountType` is server-authoritative
-  // and mutually exclusive (ADR-053) — no local "mode" left to resolve, just this one flag.
-  final accountType = ref.watch(authControllerProvider.select((s) => s.user?.accountType));
-  final isPartner = isServiceProviderAccountType(accountType);
-  final partnerStatus = ref.watch(authControllerProvider.select((s) => s.user?.partnerStatus));
-  final needsPartnerOnboarding = isPartner && partnerStatus == null;
+  final refresh = _RouterRefresh();
+  ref.onDispose(refresh.dispose);
+  ref.listen(
+    authControllerProvider.select((s) => (s.status, s.user?.accountType, s.user?.partnerStatus)),
+    (_, __) => refresh.notify(),
+  );
+  ref.listen(hasSeenIntroProvider, (_, __) => refresh.notify());
+  ref.listen(authFlowInProgressProvider, (_, __) => refresh.notify());
 
   final String initialLocation;
-  if (authStatus == AuthStatus.authenticated) {
+  if (ref.read(authControllerProvider).status == AuthStatus.authenticated) {
     initialLocation = '/';
   } else {
-    initialLocation = hasSeenIntro ? '/welcome' : '/intro';
+    initialLocation = ref.read(hasSeenIntroProvider) ? '/welcome' : '/intro';
   }
 
   return GoRouter(
     initialLocation: initialLocation,
+    refreshListenable: refresh,
     redirect: (context, state) {
+      final auth = ref.read(authControllerProvider);
+      final authStatus = auth.status;
       if (authStatus == AuthStatus.unknown) return null;
+      final hasSeenIntro = ref.read(hasSeenIntroProvider);
+      // ADR-044/053: a Service Provider-accountType account gets a purpose-built Emergency
+      // Assistance Dashboard instead of the renter marketplace Home/SOS screens — branched by
+      // `_RoleRoute` below rather than as a second parallel route tree. `accountType` is
+      // server-authoritative and mutually exclusive (ADR-053).
+      final isPartner = isServiceProviderAccountType(auth.user?.accountType);
+      final needsPartnerOnboarding = isPartner && auth.user?.partnerStatus == null;
 
       final path = state.matchedLocation;
       final isAuthenticated = authStatus == AuthStatus.authenticated;
@@ -106,7 +130,8 @@ final routerProvider = Provider<GoRouter>((ref) {
         return hasSeenIntro ? '/welcome' : '/intro';
       }
       if (isAuthenticated && isPreAuthPath) {
-        return '/';
+        final finishingAuthFlow = ref.read(authFlowInProgressProvider) && (path == '/login' || path == '/signup');
+        return finishingAuthFlow ? null : '/';
       }
       final isPartnerOperationalPath = _partnerOperationalPaths.contains(path) || path.startsWith('/sos/');
       if (needsPartnerOnboarding && isPartnerOperationalPath && path != '/partner-onboarding') {
@@ -122,7 +147,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       ShellRoute(
         builder: (context, state, child) => AppShell(child: child),
         routes: [
-          GoRoute(path: '/', builder: (context, state) => isPartner ? const PartnerHomeScreen() : const HomeScreen()),
+          GoRoute(
+            path: '/',
+            builder: (context, state) => const _RoleRoute(partner: PartnerHomeScreen(), rider: HomeScreen()),
+          ),
           GoRoute(path: '/trips', builder: (context, state) => const TripsListScreen()),
           GoRoute(path: '/bikes', builder: (context, state) => const BikesListScreen()),
           GoRoute(path: '/bookings', builder: (context, state) => const BookingsScreen()),
@@ -162,7 +190,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       // Service Provider must never land here (deep-link fallback, a stale bookmark, a typed
       // URL). Route them to their own Requests list instead, same branching approach as `/`
       // and `/sos/:id` below.
-      GoRoute(path: '/sos', builder: (context, state) => isPartner ? const PartnerRequestsScreen() : const SosScreen()),
+      GoRoute(
+        path: '/sos',
+        builder: (context, state) => const _RoleRoute(partner: PartnerRequestsScreen(), rider: SosScreen()),
+      ),
       GoRoute(path: '/sos/nearby-riders', builder: (context, state) => const NearbyRidersScreen()),
       GoRoute(path: '/partners', builder: (context, state) => const PartnersScreen()),
       GoRoute(path: '/sos/history', builder: (context, state) => const SosHistoryScreen()),
@@ -176,9 +207,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/partner/bookings', builder: (context, state) => const PartnerBookingsScreen()),
       GoRoute(
         path: '/sos/:id',
-        builder: (context, state) => isPartner
-            ? PartnerSosRequestScreen(alertId: state.pathParameters['id']!)
-            : SosDetailScreen(alertId: state.pathParameters['id']!),
+        builder: (context, state) => _RoleRoute(
+          partner: PartnerSosRequestScreen(alertId: state.pathParameters['id']!),
+          rider: SosDetailScreen(alertId: state.pathParameters['id']!),
+        ),
       ),
       GoRoute(path: '/onboarding', builder: (context, state) => const RiderOnboardingScreen()),
       GoRoute(
@@ -201,3 +233,18 @@ final routerProvider = Provider<GoRouter>((ref) {
     ],
   );
 });
+
+/// Picks the Service Provider or Rider screen for a shared path, and follows `accountType`
+/// changes live (the router itself is no longer rebuilt when the session changes).
+class _RoleRoute extends ConsumerWidget {
+  const _RoleRoute({required this.partner, required this.rider});
+
+  final Widget partner;
+  final Widget rider;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final accountType = ref.watch(authControllerProvider.select((s) => s.user?.accountType));
+    return isServiceProviderAccountType(accountType) ? partner : rider;
+  }
+}

@@ -10,10 +10,29 @@ import '../../../core/widgets/app_toast.dart';
 import '../../account/data/account_repository.dart';
 import '../../auth/domain/auth_controller.dart';
 import '../../auth/domain/role_provider.dart';
+import '../../legal/domain/legal_providers.dart';
+import '../../legal/presentation/legal_document_sheet.dart';
 import '../../notifications/domain/notification_providers.dart';
 import '../../onboarding/domain/rider_profile_providers.dart';
 import '../../onboarding/data/partner_profile_repository.dart';
 import '../data/profile_repository.dart';
+
+/// Phone-OTP accounts are created server-side with a placeholder `phone-<digits>@bikie.local`
+/// email (`tempEmailForPhone` in `@bikie/auth`) that is never meant to be shown. Returns null for
+/// that placeholder (or an empty email) so the Profile header hides it.
+String? displayableEmail(String email) {
+  final trimmed = email.trim();
+  if (trimmed.isEmpty || trimmed.toLowerCase().endsWith('@bikie.local')) return null;
+  return trimmed;
+}
+
+/// Phone-OTP accounts start with `name` set to the raw phone number until onboarding sets a real
+/// one. True only for a name worth showing as the person's name.
+bool hasRealName(String name) {
+  final trimmed = name.trim();
+  if (trimmed.isEmpty) return false;
+  return !RegExp(r'^[+\d\s()-]+$').hasMatch(trimmed);
+}
 
 class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});
@@ -37,18 +56,31 @@ class ProfileScreen extends ConsumerWidget {
           Center(
             child: CircleAvatar(
               radius: 36,
-              child: Text(user.name.isNotEmpty ? user.name[0].toUpperCase() : '?', style: const TextStyle(fontSize: 28)),
+              child: hasRealName(user.name)
+                  ? Text(user.name.trim()[0].toUpperCase(), style: const TextStyle(fontSize: 28))
+                  : const Icon(Icons.person, size: 36),
             ),
           ),
           const SizedBox(height: 12),
-          Text(user.name, textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleLarge),
           Text(
-            user.email,
+            hasRealName(user.name) ? user.name.trim() : 'Add your name',
             textAlign: TextAlign.center,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.bodyMedium,
+            style: Theme.of(context).textTheme.titleLarge,
           ),
+          if (!hasRealName(user.name))
+            Text(
+              isPartnerMode ? 'Set it in Business Profile below' : 'Set it in Rider Details below',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          if (displayableEmail(user.email) case final email?)
+            Text(
+              email,
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
           const SizedBox(height: 24),
           _PhoneField(initialPhone: user.phone),
           const SizedBox(height: 24),
@@ -62,6 +94,7 @@ class ProfileScreen extends ConsumerWidget {
           if (isPartnerMode) ...const [_PartnerProfileSection()] else ...const [_RiderProfileSection()],
           _ProfileTile(icon: Icons.chat_bubble_outline, label: 'Messages', onTap: () => context.push('/messages')),
           _ProfileTile(icon: Icons.card_giftcard, label: 'Referrals', onTap: () => context.push('/referrals')),
+          const _LegalDocumentsSection(),
           const SizedBox(height: 24),
           const _SignOutButton(),
           const SizedBox(height: 12),
@@ -357,6 +390,39 @@ class _PushNotificationsTile extends ConsumerWidget {
     );
   }
 }
+
+/// Play Store / App Store both expect the Privacy Policy (and terms) to be reachable from inside
+/// the app, not only at signup. Shows each currently published legal document (same source as the
+/// signup consent checkbox, `GET /api/legal/current`) in the same full-text sheet.
+class _LegalDocumentsSection extends ConsumerWidget {
+  const _LegalDocumentsSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final documents = ref.watch(currentLegalDocumentsProvider);
+    return documents.when(
+      data: (current) => Column(
+        children: [
+          for (final document in current.documents)
+            _ProfileTile(
+              icon: Icons.description_outlined,
+              label: document.title,
+              onTap: () => showLegalDocumentSheet(context, document),
+            ),
+        ],
+      ),
+      loading: () => const _ProfileTile(icon: Icons.description_outlined, label: 'Privacy Policy & Terms', onTap: _noop),
+      error: (_, __) => _ProfileTile(
+        icon: Icons.description_outlined,
+        label: 'Privacy Policy & Terms',
+        subtitle: "Couldn't load. Tap to retry.",
+        onTap: () => ref.invalidate(currentLegalDocumentsProvider),
+      ),
+    );
+  }
+}
+
+void _noop() {}
 
 class _ProfileTile extends StatelessWidget {
   const _ProfileTile({required this.icon, required this.label, required this.onTap, this.badgeCount = 0, this.subtitle});
