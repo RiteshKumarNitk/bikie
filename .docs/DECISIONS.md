@@ -1,4 +1,13 @@
-# BIKIE ? Architecture Decision Records
+# BIKIE — Architecture Decision Records
+
+> **Note on cross-references (added 2026-12-13, documentation consolidation pass):** several ADR
+> entries below reference `.docs/PROJECT.md`, `.docs/UI_GUIDELINES.md`, `.docs/ROADMAP.md`, and
+> `.docs/TASKS.md` as they existed when each decision was recorded. Those four files have since
+> been consolidated into the seven primary docs and deleted — their content now lives in
+> `README.md`/`.docs/ARCHITECTURE.md` (product overview, UI tokens), `.docs/FEATURES.md` (current
+> feature behavior), `.docs/PROJECT_STATUS.md` (current backlog/known-bugs), and
+> `.docs/CHANGELOG.md` (dated history/itemized fix lists), respectively. The ADR text below is
+> left unchanged, as a historical record of what was true and referenced at the time.
 
 ## ADR-001: API stays inside `apps/web`, no separate `apps/api`
 Route Handlers already deploy independently on Vercel; a second app would add a
@@ -146,7 +155,10 @@ continuing ADR-010's "reuse over new surface area" precedent:
   drains+deletes on a 2s poll. This list-per-user design is also the authorization
   boundary ? there is no shared "conversation channel" an unauthorized listener could
   subscribe to. Mobile has no SSE client and stays on polling (tightened to 3s for an open
-  Ride Room thread), per the existing Milestone 6b decision.
+  Ride Room thread) — deliberately trimmed from v1 since Dart has no mature first-party SSE
+  client and `/api/sse` is a generic heartbeat channel shared with SOS, not a per-conversation
+  stream; revisit by either adapting `/api/sse` for bearer auth or introducing WebSockets once
+  realtime mobile chat becomes a priority (see `.docs/FEATURES.md` §4 for current behavior).
 - **Moderation state: hybrid `User.accountStatus` (denormalized fast-path) + `ModerationAction`
   (audit-trail source of truth), on top of the existing `AuditLog`, not instead of it.**
   `AuditLog`/`logAdminAction()` remains the generic cross-feature ledger (unchanged, still
@@ -432,7 +444,15 @@ Per explicit user decisions:
   and simply never registers the `google` provider/callback route; the login/signup UI shows a
   normal error message if the button is clicked in that state rather than assuming a stub exists.
 
-## ADR-018: Mobile color tokens corrected to the live `globals.css`, not `.docs/UI_GUIDELINES.md`
+<!-- Identifier correction (documentation consolidation pass, 2026-12-13): this entry was
+     originally written as ADR-018, colliding with the pre-existing ADR-018 ("SOS multi-channel
+     fan-out") below, which is the original holder of that number — ADR-020's own text explicitly
+     cross-references "ADR-018 shipped the fan-out...", confirming that number was already in use
+     when this mobile-color-tokens entry was added later (during the Milestone 8.8 mobile-parity
+     work). Renumbered to ADR-100 to resolve the collision — content, original context, and
+     historical narrative below are otherwise unchanged. -->
+
+## ADR-100: Mobile color tokens corrected to the live `globals.css`, not `.docs/UI_GUIDELINES.md`
 
 A Phase 1 audit (ahead of bringing `apps/mobile` to feature parity with the current site,
 Milestone 8.8) found `apps/mobile/lib/core/theme/app_colors.dart` and
@@ -5210,3 +5230,81 @@ than needing a third implementation to add it only for admin.
   — 5 tests, neither existed before since both were pure facades until now; `route.test.ts` — 4
   tests; OpenAPI route-inventory regenerated for the new route, 170→171). `tsc --noEmit` clean,
   `next build` clean, `web lint` 0 new issues, `flutter analyze` clean, `flutter test` 236/236.
+
+## ADR-099: Mechanic Marketplace & Rider Community Groups — backend foundation (RETROSPECTIVE)
+
+> **This entry is retrospective.** It documents an architecture that was already designed and
+> implemented (commit `2cd6ba8`, 2026-11-06) before being written up here — it is not a record of
+> a decision approved in advance of the work, unlike every other entry in this file. It exists so
+> the two features have an ADR at all, and so the "no ADR number found" gap this documentation
+> consolidation pass surfaced doesn't persist. The owner explicitly authorized backend-only work
+> for both features, with UI milestones gated on a separate review — that authorization and scope
+> boundary is recorded here for the same reason.
+
+- **Context.** An audit (triggered by a request to "connect Service Provider services with Rider
+  Communities") found that Rental was already fully connected end-to-end, but two assumed-existing
+  features did not exist at all: a Mechanic service marketplace (Partners of type `MECHANIC`
+  listing services Riders could request), and Rider-facing Community group creation/joining
+  (`Group`/`GroupMember` existed only for admin-seeded communities, ADR-011 having explicitly
+  deferred user-facing creation). The owner authorized both as new feature development, not
+  "integration," and scoped the first milestone to backend-only: Prisma migration, ports/
+  application/repositories, API routes, and tests — explicitly **not** Flutter UI, and explicitly
+  **not** to be committed/pushed/deployed by the agent itself (it was committed separately,
+  outside that session, by the repository owner).
+- **Decision — Mechanic Marketplace** (`packages/services/src/modules/mechanic-marketplace/`):
+  - New models `MechanicListing` and `MechanicServiceRequest` (+ `MechanicRequestStatus` enum:
+    `PENDING/ACCEPTED/REJECTED/IN_PROGRESS/COMPLETED/CANCELLED`), following the same ports/
+    application/infrastructure/public.ts hexagonal shape as every other module in this codebase
+    (modeled directly on `rides-community`).
+  - **Price snapshot**: `MechanicServiceRequest.quotedPrice` is copied from the listing's price
+    exactly once, at submission time, and never re-derived — a later price change or deactivation
+    on the listing cannot retroactively alter an existing request's quoted price.
+  - **Soft-delete only**: listings are deactivated (`isActive: false`), never hard-deleted, so
+    every historical request (with its frozen price) survives a listing being pulled from
+    discovery. Deactivated listings are excluded from both search and direct-by-id lookup for
+    Riders, but remain visible to the owning Partner via their own listings view.
+  - **All-or-nothing location visibility**: a request's rider-supplied latitude/longitude is
+    either fully visible (to the request's own Rider, or the Partner who owns the listing) or the
+    entire request detail call returns `null` — never a partially-redacted object. This mirrors the
+    SOS alert redaction pattern (ADR-045/048) rather than inventing a second redaction convention.
+  - **Atomic lifecycle transitions**: `transitionStatus` is a conditional `updateMany({ where: {
+    id, status: fromStatus }, data: {...} })`, the same "claim before you act" pattern as every
+    other concurrency-sensitive write in this codebase (see `.docs/ARCHITECTURE.md`'s Database
+    architecture section) — a lost race returns a `NOT_FOUND`-shaped result and the caller never
+    double-notifies. Role ownership: the Partner drives `ACCEPTED`/`REJECTED`/`IN_PROGRESS`/
+    `COMPLETED`, the Rider drives `CANCELLED`, matching the equivalent SOS session rule.
+- **Decision — Rider Community Groups** (`packages/services/src/modules/community/`):
+  - Extends the pre-existing `Group`/`GroupMember` models (added `message`/`decidedAt` columns to
+    `GroupMember`) rather than introducing new ones. Reuses the pre-existing admin-only
+    `createGroupAdmin`/`updateGroupAdmin`/`deleteGroupAdmin` functions by wrapping them with
+    Rider-facing ownership checks, rather than reimplementing group CRUD — admin-seeded communities
+    are completely unaffected by this change.
+  - **Leave→rejoin safety**: `GroupMember`'s pre-existing `@@unique([groupId, userId])` constraint
+    is what makes an upsert-based `upsertMembership` safe — leaving sets `status: REMOVED` (the row
+    is never deleted), rejoining upserts the same row back to `PENDING`/`APPROVED`, so there is no
+    duplicate-membership-row path.
+  - **Public-only discovery**: `findPublicGroups` is the only discovery path and hard-filters
+    `isPrivate: false` — a private group is never returned by search, only reachable by direct link
+    for an existing member/invite flow.
+  - **Atomic membership decisions**: `decideMembership` (OWNER/MODERATOR approving or rejecting a
+    join request) is the same conditional-update CAS pattern — a decision that loses the race
+    returns `ALREADY_DECIDED`, and the notification-on-transition rule means a retried/duplicate
+    decision call never double-notifies the requester.
+  - **Owner cannot be removed**: `removeMember` explicitly rejects removing the group's own
+    `OWNER` (`CANNOT_REMOVE_OWNER`) — ownership transfer is a deliberately separate, not-yet-built
+    action.
+- **What this milestone explicitly does not include.** No Flutter screens, no web Rider-facing
+  pages (`/groups`, `/mechanics`, or equivalent) — confirmed absent by direct source search on both
+  platforms as of this documentation pass. No independent confirmation that the hand-written
+  migration (`20261103000000_mechanic_marketplace_and_community/migration.sql`) has been *applied*
+  to the production database — `docker/entrypoint.sh` runs `prisma migrate deploy` on every
+  container boot (see `.docs/ARCHITECTURE.md`), so it should auto-apply on the next real deploy if
+  it hasn't already, but this was not checked against the live VPS as part of this pass. No
+  real-device or production verification of any kind, since there is no client UI yet to verify.
+- **Consequences.** Two new test files (`mechanic-marketplace.test.ts`, `community.test.ts` — 15
+  and 14 tests respectively at the time of writing, covering the price-snapshot, soft-delete,
+  atomic-transition, and location-redaction rules above) were part of the same commit and pass as
+  part of the full suite. See `.docs/FEATURES.md` for the current-behavior writeup and
+  `.docs/PROJECT_STATUS.md` for this feature's up-to-date implementation/deployment status —
+  **do not mark this feature "done"** on the strength of this ADR alone; it documents architecture,
+  not deployment or UI completion.

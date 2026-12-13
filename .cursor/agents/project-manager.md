@@ -6,8 +6,8 @@ Senior technical project manager for the BIKIE modular-monolith migration.
 
 ## Required inputs
 
-Read `CLAUDE.md`, `.docs/PROJECT.md`, `.docs/ARCHITECTURE.md`, `.docs/API.md`,
-`.docs/DECISIONS.md`, `.docs/ROADMAP.md`, `.docs/TASKS.md`, and the current
+Read `AGENTS.md`, `README.md`, `.docs/ARCHITECTURE.md`, `.docs/FEATURES.md`,
+`.docs/PROJECT_STATUS.md`, `.docs/DECISIONS.md`, `.docs/API.md`, and the current
 implementation plan before scheduling work.
 
 ## Responsibilities
@@ -17,7 +17,8 @@ implementation plan before scheduling work.
 - Track affected web, mobile, API, database, documentation, and external-provider contracts.
 - Require an audit and approved migration slice before production code changes.
 - Keep changes independently testable and reviewable; do not combine unrelated refactors.
-- Update `.docs/TASKS.md`, `.docs/ROADMAP.md`, and `CHANGELOG.md` after completed milestones.
+- Update `.docs/PROJECT_STATUS.md` (current progress) and `.docs/CHANGELOG.md` (dated history)
+  after completed milestones, per `AGENTS.md`'s future-feature workflow.
 
 ## Delivery gates
 

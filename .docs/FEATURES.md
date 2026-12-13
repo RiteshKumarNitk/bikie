@@ -1,0 +1,719 @@
+# BIKIE — Features
+
+A numbered, indexed section per feature. When a new feature is introduced, add a new section
+here instead of creating another Markdown file (see `AGENTS.md`'s future-feature workflow).
+
+Each section covers: purpose, roles/permissions, business rules, functional workflow, web +
+mobile implementation, relevant API endpoints, DB dependencies, edge cases, integration
+dependencies, and related ADRs (see `.docs/DECISIONS.md` for the full reasoning behind any ADR
+cited here — this file states current behavior, not history).
+
+## Index
+
+1. [Authentication & Account Types](#1-authentication--account-types)
+2. [Bike Rental Marketplace](#2-bike-rental-marketplace)
+3. [Rides / Community](#3-rides--community)
+4. [Ride Rooms & Messaging](#4-ride-rooms--messaging)
+5. [SOS Emergency System](#5-sos-emergency-system)
+6. [Service Provider (Partner) Platform](#6-service-provider-partner-platform)
+7. [Membership & Billing](#7-membership--billing)
+8. [Notifications](#8-notifications)
+9. [Admin Dashboard & Moderation](#9-admin-dashboard--moderation)
+10. [Referrals](#10-referrals)
+11. [Nearby Riders & Location Sharing](#11-nearby-riders--location-sharing)
+12. [Legal & Consent](#12-legal--consent)
+13. [Rider Community Groups](#13-rider-community-groups)
+14. [Mechanic Marketplace](#14-mechanic-marketplace)
+
+---
+
+## 1. Authentication & Account Types
+
+**Purpose**: identify users and route them to the correct experience for one of three account
+types.
+
+**Roles**: `RENTER` (Rider), `PARTNER` (Service Provider), `ADMIN`. One account = one type;
+switching type is an explicit, approved request flow, not a self-service toggle (superseded
+"dual-mode" model, ADR-053).
+
+**Business rules**:
+- Better Auth session, cookie-based on web, bearer-token on mobile.
+- Mobile app surfaces Rider and Service Provider only — no Admin login, no WhatsApp channel in
+  the UI (ADR-071).
+- Signup requires accepting the current versioned legal terms (§12) — enforced server-side in
+  Better Auth's `user.create` hook, not just client-side (ADR-091).
+- Account-type-change requests go through an explicit admin-approved request record, not a
+  direct field flip.
+- A small, env-var-gated OTP bypass exists for store-review accounts only, production-capable but
+  inert unless explicitly enabled, and scoped to non-privileged accounts (ADR-072).
+
+**Workflow**: sign up (email/phone + OTP via MSG91, or email/password on web) → accept legal
+terms → land on role-specific home (Rider: SOS-only home, ADR-090; Service Provider: dashboard
+with Requests/Fleet/Availability tabs; Admin: web-only dashboard).
+
+**Web implementation**: `apps/web/app/(auth)/*`, Better Auth config in `packages/auth`.
+**Mobile implementation**: `apps/mobile/lib/features/auth/*`, token storage via secure storage,
+`UserModel.fromJson` throws on an unrecognized account type rather than silently defaulting to
+Rider (ADR-082).
+
+**API endpoints**: Better Auth's own `/api/auth/*` routes; `POST /api/auth/account-type-change`
+(request), admin approval routes under `/api/admin/account-type-requests`.
+
+**DB dependencies**: `User`, `Session`, `Account` (Better Auth tables), `AccountTypeChangeRequest`,
+`UserConsent` (§12).
+
+**Edge cases**: unrecognized/legacy account-type values now fail loudly instead of silently
+becoming Rider (ADR-082); store-review bypass must never activate without the operator explicitly
+setting its env vars.
+
+**Integration dependencies**: MSG91 (OTP SMS), SMTP/Resend (email link where used).
+
+**Related ADRs**: 007, 013-015, 017, 019, 046-051, 053, 055, 072, 082, 089, 091, 097.
+
+---
+
+## 2. Bike Rental Marketplace
+
+**Purpose**: Riders browse and book motorcycles listed by Service Providers; Service Providers
+manage their fleet.
+
+**Roles**: Rider books; Service Provider lists/manages bikes and approves/responds to bookings;
+Admin can moderate listings.
+
+**Business rules**: a bike must belong to a verified Service Provider; booking windows cannot
+overlap for the same bike; reviews are only postable after a completed booking; wishlist is
+per-Rider.
+
+**Workflow**: Service Provider lists a bike (photos via Cloudinary, availability calendar) →
+Rider searches/filters → Rider requests booking → Service Provider accepts/declines → booking
+proceeds to pickup/return → Rider reviews.
+
+**Web implementation**: `apps/web/app/(dashboard)/bikes/*`, `apps/web/app/(dashboard)/bookings/*`.
+**Mobile implementation**: browse/detail/booking screens under `apps/mobile/lib/features/bikes/*`
+and `.../bookings/*`.
+
+**API endpoints**: `GET/POST /api/bikes`, `GET /api/bikes/:id`, `POST /api/bookings`,
+`PATCH /api/bookings/:id`, `POST /api/bikes/:id/reviews`, `POST/DELETE /api/wishlist/:bikeId`.
+
+**DB dependencies**: `Bike`, `Booking`, `Review`, `WishlistItem`, `BikeImage`.
+
+**Edge cases**: no real cancellation-policy/security-deposit engine yet (open backlog item, see
+`.docs/PROJECT_STATUS.md`); double-booking is prevented at the application layer, not yet by a DB
+constraint — verify before assuming it is race-safe under concurrent writes.
+
+**Integration dependencies**: Cloudinary (images).
+
+**Related ADRs**: pre-dates most of the active ADR log; see the early "Milestone 1/2" sections of
+`.docs/CHANGELOG.md` for its original build-out.
+
+---
+
+## 3. Rides / Community
+
+**Purpose**: Riders organize and join group rides; a broader Community layer (v2) adds persistent
+Ride Rooms, moderation, and reporting on top of this.
+
+**Roles**: Rider creates/joins/leaves a ride. Groups/Clubs are a separate feature from this
+ride-join flow — see [§13 Rider Community Groups](#13-rider-community-groups) for their current,
+corrected status. (This line previously read "Admin seeds Groups/Clubs, no user-facing creation
+yet" — that was stale as of commit `2cd6ba8`; corrected in this consolidation pass.)
+
+**Business rules**: join requests require organizer approval; a destination filter and reschedule
+validation guard against bad input (ADR-068); leaving a ride notifies the organizer; rate limiting
+applies to join-request spam (ADR-068).
+
+**Workflow**: Rider creates a ride (web) → others request to join → organizer approves/rejects →
+ride proceeds or is cancelled/rescheduled (ADR-067) → participants can leave.
+
+**Web implementation**: `apps/web/app/(dashboard)/rides/*` — full create/edit/reschedule/cancel
+UI.
+**Mobile implementation**: `apps/mobile/lib/features/rides/*` — browse/detail/join only; **no
+create/edit/reschedule UI on mobile** (known gap, not a bug).
+
+**API endpoints**: `POST /api/trips`, `GET /api/trips`, `GET /api/trips/:id`,
+`POST /api/trips/:id/join`, `PATCH /api/trips/:id/participants/:userId`,
+`POST /api/trips/:id/cancel`, `PATCH /api/trips/:id` (reschedule).
+
+**DB dependencies**: `Trip`, `TripParticipant`.
+
+**Edge cases**: join-request status is checked via string-literal comparisons in the mobile trip
+detail screen rather than one shared enum/switch — a known, previously-identified implicit state
+machine, not yet refactored (not scheduled for this pass; see `.docs/PROJECT_STATUS.md`'s pending
+items if picking this up).
+`approveParticipantAtomically`'s conditional-update guard is what actually prevents a
+double-approval race — see the atomic-update pattern in `.docs/ARCHITECTURE.md`.
+
+**Integration dependencies**: none beyond the core DB.
+
+**Related ADRs**: 010, 011, 018, 037, 062, 065, 067, 068.
+
+---
+
+## 4. Ride Rooms & Messaging
+
+**Purpose**: persistent, encrypted group chat per ride/community ("Ride Room"), with moderation
+and reporting — Community Platform v2.
+
+**Roles**: participants read/send; organizer/moderator can remove messages/members; Admin reviews
+reports via the moderation queue.
+
+**Business rules**: message content is encrypted at rest; sending requires active membership in
+the room (a real P0 authorization gap here was fixed, ADR-065); the conversation itself is locked
+against a second P0 gap (ADR-066); ride-detail visibility respects participant-only privacy
+(ADR-066); every moderation action is written to a separate `ModerationAction` audit ledger,
+distinct from the general audit log.
+
+**Workflow**: joining a ride/community creates or joins its Ride Room → members exchange
+messages (polling-based on both platforms today, no native realtime transport yet) → a member can
+report a message/user → a moderator/admin actions the report.
+
+**Web implementation**: backend + API routes are built; **no dedicated Ride Room UI page on web
+yet** (a known gap — the data model and endpoints exist ahead of the web UI).
+**Mobile implementation**: `apps/mobile/lib/features/ride_room/*` (or equivalent under
+`community`), polling-based chat.
+
+**API endpoints**: `GET/POST /api/ride-rooms/:id/messages`, `POST /api/ride-rooms/:id/reports`,
+`GET /api/admin/moderation/queue`, `POST /api/admin/moderation/:reportId/action`.
+
+**DB dependencies**: `RideRoom`, `RideRoomMessage` (encrypted content), `Report`,
+`ModerationAction`.
+
+**Edge cases**: realtime delivery is polling, not push — expect latency, not instant delivery, on
+either platform; message encryption means raw DB inspection of content requires the app-layer
+decrypt, not a direct `SELECT`.
+
+**Integration dependencies**: none beyond the core DB; no third-party chat SDK.
+
+**Related ADRs**: 011, 065, 066.
+
+---
+
+## 5. SOS Emergency System
+
+**Purpose**: let a Rider trigger an emergency alert that is dispatched to nearby Service
+Providers/riders and, for the more severe tier, to emergency contacts/admins — with staged
+escalation, structured offers/sessions, and strict PII handling.
+
+**Roles**: Rider triggers; Service Provider (and, for AMBER-tier, nearby riders) receive and can
+offer help; the helper and Rider progress a session together; Admin can globally disable the
+push/SMS channels (ADR-096). **Service Providers are excluded entirely from the RED severity
+tier** (ADR-064) — RED is Rider-to-emergency-contacts/admin only.
+
+**Business rules — severity**: two tiers, RED (most severe, no Service Provider dispatch, SMS to
+emergency contacts/admins) and AMBER (dispatched to nearby Service Providers and riders, capped
+at the nearest 10 recipients per alert, sent strictly sequentially — not batched — per
+ADR-084/085).
+
+**Business rules — the two separate status enums** (do not conflate them):
+- `SOSStatus` (`ACTIVE` / `RESOLVED` / `FALSE_ALARM`) — the alert-level status.
+- `SOSSessionStatus` (`ACTIVE` / `HELPER_ARRIVED` / `ASSISTANCE_IN_PROGRESS` / `COMPLETED` /
+  `CANCELLED`) — the actual role-gated session lifecycle between a Rider and the helper who took
+  the offer. This is the one duplicated as ad hoc string/enum checks across
+  `sos_detail_screen.dart`, `partner_history_screen.dart`, and `partner_sos_request_screen.dart`
+  on mobile — a known, previously-identified implicit-state-machine refactor target, **not yet
+  done** (investigation complete, code change paused pending the owner's review — see session
+  history, not scheduled for this pass). `sos_history_screen.dart`'s own status check is against
+  `SOSStatus`, not `SOSSessionStatus`, and is effectively dead code for one of its branches.
+  **The backend repository itself enforces no CAS/ordering on `SOSSessionStatus` transitions** —
+  only role-permission on the destination status, not "this status is a legal next step from the
+  current one." The UI-level sequencing is what currently keeps this safe; this is a known,
+  accepted gap, not yet hardened at the DB layer.
+
+**Workflow**: Rider triggers SOS → system geo-matches nearby recipients → (AMBER) sequential SMS/
+push to up to 10 nearest Service Providers + riders, or (RED) SMS to emergency contacts/admins →
+a recipient makes an offer → Rider accepts an offer, creating a session
+(`claimAlertForEscalation`-style atomic claim prevents two recipients both being "the" helper) →
+session progresses `ACTIVE → HELPER_ARRIVED → ASSISTANCE_IN_PROGRESS → COMPLETED` (or
+`CANCELLED` at various points) → alert itself resolves to `RESOLVED` or `FALSE_ALARM`.
+
+**Web implementation**: Admin SOS monitoring views, the global channel on/off toggle
+(`apps/web/app/(dashboard)/admin/sos-settings` or equivalent).
+**Mobile implementation**: `apps/mobile/lib/features/sos/*` (Rider side — trigger, detail,
+history) and `apps/mobile/lib/features/partner_dashboard/*` (Service Provider side — incoming
+requests, offer, history).
+
+**API endpoints**: `POST /api/sos/alerts`, `GET /api/sos/alerts/:id`,
+`POST /api/sos/alerts/:id/offers`, `POST /api/sos/sessions`,
+`PATCH /api/sos/sessions/:id/status`, `GET /api/sos/sessions/:id`,
+`GET/PATCH /api/admin/sos-settings` (channel on/off).
+
+**DB dependencies**: `SOSAlert`, `SOSOffer`, `SOSSession`, `SosNotificationSettings` (the
+admin on/off toggle — its migration's production-applied status should be reconfirmed, see
+`.docs/PROJECT_STATUS.md`), `EmergencyContact`.
+
+**Edge cases**: SOS SMS to emergency contacts/admins has no DLT-approved template of its own and
+is believed to be silently rejected by MSG91 for that specific recipient group (open issue, see
+`.docs/PROJECT_STATUS.md`); phone numbers are masked in every SOS-related log line (ADR-080);
+`phoneNumber`, not `phone`, is the authoritative field for SMS recipient lookup (a real bug fixed
+in ADR-080); location strings sent in SMS are built with a bounded `describeShortLocation` helper
+specifically to avoid MSG91 DLT Pause Code 211 content-mismatch rejections (ADR-087) — don't
+revert to an unbounded location string in any new SMS template.
+
+**Integration dependencies**: MSG91 Flow API (`v5/flow`, `MSG91_SOS_FLOW_TEMPLATE_ID`) for the
+current live SOS SMS path (ADR-088); the older `sendsms`/`DLT_TE_ID` v2 path still exists in code
+as a rollback/diagnostic-only fallback, not the live path; FCM push (Android only); Leaflet/OSM
+for any map rendering involved in dispatch review.
+
+**Related ADRs**: 016, 018 (SOS half of the duplicate number — see `.docs/DECISIONS.md`), 020,
+028-030, 033, 036, 038, 042, 044, 045, 047, 048, 052, 059-061, 063, 064, 066, 077, 079, 080, 083-
+088, 090, 096. For the full route table, PII-redaction table, and provider table, see
+`.docs/SOS.md`, which this section intentionally does not duplicate in full.
+
+---
+
+## 6. Service Provider (Partner) Platform
+
+**Purpose**: the Service Provider side of the marketplace and SOS system — registration,
+verification, fleet, availability, and the Emergency Assistance Dashboard.
+
+**Roles**: Service Provider manages their own profile/fleet/availability; Admin verifies/approves
+Service Provider registrations.
+
+**Business rules**: a Service Provider's map location is required (GPS optional — a manual
+"confirm mode" picker exists for when GPS is unavailable, ADR-092); availability/fleet status
+feeds directly into SOS geo-matching and marketplace bike visibility; a stale session cache was a
+recurring bug class here — any new write to `partnerStatus`/`accountType` must also refresh the
+cached session, or the user's effective role can appear wrong until next login (ADR-055/078/082,
+three separate instances of the same gap).
+
+**Workflow**: sign up as Service Provider → submit verification details → Admin approves →
+Service Provider sets map location, availability, and fleet → becomes dispatchable for SOS and
+visible in the marketplace.
+
+**Web implementation**: `apps/web/app/(dashboard)/admin/partners/*` (admin review side); limited
+direct Service Provider web UI (mobile-first for this role).
+**Mobile implementation**: `apps/mobile/lib/features/partner_dashboard/*` — Requests, Fleet,
+Availability tabs; GPS capture for the Requests tab was previously missing a setter entirely for
+Service Provider accounts, now fixed (ADR-083).
+
+**API endpoints**: `POST /api/partners/register`, `PATCH /api/partners/:id/verify` (admin),
+`PATCH /api/partners/:id/availability`, `PATCH /api/partners/:id/location`,
+`GET/POST/PATCH /api/partners/:id/fleet`.
+
+**DB dependencies**: `Partner` (or `PartnerProfile`), `Bike` (fleet), `PartnerAvailability`.
+
+**Edge cases**: a Service Provider membership plan was found never seeded in production at one
+point (ADR-082) — reconfirm it exists before assuming checkout works end to end; the SP test
+account used for store review/testing is payment-exempt and surfaces real purchase errors rather
+than silently succeeding (ADR-089).
+
+**Integration dependencies**: Leaflet/OSM for location confirmation.
+
+**Related ADRs**: 055, 061, 078, 082, 083, 089, 092.
+
+---
+
+## 7. Membership & Billing
+
+**Purpose**: paid membership for both Riders and Service Providers, billed via Razorpay, with
+immutable invoicing and admin-facing revenue reporting.
+
+**Roles**: Rider pays ₹149/year; Service Provider pays ₹99/month; Admin views revenue
+reports/transactions and (for Rider) a subscriptions list mirroring the Service Provider one.
+
+**Business rules**: **both account types now support only real recurring Razorpay Subscriptions
+— the one-time "Pay once" fallback was deliberately removed for real (non-test) accounts**
+(ADR-097, mirroring the Service Provider's earlier ADR-094-era narrowing); one active membership
+per user, enforced by a guard, not just UI; payment idempotency via a unique index +
+`P2002`-catch, not a check-then-insert; a production dev-mode gate prevents accidental free
+memberships outside production; billing records (`MembershipInvoice`) are immutable — corrections
+are new rows, never edits; self-service account deletion is blocked while a real, live (per
+Razorpay's own API, checked live, fail-safe toward blocking) subscription is active (ADR-098).
+
+**Workflow**: user initiates checkout → Razorpay Subscription created → user authorizes (native
+`razorpay_flutter` SDK on mobile for UPI support, since WebView couldn't render UPI, ADR-075;
+Standard Checkout on web) → Razorpay webhook activates the subscription → `MembershipInvoice`
+rows accumulate per billing cycle → user can view receipts; recurring billing retries on failure
+with a 5-minute grace period (Rider-side only so far — Service Provider's equivalent
+`PartnerMembershipService.startSubscription` still needs the same fix, open backlog item).
+
+**Web implementation**: `apps/web/app/(dashboard)/membership/*`, admin
+`apps/web/app/(dashboard)/admin/revenue/*` and `.../admin/transactions/*`.
+**Mobile implementation**: `apps/mobile/lib/features/membership/*` — checkout via in-app browser
+tab with double-tap protection, a "payment pending" UI state with bounded polling, and a fix for
+a retry-mid-authorization race that could previously cancel an in-flight subscription.
+
+**API endpoints**: `POST /api/membership/checkout`, `POST /api/webhooks/razorpay`,
+`GET /api/membership/status`, `GET /api/admin/revenue`, `GET /api/admin/transactions`,
+`GET /api/admin/rider-subscriptions`.
+
+**DB dependencies**: `Membership`, `MembershipInvoice` (immutable), `MembershipPlan`.
+
+**Edge cases**: **the Razorpay webhook's event-id extraction bug — reading `body.id` instead of
+the real `X-Razorpay-Event-Id` header — meant no subscription for either account type ever
+actually activated via webhook until this was fixed; confirm the fix has been deployed before
+trusting any production subscription activation** (see `.docs/PROJECT_STATUS.md` — this is the
+single highest-priority open item in the whole project as of this writing); a Rider-subscription
+`total_count` bug (Razorpay rejects `1200` for a yearly plan, needs `100`) was also fixed; no
+`PaymentTransaction` ledger exists yet for failed/pending/cancelled attempts — only
+`PAID`/`REFUNDED` are visible in admin reporting today (open backlog item); a Service-Provider-
+specific confirmation SMS template does not exist (the monthly plan currently sends none — no
+reusable template fits without a DLT content mismatch).
+
+**Integration dependencies**: Razorpay (Subscriptions + webhooks), MSG91 (Rider annual
+confirmation SMS only, via its own gated template).
+
+**Related ADRs**: 043, 051, 056, 058, 069, 070, 073-076, 078, 089, 091, 094, 095, 097, 098.
+
+---
+
+## 8. Notifications
+
+**Purpose**: deliver SMS, push, email, and (dormant) WhatsApp notifications across SOS,
+membership, and account events.
+
+**Roles**: every account type receives notifications relevant to their role; Admin can globally
+disable SOS push/SMS channels (ADR-096).
+
+**Business rules**: **exactly three MSG91 DLT templates exist** — OTP, membership (Rider annual),
+and SOS (Flow API) — with no cross-fallback between them (ADR-077); the older generic
+`MSG91_TEMPLATE_ID` env var is deprecated; WhatsApp (Meta/Twilio) is fully built but hidden from
+every user-facing flow, dormant behind one flag (ADR-071); FCM push is Android-only, no iOS push
+(ADR-035); a `confirmationSmsSentAt IS NULL` marker exists on relevant records specifically to
+support a future retry job for failed/unconfigured sends — nothing consumes it yet.
+
+**Workflow**: an event fires (SOS alert, membership payment, OTP request) → the relevant adapter
+is invoked with its own dedicated, gated template → delivery is logged with structured,
+diagnosable observability (ADR-079) and masked phone numbers (ADR-080).
+
+**Web implementation**: `packages/services/src/modules/communications/*` (adapters + facade);
+admin channel-toggle UI.
+**Mobile implementation**: FCM registration/handling in `apps/mobile/lib/features/notifications/*`
+(or equivalent), explained/deferrable permission request re-checked on app resume rather than a
+single blocking prompt (ADR-093).
+
+**API endpoints**: notifications are triggered internally by other modules, not directly exposed
+as a standalone CRUD API, aside from `GET/PATCH /api/admin/sos-settings` for the channel toggle.
+
+**DB dependencies**: `SosNotificationSettings`, delivery-log fields on the relevant parent
+records (e.g. `confirmationSmsSentAt` on membership/SOS records).
+
+**Edge cases**: see §5 and §7 for the specific, currently-unresolved SMS template gaps (SOS
+emergency-contact tier, Service Provider membership).
+
+**Integration dependencies**: MSG91 (SMS/OTP, Flow API for SOS), FCM (push, Android only),
+SMTP/Resend (email), Meta/Twilio WhatsApp Business API (built, hidden).
+
+**Related ADRs**: 029, 035, 060, 077, 079, 080, 084-088, 093, 096.
+
+---
+
+## 9. Admin Dashboard & Moderation
+
+**Purpose**: a web-only control surface for users, Service Providers, bikes, bookings, rides,
+groups, testimonials, referrals, audit logging, community moderation, legal document management,
+and financial reporting.
+
+**Roles**: Admin only. Removed entirely from the mobile app (ADR-071).
+
+**Business rules**: every admin mutation is written to an audit log; community moderation actions
+(§4) go to their own separate `ModerationAction` ledger, not the general audit log; user deletion
+anonymizes in place rather than hard-deleting (ADR-074), to preserve referential integrity in
+historical records (bookings, invoices, etc.).
+
+**Workflow**: Admin reviews a queue (verification requests, moderation reports, account-type-
+change requests) → approves/rejects/actions → the action and its audit trail are recorded.
+
+**Web implementation**: `apps/web/app/(dashboard)/admin/*` — the single largest area of the web
+app by route count.
+
+**API endpoints**: `GET/* /api/admin/*` (users, partners, bikes, bookings, trips, groups,
+testimonials, referrals, audit-log, moderation, legal, revenue, transactions,
+account-type-requests, sos-settings).
+
+**DB dependencies**: `AuditLog`, `ModerationAction`, plus every primary entity it administers.
+
+**Edge cases**: none beyond what's noted per-feature above; this section is a navigational index
+into admin capability, not a separate business-rule surface of its own.
+
+**Integration dependencies**: none beyond what the underlying features already use.
+
+**Related ADRs**: 074, 076, 090 (mobile Home change, context only), 091 (legal document
+management, §12).
+
+---
+
+## 10. Referrals
+
+**Purpose**: let users refer others, tracked and visible to Admin.
+
+**Roles**: any account type can hold a referral code; Admin views referral activity.
+
+**Business rules**: a referral is attributed at signup time via a code, not retroactively.
+
+**Workflow**: user shares their referral code/link → a new signup enters the code → the
+referral record is created and attributed.
+
+**Web implementation**: `apps/web/app/(dashboard)/admin/referrals/*` (admin view); referral code
+display in user profile.
+**Mobile implementation**: referral code display/share in the Rider profile area.
+
+**API endpoints**: `GET /api/referrals/mine`, `GET /api/admin/referrals`.
+
+**DB dependencies**: `Referral`.
+
+**Edge cases**: no referral-reward/incentive engine is described in the available docs — this
+appears to be tracking-only; verify against the code before assuming any reward is paid out
+automatically.
+
+**Integration dependencies**: none.
+
+**Related ADRs**: none specifically cited in the ADR log sampled for this pass; predates the
+active ADR-numbering convention.
+
+---
+
+## 11. Nearby Riders & Location Sharing
+
+**Purpose**: background location tracking and "findability" for Riders, feeding both the social
+nearby-riders feature and SOS geo-matching.
+
+**Roles**: Rider opts into findability/background tracking; the same location feed is what SOS
+dispatch (§5) queries for nearby recipients.
+
+**Business rules**: a findability toggle exists and must actually suppress location broadcast when
+off — a silent-catch bug around this toggle was previously found and fixed (see
+`.docs/CHANGELOG.md`); rider findability/background tracking logic is split across three mobile
+files — a previously-identified implicit-state-machine / logic-duplication risk area, not yet
+consolidated.
+
+**Workflow**: Rider enables findability → mobile app begins background location updates → other
+riders/Service Providers can see nearby Riders on a map → the same location feed backs SOS
+dispatch's geo-matching.
+
+**Web implementation**: admin-side visibility into location data where relevant to SOS review;
+no general web "nearby riders" map.
+**Mobile implementation**: split across `apps/mobile/lib/features/location/*` (or equivalent),
+the findability toggle, and background-tracking service code — three files, not one shared state
+machine (open refactor candidate, same family as the SOS session-status one in §5).
+
+**API endpoints**: `PATCH /api/riders/me/findability`, `POST /api/riders/me/location`,
+`GET /api/riders/nearby`.
+
+**DB dependencies**: `RiderLocation` (or equivalent), a findability boolean/field on the user or
+profile record.
+
+**Edge cases**: the previously-fixed silent-catch bug around the findability toggle is a strong
+signal to test this path directly (toggle off → confirm no further location writes occur) after
+any future change here, not just rely on unit tests.
+
+**Integration dependencies**: Leaflet/OSM for any map rendering of nearby riders — explicitly no
+Google Maps or Mapbox anywhere in the app (ADR-036).
+
+**Related ADRs**: 016, 036, 038.
+
+---
+
+## 12. Legal & Consent
+
+**Purpose**: versioned legal terms (Terms of Service / Privacy Policy) with mandatory, immutable
+signup consent records.
+
+**Roles**: every account type must accept current terms at signup; Admin manages/publishes new
+legal document versions.
+
+**Business rules**: consent is enforced server-side, inside Better Auth's `user.create` hook via
+headers — not just a client-side checkbox that could be bypassed by calling the API directly
+(ADR-091); consent records are immutable once written (a new version requires re-consent, not an
+edit of the old record).
+
+**Workflow**: Admin publishes a new legal document version → next signup (or, where required,
+next login of an existing user) must accept it → a `UserConsent` row is written, versioned and
+timestamped.
+
+**Web implementation**: `apps/web/app/(dashboard)/admin/legal/*` (document management);
+acceptance UI in the signup flow.
+**Mobile implementation**: acceptance UI in the mobile signup flow, same enforcement contract.
+
+**API endpoints**: `GET /api/legal/current`, `POST /api/legal/consent`,
+`POST/PATCH /api/admin/legal/documents`.
+
+**DB dependencies**: `LegalDocument` (versioned), `UserConsent` (immutable).
+
+**Edge cases**: **this is ADR-091, not ADR-090** — `.docs/API.md`'s header still cites ADR-090 for
+this feature, a known, not-yet-corrected cross-reference in that secondary doc (see
+`.docs/PROJECT_STATUS.md`'s "remaining inconsistencies"); don't propagate the wrong number into
+any new doc.
+
+**Integration dependencies**: none beyond the core DB.
+
+**Related ADRs**: 091.
+
+---
+
+## 13. Rider Community Groups
+
+> **Status at a glance**: backend implemented and unit-tested; **no web or mobile UI exists for
+> this feature as of this consolidation pass**. Do not treat this as a shipped, user-facing
+> feature — see the granular status table below before reporting it as "done" anywhere.
+
+**Purpose**: let Riders create, discover, join, and leave Groups/Clubs (communities) themselves,
+rather than relying on admin-seeded Groups only. Wraps the pre-existing admin-only Group CRUD
+(§9) rather than replacing it — admin-seeded Groups and user-created Groups are the same `Group`
+table, no separate model.
+
+**Roles**: any authenticated Rider can create a Group (becoming its `OWNER` with an `APPROVED`
+membership in the same atomic write) and discover/join/leave public Groups. A private Group's
+owner/moderator must approve or reject each join request. Admin retains the pre-existing
+`/api/admin/groups` CRUD (§9) as a parallel, unaffected path.
+
+**Business rules**:
+- **Public Group** (`isPrivate: false`, the default): joining (or rejoining after a prior leave)
+  sets membership to `APPROVED` immediately, no approval step.
+- **Private Group** (`isPrivate: true`): joining sets membership to `PENDING`; the owner is
+  notified (`GROUP_JOIN_REQUESTED`) and must `decideJoinRequest` (`APPROVED`/`REJECTED`) before the
+  requester is a member. The decision is an atomic CAS (`decideMembership`), so a double-decision
+  race resolves to one outcome, with the loser getting an `ALREADY_DECIDED` response rather than a
+  silent overwrite.
+- **Discovery is public-Groups-only, unconditionally** (`findPublicGroups`) — a private Group
+  never appears in the discovery/search list for a non-member, by design (the one rule that keeps
+  a private community's existence from leaking to someone who isn't in it).
+- **Leave → rejoin is safe**: `GroupMember` has a `@@unique([groupId, userId])` constraint;
+  leaving sets status to `REMOVED` rather than deleting the row, and rejoining upserts the same row
+  by that key rather than inserting a duplicate.
+- Removing a member (owner/moderator-initiated, distinct from the member's own `leaveGroup`) has a
+  **`CANNOT_REMOVE_OWNER`** guard — the owner can't be removed by anyone including themselves via
+  this path (ownership transfer is not implemented).
+- Updating/deleting a Group is owner-only (`updateOwnGroup`/`deleteOwnGroup`).
+
+**Workflow**: Rider creates a Group (name/description/image/type `COMMUNITY`|`CLUB`/city/private
+flag) → appears in public discovery (if public) or is joinable only by direct link/invite
+awareness (if private, since it won't appear in search) → other Riders join (immediate if public,
+pending-then-decided if private) → members can leave at any time; the owner/moderator can remove
+a member or decide pending requests.
+
+**Web implementation**: **none.** No route under `apps/web/app/(dashboard)/groups/*` or similar
+exists for Rider-facing create/discover/join — confirmed by direct source search as of this
+consolidation pass. The only existing web UI touching `Group` is the pre-existing
+`(admin)/admin/groups/page.tsx` admin CRUD screen (§9), which is unaffected by this module.
+**Mobile implementation**: **none.** No matching screen found under `apps/mobile/lib/features/`
+for Group create/discover/join/leave.
+
+**API endpoints** (backend only — live routes, no UI calls them yet): `POST /api/groups` (create),
+`GET /api/groups` (discover, public only), `GET /api/groups/:id` (detail, viewer-scoped),
+`GET /api/my-groups` (own memberships), `POST /api/groups/:id/join`,
+`POST /api/groups/:id/leave`, `GET /api/groups/:id/members`,
+`PATCH /api/groups/:id/members/:userId` (decide join request), `DELETE
+/api/groups/:id/members/:userId` (remove member), `PATCH /api/groups/:id` (update),
+`DELETE /api/groups/:id` (delete). Admin's own pre-existing `/api/admin/groups/*` CRUD (§9) is
+separate and untouched.
+
+**DB dependencies**: `Group` (adds `isPrivate`; existing table from §9's admin seeding),
+`GroupMember` (`role`: `OWNER`/`MODERATOR`/`MEMBER`; `status`:
+`PENDING`/`APPROVED`/`REJECTED`/`REMOVED`; `@@unique([groupId, userId])`).
+
+**Granular implementation status** (see `AGENTS.md`'s instruction to distinguish these — do not
+collapse them into a single "done"/"not done"):
+
+| Dimension | Status |
+|---|---|
+| Backend implemented | ✅ Yes — `packages/services/src/modules/community/` (application + ports + repository adapter), 301 lines of module-level tests |
+| Database migration written | ✅ Yes — `20261103000000_mechanic_marketplace_and_community/migration.sql` (adds `isPrivate` to `Group`, adds `GroupMember` rows/enum values) |
+| Database migration applied to a real database | ❓ **Not independently verified** in this consolidation pass — not confirmed against dev, staging, or production |
+| Web UI implemented | ❌ No |
+| Mobile UI implemented | ❌ No |
+| Automated tests passed | ✅ Yes — `community.test.ts` (301 lines), part of the full suite verified passing earlier in this project's history |
+| Real-device/manual testing completed | ❌ No — there is no UI to test against on either platform |
+| Committed to Git | ✅ Yes — commit `2cd6ba8` ("change done"), 2026-11-06 |
+| Deployed to production | ❓ **Not independently verified.** The repo's CI/CD auto-deploys `master` on push (`.docs/DEPLOYMENT.md`), so the backend code has *likely* reached the production container, but this was not independently confirmed (no production log/DB inspection performed) |
+| Production-verified (exercised against a real environment) | ❌ No |
+
+**Edge cases**: a `PENDING` private-Group request that's never decided has no automatic
+expiry/cleanup; `ALREADY_DECIDED` is returned (not an error) for a race-losing duplicate decision
+call, so callers should treat it as a normal outcome, not a failure.
+
+**Integration dependencies**: none beyond the core DB; reuses the existing notification port
+(`GROUP_JOIN_REQUESTED`/`GROUP_JOIN_APPROVED`/`GROUP_JOIN_REJECTED`/`GROUP_MEMBER_REMOVED`).
+
+**Related ADRs**: **099** (retrospective — see `.docs/DECISIONS.md`). Also builds on the
+pre-existing Group/Admin CRUD from §9's Community Platform v2 work (011, 018 mobile-color one is
+unrelated; see §3/§4's own Related-ADRs lines for that cluster).
+
+---
+
+## 14. Mechanic Marketplace
+
+> **Status at a glance**: backend implemented and unit-tested; **no web or mobile UI exists for
+> this feature as of this consolidation pass**. Shipped in the same commit as §13 and under the
+> same retrospective ADR, but is a functionally distinct feature (mechanic service listings/
+> requests, not community Groups).
+
+**Purpose**: let `MECHANIC`-type Service Providers (Partners) list repair/service offerings, and
+let Riders discover nearby listings and submit service requests against them.
+
+**Roles**: Partner (mechanic-type) creates/manages their own listings; Rider discovers nearby
+listings and submits requests; Partner accepts/rejects/progresses/completes a request; either
+party can cancel.
+
+**Business rules**:
+- **Price-snapshot**: `MechanicServiceRequest.quotedPrice` is copied from
+  `MechanicListing.price` once, at submission time, and never re-derived — a later price change
+  (or the listing being deactivated) cannot retroactively change what an existing request is for.
+- An inactive listing (`isActive: false`) cannot be requested against at all (`LISTING_INACTIVE`).
+- Listings are **soft-delete only** — deactivated via `isActive`, never hard-deleted — so that a
+  `MechanicServiceRequest`'s history survives a listing being pulled. There is deliberately no
+  `onDelete: Cascade` from `Partner`/`MechanicListing` to the request history.
+- **Atomic CAS status transitions**: every transition (`PENDING → ACCEPTED/REJECTED`,
+  `ACCEPTED → IN_PROGRESS`, `IN_PROGRESS → COMPLETED`, any non-terminal state `→ CANCELLED`) goes
+  through `transitionStatus(requestId, fromStatus, toStatus, …)`, a conditional update keyed on
+  the *current* status — a losing concurrent/retried call gets a clean "no-op" result rather than
+  double-applying the transition or double-firing a notification.
+- **Role-gated transitions**: `ACCEPTED`/`REJECTED`/`IN_PROGRESS`/`COMPLETED` are Partner-only
+  (the listing's own owning Partner); `CANCELLED` can be triggered by either the requesting Rider
+  or the owning Partner.
+- **All-or-nothing location visibility**: a request's precise lat/long (so the mechanic can
+  navigate to the Rider) is visible only to the two parties on the request — the Rider who
+  submitted it and the Partner who owns the listing. `getRequestDetail` returns the full row or
+  `null` (not a partial/redacted view) for anyone else, so an unauthorized id guess looks
+  identical to "not found" rather than confirming the id exists. Mirrors the SOS module's
+  `redactAlertForViewer` all-or-nothing pattern (§5).
+
+**Workflow**: Partner (mechanic-type) creates a listing (title/description/category/price/images/
+location/service radius) → Rider finds nearby listings → Rider submits a request (optional
+message + their own location) → Partner accepts or rejects → if accepted, Partner marks
+`IN_PROGRESS` then `COMPLETED`; either party may `CANCEL` at most points along the way.
+
+**Web implementation**: **none, confirmed on both sides.** `apps/web/app/api/partner/mechanic-listings/*`
+and `apps/web/app/api/partner/mechanic-requests/*` are API routes only, with no corresponding
+Rider-facing or Partner-facing page anywhere under `apps/web/app/**`. A repo-wide search for
+"mechanic" across every `.tsx`/`.ts` file under `apps/web/app`, `apps/web/components`, and
+`apps/web/lib` found only unrelated marketing copy (e.g. the Roadside Assistance landing page's
+generic "mechanical failures" description) — confirmed no page component imports or calls any of
+these routes. The whole feature is UI-less on web, not partially built.
+**Mobile implementation**: **none.** No matching screen found under `apps/mobile/lib/features/`.
+
+**API endpoints** (backend only): `GET /api/mechanics/nearby` (Rider discovery),
+`GET /api/mechanics/:listingId` (listing detail), `POST /api/mechanic-requests` (submit),
+`GET /api/mechanic-requests/:id` (detail, viewer-scoped), `PATCH /api/mechanic-requests/:id`
+(transition), `GET/POST/PATCH /api/partner/mechanic-listings[/:id]` (Partner's own listing CRUD),
+`GET /api/partner/mechanic-requests` (Partner's inbox).
+
+**DB dependencies**: `MechanicListing` (`partnerId`, `price` as `Decimal(10,2)`, `isActive`,
+`latitude`/`longitude`, `serviceRadiusKm`), `MechanicServiceRequest` (`status`:
+`MechanicRequestStatus` enum — `PENDING`/`ACCEPTED`/`REJECTED`/`IN_PROGRESS`/`COMPLETED`/
+`CANCELLED`; `quotedPrice`; optional rider `latitude`/`longitude`).
+
+**Granular implementation status**:
+
+| Dimension | Status |
+|---|---|
+| Backend implemented | ✅ Yes — `packages/services/src/modules/mechanic-marketplace/` (application + ports + repository adapter), 422 lines of module-level tests |
+| Database migration written | ✅ Yes — same migration file as §13: `20261103000000_mechanic_marketplace_and_community/migration.sql` |
+| Database migration applied to a real database | ❓ **Not independently verified** in this consolidation pass |
+| Web UI implemented | ❌ No — confirmed on both Rider and Partner sides; the Partner-side routes have no consuming page |
+| Mobile UI implemented | ❌ No |
+| Automated tests passed | ✅ Yes — `mechanic-marketplace.test.ts` (422 lines) |
+| Real-device/manual testing completed | ❌ No |
+| Committed to Git | ✅ Yes — commit `2cd6ba8` ("change done"), 2026-11-06, same commit as §13 |
+| Deployed to production | ❓ **Not independently verified** (same caveat as §13 — auto-deploy pipeline makes it *likely*, not confirmed) |
+| Production-verified | ❌ No |
+
+**Edge cases**: a listing deactivated mid-flow (after a request already exists against it) does
+not cancel or otherwise affect the existing request — only new submissions against it are
+blocked.
+
+**Integration dependencies**: none beyond the core DB; reuses the existing notification port
+(`MECHANIC_REQUEST_RECEIVED`/`MECHANIC_REQUEST_ACCEPTED`/`MECHANIC_REQUEST_REJECTED`/
+`MECHANIC_REQUEST_STATUS_CHANGED`).
+
+**Related ADRs**: **099** (retrospective — see `.docs/DECISIONS.md`).

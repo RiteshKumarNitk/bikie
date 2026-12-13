@@ -5,7 +5,8 @@ import '../network/api_exception.dart';
 import 'empty_state.dart';
 
 /// Renders an [AsyncValue] with consistent loading/error/empty handling,
-/// conceptually mirroring `.docs/UI_GUIDELINES.md`'s `Skeleton`/`EmptyState`.
+/// conceptually mirroring the web's `Skeleton`/`EmptyState` components (see
+/// `.docs/ARCHITECTURE.md`'s UI guidelines section).
 class AsyncValueView<T> extends StatelessWidget {
   const AsyncValueView({
     super.key,

@@ -16,7 +16,7 @@ import '../domain/ride_room_providers.dart';
 /// `assertRideRoomAccess`). Composes the *existing* group chat (no second
 /// messaging stack) with Ride Room-specific panels: meeting point,
 /// emergency contacts, members, announcements, shared media. Web has no
-/// shipped UI for this yet (`.docs/TASKS.md` 8.5b: Planned) — this is a
+/// shipped UI for this yet (see `.docs/FEATURES.md` §4) — this is a
 /// mobile-first design against the already-complete backend contract.
 class RideRoomScreen extends ConsumerWidget {
   const RideRoomScreen({super.key, required this.slug});

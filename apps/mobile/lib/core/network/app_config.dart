@@ -9,8 +9,8 @@
 /// live and serving the real API during this pass (`GET /api/bikes/featured`
 /// → 200 with real bike data). This replaces an earlier, stricter posture
 /// (release builds threw rather than falling back) from when the production
-/// deploy genuinely lagged behind `origin/master` on several routes — see
-/// `.docs/TASKS.md` Milestone 6. Override with `--dart-define=API_BASE_URL=...`
+/// deploy genuinely lagged behind `origin/master` on several routes (Milestone 6,
+/// see `.docs/CHANGELOG.md`). Override with `--dart-define=API_BASE_URL=...`
 /// for local iteration against `pnpm dev` (fixed to port 3000, ADR-003 — the
 /// web app's `BETTER_AUTH_URL`/`NEXT_PUBLIC_APP_URL` both point at
 /// `http://localhost:3000`).

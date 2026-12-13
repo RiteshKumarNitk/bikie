@@ -1,0 +1,188 @@
+# BIKIE — Project Status
+
+Current-state only. Historical "what shipped and when" detail lives in `.docs/CHANGELOG.md`;
+the *why* behind a decision lives in `.docs/DECISIONS.md`. This file should be re-read, and
+updated, as part of every non-trivial change (see `AGENTS.md`'s future-feature workflow).
+
+## Current branch / latest commit
+
+- Branch: `master`.
+- Mobile app version: `12.0.2+14` (`apps/mobile/pubspec.yaml`) — versioning convention:
+  `versionName` increments `12.0.1`, `12.0.2`, `12.0.3`, ... per release, build number (`+N`)
+  increments alongside it; never a fixed version string.
+- Web: `apps/web`'s `next build` is green; backend `vitest` was last reported **610/611**
+  (`apps/web`/`@bikie/services`/`@bikie/database`), the one failure being a pre-existing,
+  date-dependent fixture in `partner-membership.service.test.ts` (its fixture date has since
+  passed), not a real regression.
+- Mobile: `flutter analyze` clean (0 errors/warnings as of the last full pass — see the note
+  about SDK-deprecation infos below), `flutter test` **883/883** passing.
+
+## Development / production status
+
+- **Deployment**: GitHub Actions → self-hosted VPS via `docker compose` — not Vercel (a root
+  `vercel.json` is inert leftover config). Production database is a `postgres` Docker Compose
+  service, not Neon (ADR-054). See `.docs/DEPLOYMENT.md`.
+- **This documentation pass (2026-12-13) is read-only** — no application logic, database
+  records, or production configuration were changed while producing it; nothing was committed,
+  pushed, or deployed.
+- A recurring theme across this project's own history is a feature being code-complete (passes
+  `tsc`/`vitest`/`flutter test`) for some time before anyone confirms its migration, env var, or
+  webhook registration is actually live in production — see "Known bugs and blockers" below for
+  the current list of exactly that kind of gap. Don't assume something is live in production
+  just because it's merged; check the VPS.
+
+## Feature implementation matrix
+
+Status confirmed directly against the ADR log (`.docs/DECISIONS.md`) and `.docs/CHANGELOG.md`,
+not against any milestone-label framing, which had drifted stale by the time of this
+consolidation pass (the former `.docs/ROADMAP.md`'s "future" milestone labels no longer matched
+what had actually shipped — that file's content is now merged into this matrix and
+`.docs/CHANGELOG.md`):
+
+| Feature area | Status |
+|---|---|
+| Bike rental marketplace (browse/search/book/review/wishlist) | **Built** |
+| Rides / Community v1 (request-approve, Group chat) | **Built** (web); mobile has browse/detail only — no create/edit/reschedule UI |
+| Community Platform v2 (Ride Room, encrypted chat, moderation, reports) | **Built**, both platforms; web has backend+routes for Ride Room with no dedicated UI page yet |
+| SOS Emergency System (staged dispatch, offers, sessions, PII redaction, SMS/WhatsApp/email/push) | **Built**, actively iterated — see `.docs/FEATURES.md` §SOS for current behavior and the long ADR-059→088 SMS-reliability thread |
+| Service Provider (Partner) platform — registration, verification, availability, fleet, Emergency Assistance Dashboard | **Built** |
+| Rider & Service Provider Membership — plans, one-time checkout | **Built** |
+| Rider & Service Provider Membership — real recurring Razorpay Subscriptions (AutoPay) | **Built**, narrowed to the *only* paid path for both account types (ADR-097/ "Service Provider: monthly auto-debit only" 2026-10-24) — **a critical webhook bug (wrong event-id field) was only fixed 2026-10-27 and, per `.docs/CHANGELOG.md`, was still awaiting deploy as of that entry; confirm it has actually been deployed before trusting any subscription activates automatically in production** |
+| Billing — immutable invoices, receipts, admin revenue reports/transactions | **Built** |
+| Mobile native push (Android/FCM) | **Built**, Android only — iOS push is explicitly out of scope (ADR-035) |
+| Mobile app overall | **Built**, Rider + Service Provider only (no Admin, no WhatsApp in the UI — both intentionally hidden, ADR-071) |
+| Legal terms & versioned consent | **Built** |
+| Admin dashboard (users, partners, bikes, bookings, trips, groups, testimonials, referrals, audit log, moderation, legal, financial reporting) | **Built**, web-only |
+| Self-service account deletion | **Built**, blocked while a real auto-renewing subscription is active |
+| WhatsApp notification channel | **Built but hidden** from every user-facing flow (ADR-071) — dormant, re-enable via one flag |
+| Modular monolith migration | **In progress** — foundation (modules, facades, OpenAPI v1) landed; `/api/v2` and facade deletion still gated |
+| Real booking cancellation-policy engine / security deposits (the rest of the old "Milestone 4") | **Not built** |
+| Mobile Rides realtime chat (native SSE/WebSocket, vs. today's polling) | **Not built** (deliberate v1 scope trim, Milestone 6b) |
+| User-facing Group/Community/Club creation (Rider Community Groups) | **Backend built and unit-tested** (commit `2cd6ba8`, 2026-11-06; retrospective ADR-099) — **no web or mobile UI exists**; migration-applied-to-production and production-verified status both unconfirmed. Corrected from this file's earlier "Not built (admin-seeded only)" line, which was stale — the backend genuinely shipped, it's just not usable by anyone yet. See `.docs/FEATURES.md` §13 for the full 9-dimension status breakdown. |
+| Mechanic Marketplace (mechanic listings + Rider service requests) | **Backend built and unit-tested** (same commit `2cd6ba8`, same retrospective ADR-099) — **confirmed no web UI on either the Rider or Partner side, and no mobile UI**; a repo-wide search found zero pages consuming any of the routes. Previously undocumented anywhere in this file. See `.docs/FEATURES.md` §14 for the full 9-dimension status breakdown. |
+
+## Active tasks / most recent work
+
+(Newest first — see `.docs/CHANGELOG.md` for full detail on each.)
+
+1. Mobile UI polish: wording audit across all 1,263 strings, a 35-screen responsive test harness,
+   AutoPay checkout UX (in-app browser tab, double-tap protection, pending/retry states).
+   Completed and tested, except: Razorpay contact/email prefill (**not done, awaiting approval** —
+   needs a move to Standard Checkout + `subscription_id`), and a release APK build/device smoke
+   test (**blocked** — this dev machine's Flutter 3.50 needs Gradle ≥ 9.3.1, the project is
+   pinned to 8.14; not changed without approval).
+2. Rider membership "payment pending" UI state + bounded polling, and a fix for a retry-mid-
+   authorization race that could cancel a Rider's in-flight subscription. Completed and tested.
+3. **Fix: the Razorpay webhook never activated any subscription at all**, for either account
+   type, since the feature shipped — it read the event id from `body.id`, which Razorpay's real
+   webhook payload never populates (the real id is only in the `X-Razorpay-Event-Id` header).
+   Code fix completed and tested; **flagged in `.docs/CHANGELOG.md` as "awaiting push" — this is
+   the single highest-priority item in this list; confirm it has been deployed.**
+4. Admin Rider-subscriptions list (parity with the Service Provider admin page); self-service
+   account deletion gated on live subscription state; a Rider-subscription `total_count` bug fix
+   (Razorpay rejects `1200` for a yearly plan — needs `100`); Rider membership narrowed to
+   yearly-auto-debit-only for new purchases; a global admin on/off switch for SOS push/SMS.
+   All completed and tested; the SOS-notification-settings migration and the admin toggle itself
+   still need confirming as applied/exercised against production.
+5. Real Rider yearly Razorpay Subscription (₹149/year), mirroring the Service Provider's.
+   Completed and tested against dev/staging. **Needs confirming against production**:
+   `RAZORPAY_RIDER_MEMBERSHIP_PLAN_ID` set to a real ₹149/yearly Plan, and the one-off
+   `patch-rider-membership-price.ts` (₹99→₹149) run there.
+
+## Pending features / backlog
+
+- A `PaymentTransaction` ledger for failed/pending/cancelled Razorpay payments (currently only
+  `PAID`/`REFUNDED` are visible in admin reporting) — needs a migration + webhook wiring.
+- Extend the subscription-retry 5-minute grace-period fix (currently Rider-only) to
+  `PartnerMembershipService.startSubscription` — same bug class, same risk, awaiting a scope
+  decision.
+- A dedicated Service-Provider-membership DLT SMS template (the monthly SP plan currently sends
+  no confirmation SMS at all — the existing templates are OTP and the *annual* Rider template,
+  neither reusable for a monthly plan without a content mismatch).
+- Mobile ride reschedule/edit UI (web-only today).
+- Refactor the mobile Rides trip-detail screen's join-request status checks (currently
+  string-literal comparisons against `ParticipantStatus`, not one shared enum/switch) — a
+  previously-identified implicit state machine, not yet fixed; this is the same class of issue as
+  the paused SOS-lifecycle refactor (`SOSSessionStatus` duplicated across 3 mobile screens vs. the
+  separate, unrelated `SOSStatus`), which is also still outstanding.
+- A confirmation-SMS retry job for a failed/unconfigured send (the `confirmationSmsSentAt IS NULL`
+  marker already exists for exactly this purpose; nothing currently consumes it).
+- Full async outbox/worker system for SOS dispatch (deferred pending a measured need — the
+  synchronous, independently-caught-per-recipient fan-out already satisfies the safety
+  requirement without one).
+- `/api/v2` and deletion of the modular-monolith compatibility facades (both gated on a zero-use
+  proof against real traffic).
+- A load/NFR baseline suite (staging dataset + p95 budgets) for the modular-monolith work —
+  async outbox/worker adapters are deferred pending this, only if the baselines demand it.
+- Enrich the generated OpenAPI schemas beyond path/method stubs (request/response bodies,
+  examples) — currently a contract-presence snapshot, not a full schema.
+- **Rider Community Groups — web and mobile UI.** Backend (create/discover/join/leave/decide/
+  remove/update/delete) shipped `2cd6ba8` (2026-11-06, retrospective ADR-099) with no UI on either
+  platform. Needs: a Rider-facing create/discover/join flow on web and mobile, distinct from the
+  existing admin `/admin/groups` CRUD page. See `.docs/FEATURES.md` §13.
+- **Mechanic Marketplace — web and mobile UI.** Backend (listing CRUD, nearby discovery, request
+  submission/transition) shipped in the same commit/ADR. Needs: a Rider-facing nearby-listings/
+  request-submission UI, and a Partner-facing listing-management UI, on both platforms — a
+  repo-wide search confirmed zero pages currently consume any of the routes on either side. See
+  `.docs/FEATURES.md` §14.
+- Independently verify, against a real database, whether migration
+  `20261103000000_mechanic_marketplace_and_community` has actually been applied anywhere
+  (dev/staging/production) — not confirmed in this documentation pass for either feature above.
+
+## Known bugs and blockers
+
+- **Deploy the Razorpay webhook event-id fix** (see Active tasks #3) if it hasn't already shipped
+  — every webhook delivery to production failed until this fix, for both account types.
+- Several production environment/configuration items are flagged in `.docs/CHANGELOG.md`/
+  `.docs/DECISIONS.md` as "not confirmed set on the VPS" and have not been re-verified since:
+  `RAZORPAY_RIDER_MEMBERSHIP_PLAN_ID`, `RAZORPAY_SP_MEMBERSHIP_PLAN_ID`, `RAZORPAY_WEBHOOK_SECRET`,
+  `MSG91_SOS_FLOW_TEMPLATE_ID` (SOS SMS moved to the MSG91 Flow API in ADR-088 — the older
+  `MSG91_SOS_HELP_TEMPLATE_ID`/v2-`sendsms` path is no longer used by live dispatch), and whether
+  the Razorpay webhook is actually registered in the Dashboard for both subscription plans. None
+  of these can be checked from a sandboxed environment — they need a real VPS/Dashboard check.
+  A missing Razorpay plan/webhook var means the affected account type currently has **no way to
+  get a paid membership at all**, since the one-time "Pay once" fallback was deliberately removed
+  for real accounts (ADR-097 / the 2026-10-24 Service Provider change).
+- SOS SMS to emergency contacts/admins has no DLT-approved template of its own and is believed to
+  have been silently rejected by MSG91 since launch for that specific recipient group (nearby
+  riders/Service Providers were fixed by the "BIKIE_SR"/Flow-API work; this narrower gap was
+  explicitly not fixed alongside it, since reusing the wrong template would be worse than the
+  current silent failure).
+- Local release-build/device testing is blocked on this dev machine by a Flutter/Gradle version
+  mismatch (Flutter 3.50 wants Gradle ≥ 9.3.1; the project is pinned to 8.14) — not changed
+  without approval, since it's a project-wide toolchain decision, not a one-file fix.
+- A handful of older "not verified in this environment" / "blocked — needs credentials" items
+  from earlier in the ADR log (MSG91 wallet funding, DLT template registration, SMTP/WhatsApp/
+  Firebase credentials) are almost certainly resolved by now, given many later ADRs describe
+  those exact systems working in production — but none were re-confirmed as part of this
+  documentation pass. Treat any very old "blocked" note with more suspicion than a recent one.
+
+## Latest test results
+
+- Backend: `vitest` 610/611 (1 pre-existing, date-dependent failure, not a regression); `tsc
+  --noEmit` clean across `apps/web`, `@bikie/services`, `@bikie/database`, `@bikie/types`,
+  `@bikie/validation`, `@bikie/auth`; `next build` green; `web lint` 0 new issues.
+- Mobile: `flutter analyze` 0 errors/warnings (79 SDK-deprecation infos, up from 75 — informational
+  only, not a regression); `flutter test` 883/883.
+- A release APK build and real-device/emulator smoke test have **not** been run as part of the
+  most recent mobile work (blocked by the Gradle mismatch above) — don't assume the latest mobile
+  changes have been exercised on a real device.
+
+## Device testing requirements
+
+- A stable Android device or emulator is needed to finish on-device verification of the most
+  recent mobile UI/AutoPay work — this sandboxed environment has repeatedly been unable to run
+  `flutter build apk --release`/`--debug` to completion due to the Gradle/Java toolchain mismatch
+  noted above.
+- The in-app-browser AutoPay checkout flow specifically needs a real-device check of the UPI-app
+  hand-off from the Custom Tab before release (flagged, not yet done).
+- Real UPI AutoPay mandate approval has shown genuine Razorpay/UPI-network-side failures during
+  testing (`payment_timed_out`, indefinite mandate-confirmation hangs) that are not fixable from
+  BIKIE's own code — escalate to Razorpay support with the specific payment IDs if seen again.
+
+## Next recommended task
+
+Confirm (or perform) the Razorpay webhook event-id fix's production deploy, then walk the
+production-env checklist in "Known bugs and blockers" above — both block real revenue (a
+Service Provider or Rider subscription that authorizes but never activates) and are higher-impact
+than any pending feature work.

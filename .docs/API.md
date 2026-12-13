@@ -353,8 +353,8 @@ is deleted again and the call fails (`500 LEGAL_CONSENT_NOT_RECORDED`).
 
 Real-time delivery is Upstash Redis-backed SSE for web (see below); the REST surface
 underneath is plain polling-friendly JSON, which is what the Flutter app consumes (polling
-every 6s, tightened to 3s for an open Ride Room thread — no SSE client, see ROADMAP.md
-Milestone 6b and ADR-011). `Message` content is encrypted at rest (AES-256-GCM,
+every 6s, tightened to 3s for an open Ride Room thread — no SSE client, see ADR-011 in
+`.docs/DECISIONS.md`). `Message` content is encrypted at rest (AES-256-GCM,
 `lib/message-crypto.ts`) and decrypted transparently by every route below.
 
 | Route | Method | Notes |
@@ -378,8 +378,8 @@ The collaboration hub for an approved ride, gated by one shared guard
 `MEMBER` / `ADMIN`) tells the client whether to show manage affordances — only
 `ORGANIZER`/`ADMIN` can post announcements or edit the meeting point/emergency contacts;
 `MEMBER` is read-only on those. Backend is typecheck-clean but not live-tested (see
-`.docs/TASKS.md` Milestone 8 note); web has no shipped UI for this yet (8.5b: Planned) —
-the Flutter Ride Room screen (Milestone 8.8) is the first UI consuming it.
+`.docs/FEATURES.md` §4); web has no shipped UI for this yet — the Flutter Ride Room screen
+is the first UI consuming it.
 
 | Route | Method | Notes |
 |---|---|---|

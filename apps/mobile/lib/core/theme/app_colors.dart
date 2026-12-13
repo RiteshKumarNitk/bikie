@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 
 /// Color tokens ported verbatim from the live `apps/web/app/globals.css`
-/// `@theme`/`:root`/`.dark` blocks (NOT from `.docs/UI_GUIDELINES.md`, which
-/// documents an earlier near-black dark palette that the site no longer
-/// uses — see the Phase 1 mobile-parity audit).
+/// `@theme`/`:root`/`.dark` blocks — treat `globals.css` as the one source of
+/// truth for exact color values (see `.docs/ARCHITECTURE.md`'s UI guidelines
+/// section for why a hand-maintained token table elsewhere has drifted stale
+/// before, ADR-009/018).
 class AppColors {
   AppColors._();
 

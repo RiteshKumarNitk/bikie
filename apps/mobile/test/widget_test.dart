@@ -13,7 +13,8 @@ void main() {
     // tests don't drive real async I/O without `runAsync`, so we only assert
     // the initial splash renders cleanly rather than waiting for it to
     // resolve. End-to-end auth/session behavior is covered by running the
-    // app against a live backend (see .docs/TASKS.md verification notes).
+    // app against a live backend (see `.docs/PROJECT_STATUS.md`'s device
+    // testing requirements for current verification status).
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
