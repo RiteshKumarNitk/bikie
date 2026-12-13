@@ -26,33 +26,70 @@ final authControllerProvider = StateNotifierProvider<AuthController, AuthState>(
 });
 
 class AuthController extends StateNotifier<AuthState> {
-  AuthController(this._repository, this._push, this._findability) : super(const AuthState.unknown());
+  AuthController(
+    this._repository,
+    this._push,
+    this._findability, {
+    List<Duration> bootstrapRetryDelays = const [Duration(seconds: 1), Duration(seconds: 3)],
+  })  : _bootstrapRetryDelays = bootstrapRetryDelays,
+        super(const AuthState.unknown());
+
+  static const connectionErrorMessage =
+      "Couldn't connect to BIKIE. Check your internet connection and try again.";
 
   final AuthRepository _repository;
+  final List<Duration> _bootstrapRetryDelays;
   final PushRegistrationService _push;
   final RiderFindabilityService _findability;
 
   /// The very first thing that runs after `runApp()` — `main.dart` shows the branded
   /// `SplashScreen` (and the router's `redirect` refuses to navigate anywhere) for as long as
-  /// `state` stays `AuthState.unknown()`. Catching only `ApiException` here was a real bug: any
-  /// other failure — `SecureStorage.readToken()` throwing on a corrupted Android Keystore entry
-  /// (a known flutter_secure_storage issue, especially likely right after a reinstall/sideload),
-  /// a malformed `/api/auth/get-session` response failing `UserModel.fromJson`, anything — left
-  /// `bootstrap()`'s Future to complete with an uncaught error, `state` never left `unknown`, and
-  /// the app was stuck on the splash screen forever with no way out. Catch broadly instead: this
-  /// method's entire job is to resolve *some* auth state, never to hang.
+  /// `state` stays `AuthState.unknown()`. This method must always resolve to *some* state,
+  /// never hang (an earlier version only caught `ApiException` and left the app stuck on the
+  /// splash screen forever when secure storage or JSON parsing threw).
+  ///
+  /// ADR-101 — it must also never sign a user out just because the server was unreachable.
+  /// It used to map EVERY failure to `unauthenticated`, so opening the app on a weak network,
+  /// or during a server restart/timeout, dropped a still-valid session onto the login screen
+  /// ("the app logs me out after some time"). Now:
+  /// - no stored token, or the server says there is no session → `unauthenticated`;
+  /// - 401 → `unauthenticated` (the interceptor has already cleared the token);
+  /// - network error / 5xx → retried, then `unknown(connectionErrorMessage)` with the token
+  ///   kept, so the splash screen offers Retry instead of a login form;
+  /// - anything else (other 4xx, unparseable response) → `unauthenticated`, as before.
   Future<void> bootstrap() async {
-    try {
-      final user = await _repository.getSession();
-      if (user == null) {
+    if (state.status == AuthStatus.unknown && state.error != null) {
+      state = const AuthState.unknown(); // Retry tapped — back to the spinner.
+    }
+    for (var attempt = 0;; attempt++) {
+      try {
+        final user = await _repository.getSession();
+        if (user == null) {
+          state = const AuthState.unauthenticated();
+        } else {
+          state = AuthState.authenticated(user);
+          unawaited(_push.registerForCurrentUser());
+          unawaited(_findability.restore());
+        }
+        return;
+      } on ApiException catch (e) {
+        final transient = e.statusCode == 0 || e.statusCode >= 500;
+        if (!transient) {
+          // A 401 has already triggered forceLogout() via the interceptor's signal; don't
+          // overwrite its "session expired" message.
+          if (state.status != AuthStatus.unauthenticated) state = const AuthState.unauthenticated();
+          return;
+        }
+        if (attempt < _bootstrapRetryDelays.length) {
+          await Future<void>.delayed(_bootstrapRetryDelays[attempt]);
+          continue;
+        }
+        state = const AuthState.unknown(connectionErrorMessage);
+        return;
+      } catch (_) {
         state = const AuthState.unauthenticated();
-      } else {
-        state = AuthState.authenticated(user);
-        unawaited(_push.registerForCurrentUser());
-        unawaited(_findability.restore());
+        return;
       }
-    } catch (_) {
-      state = const AuthState.unauthenticated();
     }
   }
 

@@ -400,7 +400,7 @@ describe("otp send/verify applications (ADR-034)", () => {
     });
 
     it("routes opaque non-numeric codes to MSG91's widget verifyAccessToken (web)", async () => {
-      const widgetVerify = vi.fn(async () => ({ verified: true, phoneNumber: null }));
+      const widgetVerify = vi.fn(async () => ({ verified: true, phoneNumber: "919876543210" }));
       const { otp } = createIdentityAccessModule(
         fakePorts({ msg91WidgetVerify: { verifyAccessToken: widgetVerify } }),
       );
@@ -412,6 +412,18 @@ describe("otp send/verify applications (ADR-034)", () => {
 
       expect(widgetVerify).toHaveBeenCalledWith("opaque-widget-token-abc123");
       expect(result).toBe(true);
+    });
+
+    it("ADR-101: rejects a verified widget token when MSG91's reply carries no phone number (fails closed)", async () => {
+      const { otp } = createIdentityAccessModule(
+        fakePorts({
+          msg91WidgetVerify: { verifyAccessToken: vi.fn(async () => ({ verified: true, phoneNumber: null })) },
+        }),
+      );
+
+      const result = await otp.verifyLoginOtp({ phoneNumber: "+919876543210", code: "opaque-token" });
+
+      expect(result).toBe(false);
     });
 
     it("rejects a widget token verified for a different phone number than claimed", async () => {

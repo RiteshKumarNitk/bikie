@@ -1,4 +1,4 @@
-import { toE164Phone } from "../../communications/domain/phone";
+import { maskPhone, toE164Phone } from "../../communications/domain/phone";
 import { isTestBypassPhoneNumber, matchesTestOtpCode } from "../domain/test-otp-bypass";
 import type { IdentityAccessPorts } from "../ports";
 
@@ -31,9 +31,20 @@ export function createOtpVerifyApplication(ports: IdentityAccessPorts) {
 
       const result = await ports.msg91WidgetVerify.verifyAccessToken(input.code);
       if (!result.verified) return false;
-      if (result.phoneNumber && toE164Phone(result.phoneNumber) !== toE164Phone(input.phoneNumber)) {
+      // ADR-101 — fail CLOSED. A widget access token only proves "some number passed an OTP";
+      // it must be bound to the number this login is for. Previously a reply without a
+      // recognizable phone field was accepted, so a token verified on number A could sign in to
+      // the account of number B (reachable in normal use too: the mobile app's MSG91 widget keeps
+      // one session across "Change number"). No verified phone → no login.
+      if (!result.phoneNumber) {
         console.log(
-          `[MSG91-WIDGET][VERIFY] phone mismatch: claimed=${input.phoneNumber} verified=${result.phoneNumber}`,
+          `[MSG91-WIDGET][VERIFY] rejected: MSG91 reply carried no verified phone (claimed=${maskPhone(input.phoneNumber)})`,
+        );
+        return false;
+      }
+      if (toE164Phone(result.phoneNumber) !== toE164Phone(input.phoneNumber)) {
+        console.log(
+          `[MSG91-WIDGET][VERIFY] phone mismatch: claimed=${maskPhone(input.phoneNumber)} verified=${maskPhone(result.phoneNumber)}`,
         );
         return false;
       }

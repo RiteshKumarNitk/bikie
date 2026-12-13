@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-13 — Login and session fixes (ADR-101) — branch only, not deployed
+
+- **Security:** MSG91 widget login now requires MSG91's reply to name the same phone number the
+  login is for; previously a missing phone field was accepted, so an OTP verified on one number
+  could sign in to another account. Logs the reply's field names when no phone is found.
+- **Sessions:** Better Auth sessions are now stored in Postgres with Redis as a cache
+  (`storeSessionInDatabase`), and last 365 days, sliding with use, instead of 7 (owner: stay signed in until the user logs out). No migration.
+- **Mobile:** opening the app while offline or during a server error no longer signs the user
+  out — it retries, then shows "Couldn't connect to BIKIE" with a Retry button. A 401 only clears
+  the token when it is about the token still stored, and never on login/OTP endpoints.
+- **Razorpay:** no code change; prefill still needs `RAZORPAY_SUBSCRIPTION_CHECKOUT_MODE=native`
+  on the server (owner action, after test-mode check).
+- **Tests:** vitest 675/675, `tsc --noEmit` clean for `@bikie/auth` and `@bikie/services`;
+  `flutter analyze` (touched files: only pre-existing SDK deprecation infos) and `flutter test`
+  1175/1175 on Flutter 3.50.3. Not verified on a device or against production.
+
 ## 2026-11-25 — Mobile UI polish: wording audit, responsive layout fixes, AutoPay checkout UX
 
 **Wording.** A full pass over every user-facing string in the Flutter app (1,263 strings, plus

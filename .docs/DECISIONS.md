@@ -5308,3 +5308,42 @@ than needing a third implementation to add it only for admin.
   `.docs/PROJECT_STATUS.md` for this feature's up-to-date implementation/deployment status —
   **do not mark this feature "done"** on the strength of this ADR alone; it documents architecture,
   not deployment or UI completion.
+
+
+## ADR-101: Login and session hardening — phone-bound MSG91 verify, durable sessions, no logout on network errors
+
+- **Date.** 2026-12-13. **Status.** Implemented on branch `claude/project-thread-hort8e`; unit-tested
+  only, **not deployed, not verified on a device or against production**.
+- **Context.** Three field reports from the owner: (1) a phone login could end up in the account of
+  a different number; (2) Service Provider (and Rider) accounts were signed out "after some time";
+  (3) Razorpay asked for mobile/email again.
+- **Decision 1 — MSG91 widget verify fails closed.** `verifyLoginOtp` previously accepted a
+  verified widget access token whenever MSG91's reply carried no recognizable phone field (ADR-034
+  had left this "not yet load-bearing"). A token verified on number A could therefore sign in to
+  number B — reachable in normal use too, because the mobile app's MSG91 WebView keeps one widget
+  session across "Change number". A verified token now must carry a phone that matches the claimed
+  number, or the login is rejected. The adapter logs the reply's field names (never values) when no
+  phone is found. **Deploy risk:** if MSG91's live reply never contains the number in `mobile`,
+  `identifier` or `message`, every widget (release-build/web) login will fail; check one live
+  login's server log (`[MSG91-WIDGET][VERIFY]`) on staging or right after deploy.
+- **Decision 2 — sessions are stored in Postgres, Redis is a cache.** With `secondaryStorage` set
+  and no `storeSessionInDatabase`, Better Auth 1.6 kept sessions only in Upstash, so any eviction or
+  flush signed everyone out, and `invalidateCachedUserSessions` (which reads Postgres) revoked
+  nothing. `session.storeSessionInDatabase: true` fixes both. Per the owner (2026-12-13: a signed-in user must
+  stay signed in until they log out), `expiresIn` is raised from the 7-day default to 365 days,
+  sliding (each day of use pushes expiry another 365 days out via `updateAge`), so only a year of
+  not opening the app, explicit sign-out, admin ban/suspend or account deletion ends a session. No migration — the
+  `session` table already exists. Sessions created before the change live only in Redis and keep
+  working until they expire.
+- **Decision 3 — the app only signs out on a real session rejection.** `AuthController.bootstrap()`
+  used to map every failure (offline, timeout, 5xx) to `unauthenticated`, dropping a valid session
+  onto the login screen. Network/5xx errors are now retried twice and then shown on the splash
+  screen with a Retry button, token kept. `AuthInterceptor` only clears the token on a 401 for the
+  token that is still stored (not a stale request from before a fresh login), and never for the
+  sign-in/sign-up/phone-number/OTP endpoints.
+- **Razorpay (no code change).** Re-confirmed the 2026-11-25 finding: the hosted `short_url` page
+  cannot be prefilled (Razorpay: `notify_info` "will not be prefilled in the checkout as per the
+  government guidelines"). The fix is operational — set `RAZORPAY_SUBSCRIPTION_CHECKOUT_MODE=native`
+  on the server after testing in Razorpay test mode; the app already supports it. Phone-only
+  accounts have a placeholder email that is deliberately not sent, so Razorpay will still ask
+  them for an email.

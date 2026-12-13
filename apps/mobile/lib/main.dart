@@ -41,11 +41,17 @@ class BikieApp extends ConsumerWidget {
     final status = ref.watch(authControllerProvider.select((s) => s.status));
 
     if (status == AuthStatus.unknown) {
+      // ADR-101 — a non-null error here means the server couldn't be reached while a session
+      // token is stored: offer Retry rather than dropping the user onto the login screen.
+      final error = ref.watch(authControllerProvider.select((s) => s.error));
       return MaterialApp(
         theme: AppTheme.dark,
         darkTheme: AppTheme.dark,
         themeMode: ThemeMode.dark,
-        home: const SplashScreen(),
+        home: SplashScreen(
+          error: error,
+          onRetry: () => ref.read(authControllerProvider.notifier).bootstrap(),
+        ),
       );
     }
 

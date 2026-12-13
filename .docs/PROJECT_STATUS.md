@@ -65,6 +65,10 @@ what had actually shipped — that file's content is now merged into this matrix
 
 (Newest first — see `.docs/CHANGELOG.md` for full detail on each.)
 
+1. Login and session fixes (ADR-101): fail-closed MSG91 phone binding, Postgres-backed 365-day sliding
+   sessions, no app logout on network/5xx errors. Unit-tested; **on branch
+   `claude/project-thread-hort8e`, not merged or deployed**. Before deploy, confirm from one live
+   login log that MSG91's verify reply contains the phone number, or widget logins will fail.
 1. Mobile UI polish: wording audit across all 1,263 strings, a 35-screen responsive test harness,
    AutoPay checkout UX (in-app browser tab, double-tap protection, pending/retry states).
    Completed and tested, except: Razorpay contact/email prefill (**not done, awaiting approval** —
