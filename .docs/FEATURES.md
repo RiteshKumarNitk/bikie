@@ -72,6 +72,13 @@ setting its env vars.
 
 ---
 
+
+**Session lifetime and logout (ADR-102).** Sessions last 365 days and slide forward with use (refreshed at most once a
+day), so a user stays signed in until they log out, stored in Postgres with Upstash Redis as a cache. MSG91 widget logins are accepted only
+when MSG91's verify reply names the same phone number. The mobile app signs out only on a 401 for
+the token it currently holds; if the server can't be reached at launch it shows a Retry screen and
+keeps the session.
+
 ## 2. Bike Rental Marketplace
 
 **Purpose**: Riders browse and book motorcycles listed by Service Providers; Service Providers
