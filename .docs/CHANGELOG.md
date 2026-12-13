@@ -16,6 +16,28 @@ CocoaPods builds). Tests: new
 `test/core/location/location_fix_test.dart` (7 cases); `flutter test` 1,173 passed; `flutter
 analyze` shows no new issues. Not verified on an iPhone.
 
+## 2026-12-13 — Rental Service Providers can manage bikes and bookings in the app (ADR-101)
+
+PR #3, not merged or deployed yet; typechecks and unit tests only, not tried on a device.
+
+**Backend.** New listings via `POST /api/partner/bikes` now require a provider whose service is
+RENTAL (`WRONG_PARTNER_TYPE` otherwise); the slug is generated server-side. New
+`GET/PATCH /api/partner/bikes/:id` (edit price, photos, specs, deposit, instant booking, helmet,
+ABS, delivery). Deleting a bike with booking history returns 409 `HAS_BOOKINGS` instead of a
+foreign-key 500. New `PATCH /api/partner/bookings/:id` lets the bike owner confirm, decline,
+hand over and close bookings (bookings previously never moved past their first status unless an
+admin changed them). New `POST /api/bookings/:id/cancel` for renters. `GET /api/partner/profile`
+returns `features`; `GET /api/partner/bookings` adds the renter's name.
+
+**Mobile.** New `features/partner_fleet`: My bikes, Add/Edit bike (photo + gallery upload), Bike
+bookings with action buttons, and a "Rental business" section on the Service Provider Home shown
+only to rental providers. Riders get a "Cancel booking" button on PENDING/CONFIRMED bookings.
+
+**Docs.** FEATURES.md §6 no longer claims a mobile Fleet tab or `/api/partners/:id/fleet` routes
+that never existed. OpenAPI inventory regenerated (190 routes).
+
+**Tests.** `fleet.test.ts` (9), `partner_fleet_models_test.dart` (5). `vitest` 683/683.
+
 ## 2026-11-25 — Mobile UI polish: wording audit, responsive layout fixes, AutoPay checkout UX
 
 **Wording.** A full pass over every user-facing string in the Flutter app (1,263 strings, plus

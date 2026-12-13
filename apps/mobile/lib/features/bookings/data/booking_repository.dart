@@ -43,4 +43,9 @@ class BookingRepository {
       return BookingModel.fromJson(res.data['booking'] as Map<String, dynamic>);
     });
   }
+
+  /// `POST /api/bookings/:id/cancel` — cancel your own booking while it is PENDING or CONFIRMED.
+  Future<void> cancel(String bookingId) {
+    return apiGuard(() => _dio.post('/api/bookings/$bookingId/cancel'));
+  }
 }

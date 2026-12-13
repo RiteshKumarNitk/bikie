@@ -280,15 +280,34 @@ three separate instances of the same gap).
 Service Provider sets map location, availability, and fleet → becomes dispatchable for SOS and
 visible in the marketplace.
 
-**Web implementation**: `apps/web/app/(dashboard)/admin/partners/*` (admin review side); limited
-direct Service Provider web UI (mobile-first for this role).
-**Mobile implementation**: `apps/mobile/lib/features/partner_dashboard/*` — Requests, Fleet,
-Availability tabs; GPS capture for the Requests tab was previously missing a setter entirely for
-Service Provider accounts, now fixed (ADR-083).
+**Web implementation**: `apps/web/app/(dashboard)/admin/partners/*` (admin review side);
+`apps/web/app/(main)/partner/fleet` (add/delete bikes; web is on hold). Limited direct Service
+Provider web UI otherwise (mobile-first for this role).
+**Mobile implementation**: `apps/mobile/lib/features/partner_dashboard/*` — Home, Requests,
+Active, Messages, Profile tabs (SOS-focused; GPS capture for the Requests tab was previously
+missing a setter entirely for Service Provider accounts, now fixed, ADR-083).
+`apps/mobile/lib/features/partner_fleet/*` (ADR-101) — for providers whose service includes
+`FLEET`, a "Rental business" section on Home links to **My bikes** (`/partner/fleet`: list,
+add, edit, delete) and **Bike bookings** (`/partner/bookings`: Confirm/Decline → Hand over bike →
+Mark returned). Hidden for every other provider type; the bottom tab bar is unchanged.
 
-**API endpoints**: `POST /api/partners/register`, `PATCH /api/partners/:id/verify` (admin),
-`PATCH /api/partners/:id/availability`, `PATCH /api/partners/:id/location`,
-`GET/POST/PATCH /api/partners/:id/fleet`.
+**Feature access by service type (ADR-101)**: `partnerFeaturesForType(Partner.type)` in
+`@bikie/services` is the one map — `RENTAL` → `SOS` + `FLEET`, `MECHANIC` → `SOS` +
+`MECHANIC_LISTINGS`, every other type → `SOS`. Returned as `features` by
+`GET /api/partner/profile`. Only *new* bike listings require `FLEET`; reading, editing and
+deleting bikes a provider already owns stays open to any type. Verification status is still not
+a gate (ADR-049/050) — an unverified provider's bikes are bookable like any other.
+
+**Booking lifecycle (ADR-101)**: owner moves PENDING → CONFIRMED / CANCELLED, CONFIRMED →
+ACTIVE / CANCELLED, ACTIVE → COMPLETED; renter may cancel PENDING / CONFIRMED. Each move is one
+atomic conditional UPDATE (ADR-052); a stale move returns 409. Admin's unrestricted
+`PATCH /api/admin/bookings/:id` is unchanged. Instant-booking bikes still start at CONFIRMED.
+
+**API endpoints**: partner profile/application/availability/SOS routes under
+`/api/partner/**` (see `GET /api/openapi`); fleet: `GET/POST /api/partner/bikes`,
+`GET/PATCH/DELETE /api/partner/bikes/:id` (DELETE → 409 `HAS_BOOKINGS` when the bike has any
+booking history), `GET /api/partner/bookings` (now includes `bikeId` and `renter { id, name }`),
+`PATCH /api/partner/bookings/:id`, renter `POST /api/bookings/:id/cancel`.
 
 **DB dependencies**: `Partner` (or `PartnerProfile`), `Bike` (fleet), `PartnerAvailability`.
 

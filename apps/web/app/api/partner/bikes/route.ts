@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { AdminService, BikeService } from "@bikie/services";
-import { createBikeSchema } from "@bikie/validation";
+import { BikeService, getRentalsBookingsModule } from "@bikie/services";
+import { createPartnerBikeSchema } from "@bikie/validation";
 import { requirePartnerCapability } from "@/lib/require-role";
 
 export async function GET() {
@@ -12,21 +12,32 @@ export async function GET() {
 }
 
 /**
- * A partner listing their own bike — reuses `AdminService.createBike` (the same creation logic
- * `POST /api/admin/bikes` calls), just gated by PARTNER instead of ADMIN and with `ownerId`
- * always forced to the caller's own session rather than trusted from the request body. Fixes a
- * real pre-existing gap: the partner Fleet page previously posted straight to the ADMIN-only
- * `/api/admin/bikes`, so a real (non-admin) partner got a 403 trying to add a bike at all.
+ * A Service Provider listing their own bike. `requirePartnerCapability` confirms general Service
+ * Provider capability; the fleet application then requires a RENTAL-type provider for NEW
+ * listings (see partner-features.ts) — same split as the mechanic-listings routes. The slug is
+ * generated server-side and `ownerId` is always the caller, never taken from the body.
  */
 export async function POST(request: Request) {
   const { session, error } = await requirePartnerCapability();
   if (error) return error;
 
-  const parsed = createBikeSchema.safeParse(await request.json());
+  const parsed = createPartnerBikeSchema.safeParse(await request.json());
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
 
-  const bike = await AdminService.createBike({ ...parsed.data, ownerId: session.user.id });
-  return NextResponse.json({ bike }, { status: 201 });
+  const result = await getRentalsBookingsModule().fleet.createBike(session.user.id, parsed.data);
+  if (!result.ok) {
+    return NextResponse.json(
+      {
+        error: result.reason,
+        message:
+          result.reason === "WRONG_PARTNER_TYPE"
+            ? "Only bike rental providers can list bikes."
+            : "Complete your Service Provider profile first.",
+      },
+      { status: 403 },
+    );
+  }
+  return NextResponse.json({ bike: result.bike }, { status: 201 });
 }
