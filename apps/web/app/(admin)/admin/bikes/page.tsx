@@ -1,7 +1,16 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import Link from "next/link";
 import { useToast } from "@/components/ui/Toast";
+
+type Visibility = "VISIBLE" | "HIDDEN_SUSPENDED" | "HIDDEN_NO_MEMBERSHIP";
+
+const VISIBILITY_LABEL: Record<Visibility, { label: string; className: string }> = {
+  VISIBLE: { label: "Visible", className: "bg-green-500/15 text-green-400" },
+  HIDDEN_SUSPENDED: { label: "Hidden: provider suspended", className: "bg-red-500/15 text-red-400" },
+  HIDDEN_NO_MEMBERSHIP: { label: "Hidden: no active membership", className: "bg-yellow-500/15 text-yellow-400" },
+};
 
 interface AdminBike {
   id: string;
@@ -11,8 +20,10 @@ interface AdminBike {
   category: { name: string };
   city: string;
   pricePerDay: number;
-  ratingAvg: number;
   imageUrl: string;
+  bookingCount: number;
+  visibility: Visibility;
+  owner: { id: string; name: string; phone: string | null; partnerId: string | null; businessName: string | null } | null;
 }
 
 export default function AdminBikesPage() {
@@ -20,11 +31,12 @@ export default function AdminBikesPage() {
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
+  const [visibilityFilter, setVisibilityFilter] = useState<"ALL" | "VISIBLE" | "HIDDEN">("ALL");
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const toast = useToast();
 
   useEffect(() => {
-    fetch("/api/bikes?pageSize=48")
+    fetch("/api/admin/bikes")
       .then((r) => r.json())
       .then((data) => { 
         if (data.bikes) {
@@ -47,9 +59,18 @@ export default function AdminBikesPage() {
     toast.success("Bike deleted successfully");
   }
 
-  const filtered = bikes.filter(
-    (b) => b.name.toLowerCase().includes(search.toLowerCase()) || b.brand.toLowerCase().includes(search.toLowerCase()) || b.city.toLowerCase().includes(search.toLowerCase()),
-  );
+  const q = search.toLowerCase();
+  const hiddenCount = bikes.filter((b) => b.visibility !== "VISIBLE").length;
+  const filtered = bikes.filter((b) => {
+    if (visibilityFilter === "VISIBLE" && b.visibility !== "VISIBLE") return false;
+    if (visibilityFilter === "HIDDEN" && b.visibility === "VISIBLE") return false;
+    return (
+      b.name.toLowerCase().includes(q) ||
+      b.brand.toLowerCase().includes(q) ||
+      b.city.toLowerCase().includes(q) ||
+      (b.owner?.businessName ?? b.owner?.name ?? "").toLowerCase().includes(q)
+    );
+  });
 
   if (loading) return <div className="h-48 animate-pulse rounded-3xl bg-card" />;
 
@@ -58,6 +79,9 @@ export default function AdminBikesPage() {
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-semibold">Bikes ({total})</h1>
       </div>
+      <p className="mt-1 text-sm text-foreground/50">
+        All bikes, including {hiddenCount} hidden from riders because the Service Provider is suspended or has no active membership.
+      </p>
 
       <div className="mt-4">
         <input
@@ -67,6 +91,15 @@ export default function AdminBikesPage() {
           onChange={(e) => setSearch(e.target.value)}
           className="w-full max-w-sm rounded-xl border border-foreground/15 bg-transparent px-4 py-2.5 text-sm outline-none transition-colors focus:border-accent focus:ring-1 focus:ring-accent/30"
         />
+        <select
+          value={visibilityFilter}
+          onChange={(e) => setVisibilityFilter(e.target.value as "ALL" | "VISIBLE" | "HIDDEN")}
+          className="ml-3 rounded-xl border border-foreground/15 bg-transparent px-4 py-2.5 text-sm outline-none focus:border-accent"
+        >
+          <option value="ALL">All bikes</option>
+          <option value="VISIBLE">Visible to riders</option>
+          <option value="HIDDEN">Hidden from riders</option>
+        </select>
       </div>
 
       <div className="mt-4 overflow-x-auto rounded-2xl border border-foreground/10 bg-card">
@@ -78,7 +111,9 @@ export default function AdminBikesPage() {
               <th className="px-5 py-3 font-medium">Category</th>
               <th className="px-5 py-3 font-medium">City</th>
               <th className="px-5 py-3 font-medium">Price/day</th>
-              <th className="px-5 py-3 font-medium">Rating</th>
+              <th className="px-5 py-3 font-medium">Owner</th>
+              <th className="px-5 py-3 font-medium">Bookings</th>
+              <th className="px-5 py-3 font-medium">Status</th>
               <th className="px-5 py-3 font-medium">Actions</th>
             </tr>
           </thead>
@@ -90,7 +125,23 @@ export default function AdminBikesPage() {
                 <td className="px-5 py-3 text-foreground/60">{bike.category.name}</td>
                 <td className="px-5 py-3 text-foreground/60">{bike.city}</td>
                 <td className="px-5 py-3">₹{bike.pricePerDay}</td>
-                <td className="px-5 py-3">★ {bike.ratingAvg.toFixed(1)}</td>
+                <td className="px-5 py-3 text-foreground/60">
+                  {!bike.owner ? (
+                    "BIKIE"
+                  ) : bike.owner.partnerId ? (
+                    <Link href={`/admin/partners/${bike.owner.partnerId}`} className="text-accent-text underline">
+                      {bike.owner.businessName ?? bike.owner.name}
+                    </Link>
+                  ) : (
+                    bike.owner.name
+                  )}
+                </td>
+                <td className="px-5 py-3 text-foreground/60">{bike.bookingCount}</td>
+                <td className="px-5 py-3">
+                  <span className={`rounded-full px-2.5 py-1 text-xs ${VISIBILITY_LABEL[bike.visibility].className}`}>
+                    {VISIBILITY_LABEL[bike.visibility].label}
+                  </span>
+                </td>
                 <td className="px-5 py-3">
                   <button
                     type="button"

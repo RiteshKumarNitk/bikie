@@ -65,6 +65,12 @@ what had actually shipped — that file's content is now merged into this matrix
 
 (Newest first — see `.docs/CHANGELOG.md` for full detail on each.)
 
+0. Membership offers & campaigns M1 (ADR-103, FEATURES §15) and admin bike categories / bike +
+   booking oversight, on `app-release-fixes`, **not committed to master, not deployed, migration
+   `20261214000000_membership_offers` not applied anywhere shared**. Before going live: set
+   `SUPER_ADMIN_EMAILS` on the VPS, rebuild the `cron` container (new daily job), ship the new app
+   build (Redeem code UI), and try one claim + one grant on production.
+
 0. Bike categories: production has none, so Add bike can't be used. Patch script
    `patch-bike-categories.ts` on `app-release-fixes`, **not yet run on production**; deploy the
    homepage empty-image guard first.

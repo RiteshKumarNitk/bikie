@@ -5369,3 +5369,48 @@ than needing a third implementation to add it only for admin.
   on the server after testing in Razorpay test mode; the app already supports it. Phone-only
   accounts have a placeholder email that is deliberately not sent, so Razorpay will still ask
   them for an email.
+
+## ADR-103: Membership offers & campaigns — one free-membership offer engine (M1)
+
+**Date**: 2026-12-14. **Status**: implemented on `app-release-fixes`, unit + local-Postgres tested,
+**not deployed, migration not applied to any shared database**.
+
+**Context.** The client wants free trials, launch offers (first N users), promo codes, camps with QR
+codes and Super-Admin free memberships for both Riders and Service Providers, all managed from the
+admin panel, before an event. Rules: no card/UPI mandate during the free period, never auto-charge,
+no fake invoices, no stacking, one trial per account, limits enforced atomically, paid memberships /
+Razorpay plans / mandates untouched.
+
+**Decision.**
+- **One engine.** A single `Offer` table (`kind` TRIAL | LAUNCH_OFFER | PROMO_CODE | CAMPAIGN) plus
+  `OfferRedemption` (unique `offerId+userId`). All kinds share `OfferService` eligibility and the
+  atomic claim in `offerRepository.claimOffer`.
+- **M1 offers only grant FREE membership.** A claim creates an ordinary `UserMembership` /
+  `PartnerMembership` row (so every existing eligibility check, SOS rule and the public-bike filter
+  work unchanged) against a hidden zero-price plan (`free-offer-rider-plan` /
+  `free-offer-partner-plan`, `isActive=false`), with the new `source` column (TRIAL, LAUNCH_OFFER,
+  PROMO_CODE, CAMPAIGN, COMPLIMENTARY; existing rows default to PAID). No Razorpay call, no
+  invoice. When it ends the app simply offers the normal paid plan. %/₹ discounts are deferred to M2
+  (they need Razorpay Offers created in the Razorpay Dashboard and passed as `offer_id`).
+- **No stacking.** A claim or grant is refused while the user has any active membership of their
+  account type; Super Admin can extend a free one instead. Only `source != PAID` rows can be
+  extended or revoked; PAID rows and their billing dates are never written by this code.
+- **Concurrency.** Each claim/grant runs in a transaction holding a per-user
+  `pg_advisory_xact_lock`; the participant limit is one conditional `UPDATE ... WHERE
+  redeemedCount < maxRedemptions` (plus a DB `CHECK`), and the unique index blocks double claims.
+- **Calendar rule.** DAYS = exact 24h multiples from the claim instant; MONTHS = calendar months
+  in IST (UTC+05:30), same wall-clock time, day clamped to month end. End dates are snapshotted on
+  the membership and redemption rows; editing an offer never moves them.
+- **"New user"** = account created on/after the offer start (or offer creation if no start).
+- **Super Admin** = ADMIN whose email is in `SUPER_ADMIN_EMAILS` (fail-closed). Only Super Admin
+  can create/edit offers and grant/extend/revoke; any ADMIN can view. Every write is audit-logged
+  with a reason where the client required one.
+- **Campaign QR** points to the public page `/c/<CODE>` (excluded from the proxy login gate),
+  which counts page visits and store-button clicks and tells the user to enter the code in the app.
+  Install attribution (Play Install Referrer, deep links) is M2.
+- **Expiry reminders**: daily cron `membership-expiry-reminders` (10:00 IST) notifies free members
+  3 days before the end, once per membership (claim-before-send flag).
+
+**Known limits.** A user who deletes their account and signs up again with the same phone can claim
+a trial again (redemptions cascade-delete with the user). Bulk grants, SP-funded rider coupons,
+staff roles, analytics dashboards and discount promos are M2.

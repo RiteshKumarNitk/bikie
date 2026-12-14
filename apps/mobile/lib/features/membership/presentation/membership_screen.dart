@@ -17,6 +17,7 @@ import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/app_toast.dart';
 import '../../../core/widgets/in_app_payment_webview_screen.dart';
 import '../../auth/domain/auth_controller.dart';
+import '../../offers/presentation/membership_offers_section.dart';
 import '../data/membership_model.dart';
 import '../data/membership_repository.dart';
 import '../domain/membership_providers.dart';
@@ -139,6 +140,13 @@ class _MembershipScreenState extends ConsumerState<MembershipScreen> with Widget
                 : Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      // ADR-103 — free trial / launch offer / promo code, before the paid plans.
+                      MembershipOffersSection(
+                        onClaimed: () {
+                          ref.invalidate(activeMembershipProvider);
+                          ref.invalidate(pendingSubscriptionProvider);
+                        },
+                      ),
                       const SizedBox(height: 16),
                       Text('Plans', style: Theme.of(context).textTheme.titleMedium),
                       const SizedBox(height: 12),

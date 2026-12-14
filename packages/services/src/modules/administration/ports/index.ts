@@ -33,6 +33,12 @@ export interface AdminRepositoryPort {
   createTestimonial(data: Record<string, unknown>): Promise<any>;
   updateTestimonial(id: string, data: Record<string, unknown>): Promise<any>;
   deleteTestimonial(id: string): Promise<any>;
+  /** Admin fleet view — every bike incl. those hidden from riders, with the hide reason. */
+  findAllBikesAdmin(): Promise<any[]>;
+  findAllCategoriesAdmin(): Promise<any[]>;
+  createCategory(data: Record<string, unknown>): Promise<any>;
+  updateCategory(id: string, data: Record<string, unknown>): Promise<any>;
+  deleteCategory(id: string): Promise<"DELETED" | "IN_USE" | "NOT_FOUND">;
   findAllAuditLogs(): Promise<any[]>;
   findAllPlansAdmin(): Promise<any[]>;
   createMembershipPlan(data: Record<string, unknown>): Promise<any>;

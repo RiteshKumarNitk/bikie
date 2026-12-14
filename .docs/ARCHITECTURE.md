@@ -310,7 +310,9 @@ Production deploys via GitHub Actions → SSH → a self-hosted VPS running `doc
 `vercel.json` at the repo root is inert leftover from an earlier deployment plan and does nothing
 on the actual host. `docker-compose.yml` runs `web`, `postgres`, and (ADR-060) a minimal `cron`
 service (Alpine + busybox `crond`) that schedules the three `/api/cron/*` routes
-(`sos-escalate` every 1 min, `sos-resolve` every 5 min, `rider-location-cleanup` every 15 min)
+(`sos-escalate` every 1 min, `sos-resolve` every 5 min, `rider-location-cleanup` every 15 min,
+and, ADR-103, `membership-expiry-reminders` daily at 04:30 UTC / 10:00 IST — the deploy step only
+rebuilds `web`, so a new cron line needs a manual `docker compose up -d --build cron`)
 against `web` over the internal Compose network, reusing `CRON_SECRET` from the same env file —
 these routes were fully implemented and tested long before anything actually triggered them in
 production, which is why a cron service exists at all rather than relying on an external

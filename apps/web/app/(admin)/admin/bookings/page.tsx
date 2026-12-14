@@ -11,6 +11,7 @@ interface AdminBooking {
   totalPrice: number;
   bike: { name: string; slug: string };
   renter: { name: string; email: string };
+  provider: { name: string; partnerId: string | null } | null;
 }
 
 const statuses = ["PENDING", "CONFIRMED", "ACTIVE", "COMPLETED", "CANCELLED"];
@@ -92,6 +93,7 @@ export default function AdminBookingsPage() {
           <thead>
             <tr className="border-b border-foreground/10 text-foreground/50">
               <th className="px-5 py-3 font-medium">Bike</th>
+              <th className="px-5 py-3 font-medium">Service Provider</th>
               <th className="px-5 py-3 font-medium">Renter</th>
               <th className="px-5 py-3 font-medium">Dates</th>
               <th className="px-5 py-3 font-medium">Total</th>
@@ -103,7 +105,8 @@ export default function AdminBookingsPage() {
             {filtered.map((booking) => (
               <tr key={booking.id} className="border-b border-foreground/5 last:border-0">
                 <td className="px-5 py-3 font-medium">{booking.bike.name}</td>
-                <td className="px-5 py-3 text-foreground/60">{booking.renter.email}</td>
+                <td className="px-5 py-3 text-foreground/60">{booking.provider?.name ?? "BIKIE"}</td>
+                <td className="px-5 py-3 text-foreground/60">{booking.renter.name ?? booking.renter.email}</td>
                 <td className="px-5 py-3 text-foreground/60">
                   {new Date(booking.startDate).toLocaleDateString("en-IN", { day: "numeric", month: "short" })} –{" "}
                   {new Date(booking.endDate).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}

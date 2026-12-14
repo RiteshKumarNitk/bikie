@@ -17,6 +17,8 @@ import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/app_toast.dart';
 import '../../../core/widgets/in_app_payment_webview_screen.dart';
 import '../../auth/domain/auth_controller.dart';
+import '../../offers/presentation/membership_offers_section.dart';
+import '../../partner_fleet/domain/partner_fleet_providers.dart';
 import '../data/partner_membership_model.dart';
 import '../data/partner_membership_repository.dart';
 import '../domain/partner_membership_providers.dart';
@@ -137,6 +139,13 @@ class _PartnerMembershipScreenState extends ConsumerState<PartnerMembershipScree
               ),
             ),
             if (active.hasValue && !hasActiveMembership) ...[
+              // ADR-103 — free trial / launch offer / promo code, before the paid plan.
+              MembershipOffersSection(
+                onClaimed: () {
+                  ref.invalidate(activePartnerMembershipProvider);
+                  ref.invalidate(partnerFeaturesProvider);
+                },
+              ),
               const SizedBox(height: 16),
               Text('Plans', style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: 12),

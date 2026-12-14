@@ -21,3 +21,4 @@ export * from "./places.schema";
 export * from "./push-subscription.schema";
 export * from "./account-type-request.schema";
 export * from "./legal.schema";
+export * from "./offer.schema";

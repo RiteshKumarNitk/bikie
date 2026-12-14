@@ -773,3 +773,58 @@ blocked.
 `MECHANIC_REQUEST_STATUS_CHANGED`).
 
 **Related ADRs**: **099** (retrospective — see `.docs/DECISIONS.md`).
+
+## 15. Membership Offers & Campaigns (M1)
+
+> **Status at a glance**: implemented on `app-release-fixes` (web admin, API, mobile Rider + SP
+> membership screens); unit-tested and migration tested on a local Postgres. **Not deployed; the
+> `20261214000000_membership_offers` migration is not applied to any shared database.**
+
+**Purpose**: grow Rider and Service Provider sign-ups with free memberships: free trials, launch
+offers (first N users), promo codes, camps/campaigns with a QR code, and free memberships given by
+the team.
+
+**Roles**: Super Admin (ADMIN + email in `SUPER_ADMIN_EMAILS`) creates/edits offers and gives,
+extends or revokes free memberships. Any ADMIN can view. Riders and Service Providers claim.
+
+**Business rules**:
+- Every M1 offer gives a free membership for a set duration (days or calendar months, IST). No card
+  or UPI mandate, never an automatic charge, no invoice. Paid prices (Rider ₹149/year, SP ₹99/month)
+  and Razorpay plans are unchanged.
+- Offer settings: type, name, code (promo/campaign only, 4–32 chars, unique), audience (Riders, SPs,
+  both), new/existing/all users, duration, participant limit or unlimited, start/end dates,
+  active/disabled, terms; campaigns also have location and banner.
+- Trial and launch offers appear in the app automatically (one at a time, launch offer first);
+  promo and campaign offers need the code typed in "Have a code?".
+- One claim per offer per user; one trial per account per account type; no claim while any
+  membership is active (no stacking). Limits enforced atomically in the DB.
+- Editing an offer only affects future claims.
+- Super Admin grants need a reason; extend adds time after the current end date; revoke ends the
+  free membership now. Paid memberships can't be changed here.
+- Free members get a notification 3 days before the end (daily cron, 10:00 IST).
+
+**Web (admin)**: `/admin/offers` (list, create, enable/disable), `/admin/offers/[id]` (stats: claims,
+paid conversions, page visits, store clicks; campaign link + downloadable QR; edit; claim list),
+`/admin/free-memberships` (active / ending in 7 days / all; give, extend, revoke), quick grant on
+`/admin/partners/[id]`. Public campaign page `/c/[code]`.
+
+**Mobile**: `MembershipOffersSection` on the Rider and Service Provider Membership screens when no
+membership is active: offer card ("Start free trial" / "Claim N free") and "Have a code?".
+
+**API**: `GET /api/offers/available`, `POST /api/offers/claim` `{offerId}`, `POST /api/offers/redeem`
+`{code}` (10 per 10 min per user), `POST /api/campaigns/[code]/track` (public, 30/min per IP),
+`GET|POST /api/admin/offers`, `GET|PATCH /api/admin/offers/[id]`, `GET|POST
+/api/admin/free-memberships`, `PATCH /api/admin/free-memberships/[id]` `{action: EXTEND|REVOKE}`,
+`GET /api/admin/users/lookup?q=`, `GET /api/cron/membership-expiry-reminders`.
+
+**DB**: `offer`, `offer_redemption`; new columns on `user_membership` / `partner_membership`
+(`source`, `offerId`, `grantReason`, `grantedById`, `revokedAt`, `revokedById`, `revokeReason`,
+`expiryReminderSentAt`); hidden plans `free-offer-rider-plan`, `free-offer-partner-plan`.
+
+**Env**: `SUPER_ADMIN_EMAILS` (required for any offer/grant write), optional
+`PLAY_STORE_URL`, `APP_STORE_URL` (App Store button hidden until set).
+
+**Not in M1**: %/₹ discount promos, bulk grants, SP-funded rider coupons and approval, install
+attribution/deep links, staff roles, campaign analytics dashboards.
+
+**Related ADRs**: **103**.

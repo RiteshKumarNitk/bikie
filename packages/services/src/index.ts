@@ -12,6 +12,8 @@ export { AccountService, type DeleteOwnAccountResult } from "./account.service";
 export { MessageService } from "./message.service";
 export { MembershipService } from "./membership.service";
 export { PartnerMembershipService } from "./partner-membership.service";
+export { OfferService, formatIstDate, INELIGIBLE_MESSAGE, isSuperAdminEmail, isReservedFreePlanId } from "./offer.service";
+export type { OfferDTO, OfferWriteInput, OfferWriteError, ClaimResult } from "./offer.service";
 export { SubscriptionWebhookRouter, type SubscriptionAccountType } from "./subscription-webhook-router.service";
 export { BillingService } from "./billing.service";
 export { AdminBillingService, type AdminTransactionQuery } from "./admin-billing.service";

@@ -376,7 +376,10 @@ export async function findAllBookingsAdmin() {
   const bookings = await prisma.booking.findMany({
     orderBy: { createdAt: "desc" },
     take: 100,
-    include: { bike: true, user: true },
+    include: {
+      bike: { include: { owner: { select: { name: true, partner: { select: { id: true, businessName: true } } } } } },
+      user: true,
+    },
   });
   return bookings.map((b) => ({
     id: b.id,
@@ -386,6 +389,12 @@ export async function findAllBookingsAdmin() {
     totalPrice: b.totalPrice.toNumber(),
     bike: { name: b.bike.name, slug: b.bike.slug },
     renter: { name: b.user.name, email: b.user.email },
+    provider: b.bike.owner
+      ? {
+          name: b.bike.owner.partner?.businessName ?? b.bike.owner.name,
+          partnerId: b.bike.owner.partner?.id ?? null,
+        }
+      : null,
   }));
 }
 
