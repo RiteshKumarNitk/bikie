@@ -352,6 +352,7 @@ model User {
   membership    UserMembership[]
   partnerMembership PartnerMembership[]
   membershipInvoices MembershipInvoice[]
+  offerRedemptions   OfferRedemption[]
   sosAlerts     SOSAlert[]
   sosResponses  SOSAlertResponse[]
   providerReviewsWritten ProviderReview[] @relation("ProviderReviewRider")
@@ -1140,6 +1141,18 @@ model UserMembership {
   cancelledAt            DateTime?
   lastPaymentId          String?
 
+  // --- ADR-103 — membership offers. Where this membership came from. Existing rows default to
+  // PAID (they were all created by the paid/one-time/legacy paths). Only non-PAID rows may be
+  // extended or revoked by a Super Admin; PAID rows and their Razorpay billing are never touched.
+  source               MembershipSource @default(PAID)
+  offerId              String?
+  grantReason          String?
+  grantedById          String?
+  revokedAt            DateTime?
+  revokedById          String?
+  revokeReason         String?
+  expiryReminderSentAt DateTime?
+
   // ADR-070 — immutable billing receipts for this membership. One for a one-time/free activation;
   // one PER successful recurring charge for a subscription (never mutated after creation) — so
   // this is a list, not the single optional relation it used to be (mirrors
@@ -1148,6 +1161,7 @@ model UserMembership {
 
   @@index([userId])
   @@index([status])
+  @@index([source, endDate])
   @@map("user_membership")
 }
 
@@ -1202,6 +1216,18 @@ model PartnerMembership {
   cancelledAt            DateTime?
   lastPaymentId          String?
 
+  // --- ADR-103 — membership offers. Where this membership came from. Existing rows default to
+  // PAID (they were all created by the paid/one-time/legacy paths). Only non-PAID rows may be
+  // extended or revoked by a Super Admin; PAID rows and their Razorpay billing are never touched.
+  source               MembershipSource @default(PAID)
+  offerId              String?
+  grantReason          String?
+  grantedById          String?
+  revokedAt            DateTime?
+  revokedById          String?
+  revokeReason         String?
+  expiryReminderSentAt DateTime?
+
   // ADR-070 — immutable billing receipts for this membership. One for a one-time/free/test
   // activation; one PER successful recurring charge for a subscription (never mutated after
   // creation) — so this is a list, not the single optional relation it used to be.
@@ -1209,8 +1235,105 @@ model PartnerMembership {
 
   @@index([userId])
   @@index([status])
+  @@index([source, endDate])
   @@map("partner_membership")
 }
+
+// --- ADR-103 — Membership offers & campaigns (M1: free-membership offers only) ---
+// One table for every kind of offer (free trial, launch offer, promo code, campaign/camp) so all
+// of them share one eligibility + redemption engine. M1 offers only grant a FREE membership for a
+// configured duration: no Razorpay object, no mandate, no invoice. Discount (%/₹) offers are M2.
+
+enum MembershipSource {
+  PAID
+  TRIAL
+  LAUNCH_OFFER
+  PROMO_CODE
+  CAMPAIGN
+  COMPLIMENTARY
+}
+
+enum OfferKind {
+  TRIAL
+  LAUNCH_OFFER
+  PROMO_CODE
+  CAMPAIGN
+}
+
+enum OfferAudience {
+  RIDER
+  SERVICE_PROVIDER
+  BOTH
+}
+
+enum OfferUserEligibility {
+  ANY
+  NEW_USERS
+  EXISTING_USERS
+}
+
+enum OfferDurationUnit {
+  DAYS
+  MONTHS
+}
+
+model Offer {
+  id              String               @id @default(cuid())
+  kind            OfferKind
+  name            String
+  description     String?
+  // Uppercase; required for PROMO_CODE and CAMPAIGN, NULL for TRIAL/LAUNCH_OFFER (those are
+  // offered in-app to every eligible user without a code).
+  code            String?              @unique
+  audience        OfferAudience
+  userEligibility OfferUserEligibility @default(ANY)
+  durationValue   Int
+  durationUnit    OfferDurationUnit
+  // NULL = unlimited. `redeemedCount` is only ever changed by the atomic conditional increment
+  // in `claimOffer`, so it can never pass `maxRedemptions`.
+  maxRedemptions  Int?
+  redeemedCount   Int                  @default(0)
+  startsAt        DateTime?
+  endsAt          DateTime?
+  isActive        Boolean              @default(true)
+  // Campaign/camp details (optional for other kinds).
+  location        String?
+  bannerUrl       String?
+  terms           String?
+  // Simple funnel counters for the public campaign page (QR scans and store-button clicks).
+  scanCount       Int                  @default(0)
+  storeClickCount Int                  @default(0)
+  createdById     String
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  redemptions     OfferRedemption[]
+
+  @@index([kind, isActive])
+  @@map("offer")
+}
+
+/// One row per (offer, user) — the unique index is what makes a repeated claim impossible.
+/// Duration and dates are SNAPSHOT here at claim time; editing the offer later never changes them.
+model OfferRedemption {
+  id                  String      @id @default(cuid())
+  offerId             String
+  offer               Offer       @relation(fields: [offerId], references: [id])
+  userId              String
+  user                User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accountType         AccountType
+  offerKind           OfferKind
+  userMembershipId    String?     @unique
+  partnerMembershipId String?     @unique
+  membershipStartDate DateTime
+  membershipEndDate   DateTime
+  createdAt           DateTime    @default(now())
+
+  @@unique([offerId, userId])
+  @@index([userId])
+  @@index([userId, offerKind])
+  @@map("offer_redemption")
+}
+
 
 // --- Membership billing (ADR-070) ---
 // One immutable receipt per membership activation, for both account types. Every commercially

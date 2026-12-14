@@ -111,6 +111,21 @@ export const AdminService = {
   deleteTestimonial(id: string) {
     return getAdministrationModule().admin.deleteTestimonial(id);
   },
+  getAllBikesAdmin() {
+    return getAdministrationModule().admin.getAllBikesAdmin();
+  },
+  getAllCategoriesAdmin() {
+    return getAdministrationModule().admin.getAllCategoriesAdmin();
+  },
+  createCategory(data: Record<string, unknown>) {
+    return getAdministrationModule().admin.createCategory(data);
+  },
+  updateCategory(id: string, data: Record<string, unknown>) {
+    return getAdministrationModule().admin.updateCategory(id, data);
+  },
+  deleteCategory(id: string) {
+    return getAdministrationModule().admin.deleteCategory(id);
+  },
   getAllAuditLogs() {
     return getAdministrationModule().admin.getAllAuditLogs();
   },

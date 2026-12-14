@@ -34,3 +34,4 @@ export * as pushSubscriptionRepository from "./repositories/push-subscription.re
 export * as reputationRepository from "./repositories/reputation.repository";
 export * as accountTypeRequestRepository from "./repositories/account-type-request.repository";
 export * as legalRepository from "./repositories/legal.repository";
+export * as offerRepository from "./repositories/offer.repository";

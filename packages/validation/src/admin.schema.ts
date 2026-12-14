@@ -86,6 +86,43 @@ export const updateTestimonialSchema = z.object({
 
 export type UpdateTestimonialInput = z.infer<typeof updateTestimonialSchema>;
 
+// --- Bike categories (admin) ---
+
+export const BIKE_CATEGORY_TYPES = [
+  "ADVENTURE",
+  "CRUISER",
+  "ROYAL_ENFIELD",
+  "SPORTS",
+  "SCOOTER",
+  "ELECTRIC",
+  "TOURING",
+  "LUXURY",
+  "OFF_ROAD",
+] as const;
+
+const categorySlug = z
+  .string()
+  .min(2)
+  .max(60)
+  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Use lowercase letters, numbers and hyphens only");
+
+export const createCategorySchema = z.object({
+  name: z.string().trim().min(2).max(60),
+  slug: categorySlug,
+  type: z.enum(BIKE_CATEGORY_TYPES),
+  iconUrl: z.string().url().max(500).nullable().optional(),
+  imageUrl: z.union([z.string().url().max(500), z.literal("")]).optional(),
+  sortOrder: z.coerce.number().int().min(0).max(999).optional(),
+});
+
+export type CreateCategoryInput = z.infer<typeof createCategorySchema>;
+
+export const updateCategorySchema = createCategorySchema
+  .partial()
+  .refine((d) => Object.keys(d).length > 0, { message: "Nothing to update" });
+
+export type UpdateCategoryInput = z.infer<typeof updateCategorySchema>;
+
 // --- CSV export ---
 
 export const adminExportQuerySchema = z.object({

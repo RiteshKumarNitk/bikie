@@ -34,7 +34,39 @@ export default function AdminPartnerDetailPage() {
   const [category, setCategory] = useState("");
   const [categoryBusy, setCategoryBusy] = useState(false);
   const [categoryError, setCategoryError] = useState<string | null>(null);
+  const [grantDays, setGrantDays] = useState(1);
+  const [grantNote, setGrantNote] = useState("");
+  const [grantBusy, setGrantBusy] = useState(false);
   const toast = useToast();
+
+  async function grantMembership() {
+    setGrantBusy(true);
+    try {
+      if (!detail) return;
+      const res = await fetch("/api/admin/free-memberships", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userId: detail.owner.id,
+          reason: grantNote.trim(),
+          durationValue: grantDays,
+          durationUnit: "MONTHS",
+        }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}) as { error?: unknown; message?: unknown });
+        toast.error(
+          typeof data.message === "string" ? data.message : typeof data.error === "string" ? data.error : "Could not grant the membership.",
+        );
+        return;
+      }
+      setGrantNote("");
+      await load();
+      toast.success(`Free membership given for ${grantDays === 12 ? "1 year" : `${grantDays} month${grantDays === 1 ? "" : "s"}`}`);
+    } finally {
+      setGrantBusy(false);
+    }
+  }
 
   async function load() {
     setLoading(true);
@@ -106,6 +138,8 @@ export default function AdminPartnerDetailPage() {
   if (!detail) return <div className="text-sm text-foreground/50">Partner not found.</div>;
 
   const { profile, owner, history, membership } = detail;
+  const hasActiveMembership =
+    !!membership && membership.status === "ACTIVE" && new Date(membership.endDate).getTime() >= Date.now();
   const actions = ACTIONS_BY_STATUS[profile.verificationStatus] ?? [];
 
   return (
@@ -172,6 +206,41 @@ export default function AdminPartnerDetailPage() {
                 <div><p className="text-foreground/50">Cancelled</p><p>{membership.cancelledAt ? new Date(membership.cancelledAt).toLocaleString() : "No"}</p></div>
               </>
             )}
+          </div>
+        )}
+        {!hasActiveMembership && (
+          <div className="mt-5 border-t border-foreground/10 pt-4">
+            <p className="text-sm font-semibold">Grant free membership</p>
+            <p className="mt-1 text-xs text-foreground/50">
+              Super Admin only. Gives this Service Provider full access for free. No payment is taken. When it ends, the app asks
+              them to subscribe. For other lengths use Free Memberships.
+            </p>
+            <div className="mt-3 flex flex-wrap items-center gap-3">
+              <select
+                value={grantDays}
+                onChange={(e) => setGrantDays(Number(e.target.value))}
+                className="rounded-xl border border-foreground/15 bg-transparent px-4 py-2.5 text-sm outline-none focus:border-accent"
+              >
+                {[1, 2, 3, 6, 12].map((m) => (
+                  <option key={m} value={m}>{m === 12 ? "1 year" : `${m} month${m === 1 ? "" : "s"}`}</option>
+                ))}
+              </select>
+              <input
+                value={grantNote}
+                onChange={(e) => setGrantNote(e.target.value)}
+                maxLength={300}
+                placeholder="Reason (required, saved in audit log)"
+                className="min-w-[16rem] flex-1 rounded-xl border border-foreground/15 bg-transparent px-4 py-2.5 text-sm outline-none focus:border-accent"
+              />
+              <button
+                type="button"
+                onClick={grantMembership}
+                disabled={grantBusy || grantNote.trim().length < 3}
+                className="rounded-full bg-accent px-5 py-2 text-sm font-semibold text-white hover:bg-accent-hover disabled:opacity-50"
+              >
+                {grantBusy ? "Granting…" : "Grant"}
+              </button>
+            </div>
           </div>
         )}
       </section>

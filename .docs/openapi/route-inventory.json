@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-13T14:47:31.444Z",
-  "count": 191,
+  "generatedAt": "2026-12-14T16:25:33.215Z",
+  "count": 203,
   "routes": [
     {
       "path": "/api/account-type-requests",
@@ -48,6 +48,7 @@
     {
       "path": "/api/admin/bikes",
       "methods": [
+        "GET",
         "POST"
       ],
       "auth": "admin",
@@ -71,6 +72,24 @@
       "file": "apps/web/app/api/admin/bookings/route.ts"
     },
     {
+      "path": "/api/admin/categories/{id}",
+      "methods": [
+        "PATCH",
+        "DELETE"
+      ],
+      "auth": "admin",
+      "file": "apps/web/app/api/admin/categories/[id]/route.ts"
+    },
+    {
+      "path": "/api/admin/categories",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "auth": "admin",
+      "file": "apps/web/app/api/admin/categories/route.ts"
+    },
+    {
       "path": "/api/admin/email",
       "methods": [
         "POST"
@@ -85,6 +104,23 @@
       ],
       "auth": "admin",
       "file": "apps/web/app/api/admin/export/route.ts"
+    },
+    {
+      "path": "/api/admin/free-memberships/{id}",
+      "methods": [
+        "PATCH"
+      ],
+      "auth": "admin",
+      "file": "apps/web/app/api/admin/free-memberships/[id]/route.ts"
+    },
+    {
+      "path": "/api/admin/free-memberships",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "auth": "admin",
+      "file": "apps/web/app/api/admin/free-memberships/route.ts"
     },
     {
       "path": "/api/admin/groups/{id}",
@@ -279,6 +315,24 @@
       "file": "apps/web/app/api/admin/notifications/route.ts"
     },
     {
+      "path": "/api/admin/offers/{id}",
+      "methods": [
+        "GET",
+        "PATCH"
+      ],
+      "auth": "admin",
+      "file": "apps/web/app/api/admin/offers/[id]/route.ts"
+    },
+    {
+      "path": "/api/admin/offers",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "auth": "admin",
+      "file": "apps/web/app/api/admin/offers/route.ts"
+    },
+    {
       "path": "/api/admin/overview",
       "methods": [
         "GET"
@@ -456,6 +510,14 @@
       "file": "apps/web/app/api/admin/users/[id]/route.ts"
     },
     {
+      "path": "/api/admin/users/lookup",
+      "methods": [
+        "GET"
+      ],
+      "auth": "admin",
+      "file": "apps/web/app/api/admin/users/lookup/route.ts"
+    },
+    {
       "path": "/api/admin/users",
       "methods": [
         "GET"
@@ -563,6 +625,14 @@
       "file": "apps/web/app/api/bookings/route.ts"
     },
     {
+      "path": "/api/campaigns/{code}/track",
+      "methods": [
+        "POST"
+      ],
+      "auth": "public-or-unclassified",
+      "file": "apps/web/app/api/campaigns/[code]/track/route.ts"
+    },
+    {
       "path": "/api/categories",
       "methods": [
         "GET"
@@ -612,6 +682,14 @@
       ],
       "auth": "session",
       "file": "apps/web/app/api/conversations/route.ts"
+    },
+    {
+      "path": "/api/cron/membership-expiry-reminders",
+      "methods": [
+        "GET"
+      ],
+      "auth": "cron",
+      "file": "apps/web/app/api/cron/membership-expiry-reminders/route.ts"
     },
     {
       "path": "/api/cron/rider-location-cleanup",
@@ -894,6 +972,30 @@
       ],
       "auth": "session",
       "file": "apps/web/app/api/notifications/route.ts"
+    },
+    {
+      "path": "/api/offers/available",
+      "methods": [
+        "GET"
+      ],
+      "auth": "session",
+      "file": "apps/web/app/api/offers/available/route.ts"
+    },
+    {
+      "path": "/api/offers/claim",
+      "methods": [
+        "POST"
+      ],
+      "auth": "session",
+      "file": "apps/web/app/api/offers/claim/route.ts"
+    },
+    {
+      "path": "/api/offers/redeem",
+      "methods": [
+        "POST"
+      ],
+      "auth": "session",
+      "file": "apps/web/app/api/offers/redeem/route.ts"
     },
     {
       "path": "/api/openapi",

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import {
   getIdentityAccessModule,
   isServiceProviderAccountType,
+  isSuperAdminEmail,
   type AccessDecision,
   type AccessDenialReason,
   type Permission,
@@ -193,4 +194,24 @@ export async function requirePermission(permission: Permission) {
   }
 
   return { session, error: null };
+}
+
+/**
+ * ADR-103 — Super Admin gate for anything that hands out free membership (offers, grants,
+ * extensions, revocations). Super Admin = ADMIN role AND email listed in `SUPER_ADMIN_EMAILS`.
+ * Fails closed: if the env var is unset, no one passes.
+ */
+export async function requireSuperAdmin() {
+  const result = await requireRole("ADMIN");
+  if (result.error) return result;
+  if (!isSuperAdminEmail(result.session.user.email, process.env.SUPER_ADMIN_EMAILS)) {
+    return {
+      session: null,
+      error: NextResponse.json(
+        { error: "SUPER_ADMIN_REQUIRED", message: "Only a Super Admin can do this." },
+        { status: 403 },
+      ),
+    };
+  }
+  return result;
 }

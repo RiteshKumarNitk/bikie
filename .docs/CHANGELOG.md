@@ -1,5 +1,41 @@
 # Changelog
 
+## 2026-12-14 — Membership offers & campaigns (M1) + admin categories / bikes oversight
+
+Branch `app-release-fixes`, not deployed.
+
+- **Offers (ADR-103).** Free trial, launch offer, promo code and campaign/camp offers for Riders and
+  Service Providers, one shared engine; Super-Admin free memberships (give / extend / revoke with
+  reason). Free memberships only: no mandate, no auto-charge, no invoice. Admin pages Offers &
+  Campaigns (QR + link), Free Memberships; public `/c/[code]` page; app "Have a code?" + offer card
+  on both Membership screens; daily expiry-reminder cron.
+- **Migration** `20261214000000_membership_offers` (hand-written, additive: 5 enums, 2 tables,
+  8 nullable/defaulted columns on each membership table, 2 hidden zero-price plans). Applied to a
+  local Postgres 16 only; claim race, double claim, grant-while-active, extend, revoke and the
+  limit CHECK verified there. **Not applied to any shared DB.**
+- **Admin.** New Bike Categories page (create/edit/delete; delete refused while bikes use it). Bikes
+  page lists every bike with owner and whether riders can see it (hidden: SP suspended / no active
+  membership). Bookings show the Service Provider.
+- **Env.** `SUPER_ADMIN_EMAILS`, `PLAY_STORE_URL`, `APP_STORE_URL`. New
+  dependency `qrcode` (web).
+- **Tests.** vitest all passing (new `offer.domain.test.ts`, `offer.service.test.ts`); `flutter test`
+  1,197 passed (new `membership_offers_section_test.dart`); `tsc` clean on web + packages; OpenAPI
+  inventory regenerated (203 routes). Not tried on a device or against production.
+- **Readiness follow-up.** Super Admin gate test (`apps/web/lib/require-super-admin.test.ts`, 5
+  cases); the two hidden free plans are locked in the admin plan edit/delete routes; store links
+  renamed to server-only `PLAY_STORE_URL` / `APP_STORE_URL`; app version 12.0.3+15. vitest 734/734.
+
+## 2026-12-13 — Bike categories patch script (Add bike dropdown was empty)
+
+Production has no `Category` rows (`seed.ts` seeds none and there is no admin screen for them), so
+the app's Add bike "Category" dropdown was empty and no bike could be listed. New idempotent
+`packages/database/prisma/patch-bike-categories.ts` (`db:patch:bike-categories`) creates one
+category per `BikeCategory` value that is missing, never updates existing rows. The homepage
+category scroller now shows the first letter when a category has no image (next/image throws on an
+empty `src`). The app's Add bike form explains when no categories exist. **Not yet run against
+production**; deploy the web guard first, then run the script. `flutter test` (partner_fleet +
+layout) and web `tsc` clean.
+
 ## 2026-12-13 — Mobile release-blocker UI fixes (signup flow, Profile, Membership)
 
 Branch `app-release-fixes` (PR #6), not merged or deployed; tests only, not tried on a device.

@@ -1,4 +1,4 @@
-import { adminRepository, auditRepository } from "@bikie/database";
+import { adminRepository, auditRepository, bikeRepository, categoryRepository } from "@bikie/database";
 import { NotificationService } from "../../../notification.service";
 import type { AdminNotificationPort, AdminRepositoryPort } from "../ports";
 
@@ -26,6 +26,11 @@ export function createAdminRepositoryAdapter(): AdminRepositoryPort {
     createTestimonial: (data) => adminRepository.createTestimonial(data as never),
     updateTestimonial: (id, data) => adminRepository.updateTestimonial(id, data as never),
     deleteTestimonial: (id) => adminRepository.deleteTestimonial(id),
+    findAllBikesAdmin: () => bikeRepository.findAllBikesAdmin(),
+    findAllCategoriesAdmin: () => categoryRepository.findAllCategoriesAdmin(),
+    createCategory: (data) => categoryRepository.createCategory(data as never),
+    updateCategory: (id, data) => categoryRepository.updateCategory(id, data as never),
+    deleteCategory: (id) => categoryRepository.deleteCategory(id),
     findAllAuditLogs: () => adminRepository.findAllAuditLogs(),
     findAllPlansAdmin: () => adminRepository.findAllPlansAdmin(),
     createMembershipPlan: (data) => adminRepository.createMembershipPlan(data as never),

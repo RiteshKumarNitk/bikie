@@ -252,3 +252,75 @@ export async function deleteOwnBikeIfUnbooked(
     return "DELETED";
   });
 }
+
+/**
+ * Admin-only fleet view: EVERY bike, including the ones `publicBikeWhere` hides from riders,
+ * each with its owner and the reason it is hidden (if it is). Mirrors `publicBikeWhere`'s rule
+ * exactly — keep the two in step.
+ */
+export type AdminBikeVisibility = "VISIBLE" | "HIDDEN_SUSPENDED" | "HIDDEN_NO_MEMBERSHIP";
+
+export function adminBikeVisibility(
+  owner: { role: string; partnerSuspended: boolean; hasActiveMembership: boolean } | null,
+): AdminBikeVisibility {
+  if (!owner || owner.role === "ADMIN") return "VISIBLE";
+  if (owner.partnerSuspended) return "HIDDEN_SUSPENDED";
+  if (!owner.hasActiveMembership) return "HIDDEN_NO_MEMBERSHIP";
+  return "VISIBLE";
+}
+
+export async function findAllBikesAdmin(now: Date = new Date()) {
+  const bikes = await prisma.bike.findMany({
+    orderBy: { createdAt: "desc" },
+    take: 500,
+    include: {
+      category: true,
+      owner: {
+        select: {
+          id: true,
+          name: true,
+          phoneNumber: true,
+          role: true,
+          partner: { select: { id: true, businessName: true, verificationStatus: true } },
+          partnerMembership: {
+            where: { status: "ACTIVE", endDate: { gte: now } },
+            select: { id: true },
+            take: 1,
+          },
+        },
+      },
+      _count: { select: { bookings: true } },
+    },
+  });
+
+  return bikes.map((b) => ({
+    id: b.id,
+    slug: b.slug,
+    name: b.name,
+    brand: b.brand,
+    city: b.city,
+    imageUrl: b.imageUrl,
+    pricePerDay: b.pricePerDay.toNumber(),
+    category: { name: b.category.name, slug: b.category.slug },
+    bookingCount: b._count.bookings,
+    createdAt: b.createdAt.toISOString(),
+    owner: b.owner
+      ? {
+          id: b.owner.id,
+          name: b.owner.name,
+          phone: b.owner.phoneNumber,
+          partnerId: b.owner.partner?.id ?? null,
+          businessName: b.owner.partner?.businessName ?? null,
+        }
+      : null,
+    visibility: adminBikeVisibility(
+      b.owner
+        ? {
+            role: b.owner.role,
+            partnerSuspended: b.owner.partner?.verificationStatus === "SUSPENDED",
+            hasActiveMembership: b.owner.partnerMembership.length > 0,
+          }
+        : null,
+    ),
+  }));
+}

@@ -22,6 +22,7 @@ const navGroups = [
     items: [
       { label: "All Rider Accounts", href: "/admin/users?type=RIDER" },
       { label: "Bikes", href: "/admin/bikes" },
+      { label: "Bike Categories", href: "/admin/categories" },
       { label: "Bookings", href: "/admin/bookings" },
       { label: "Trips", href: "/admin/trips" },
       { label: "Groups", href: "/admin/groups" },
@@ -42,6 +43,8 @@ const navGroups = [
     items: [
       { label: "Rider Membership", href: "/admin/membership" },
       { label: "Service Provider Membership", href: "/admin/partner-membership" },
+      { label: "Offers & Campaigns", href: "/admin/offers" },
+      { label: "Free Memberships", href: "/admin/free-memberships" },
       { label: "Testimonials", href: "/admin/testimonials" },
     ],
   },

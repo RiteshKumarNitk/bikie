@@ -99,6 +99,11 @@ export function createAdminApplication(ports: AdministrationPorts) {
     updateTestimonial: (id: string, data: Record<string, unknown>) =>
       ports.admin.updateTestimonial(id, data),
     deleteTestimonial: (id: string) => ports.admin.deleteTestimonial(id),
+    getAllBikesAdmin: () => ports.admin.findAllBikesAdmin(),
+    getAllCategoriesAdmin: () => ports.admin.findAllCategoriesAdmin(),
+    createCategory: (data: Record<string, unknown>) => ports.admin.createCategory(data),
+    updateCategory: (id: string, data: Record<string, unknown>) => ports.admin.updateCategory(id, data),
+    deleteCategory: (id: string) => ports.admin.deleteCategory(id),
     getAllAuditLogs: () => ports.admin.findAllAuditLogs(),
     getAllMembershipPlans: () => ports.admin.findAllPlansAdmin(),
     createMembershipPlan: (data: {

@@ -13,6 +13,7 @@ cat > /etc/crontabs/root <<'EOF'
 * * * * * /usr/local/bin/run-cron.sh sos-escalate >> /proc/1/fd/1 2>&1
 */5 * * * * /usr/local/bin/run-cron.sh sos-resolve >> /proc/1/fd/1 2>&1
 */15 * * * * /usr/local/bin/run-cron.sh rider-location-cleanup >> /proc/1/fd/1 2>&1
+30 4 * * * /usr/local/bin/run-cron.sh membership-expiry-reminders >> /proc/1/fd/1 2>&1
 EOF
 
 echo "Cron schedule installed:"

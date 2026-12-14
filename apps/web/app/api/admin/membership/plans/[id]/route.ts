@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { AdminService } from "@bikie/services";
+import { AdminService, isReservedFreePlanId } from "@bikie/services";
 import { updateMembershipPlanSchema } from "@bikie/validation";
 import { requireRole } from "@/lib/require-role";
 import { logAdminAction } from "@/lib/audit";
@@ -9,6 +9,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   if (error) return error;
 
   const { id } = await params;
+  if (isReservedFreePlanId(id)) {
+    return NextResponse.json(
+      { error: "This is the built-in free membership plan used by offers. It can't be changed or deleted." },
+      { status: 409 },
+    );
+  }
   const parsed = updateMembershipPlanSchema.safeParse(await request.json());
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
@@ -29,6 +35,12 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
   if (error) return error;
 
   const { id } = await params;
+  if (isReservedFreePlanId(id)) {
+    return NextResponse.json(
+      { error: "This is the built-in free membership plan used by offers. It can't be changed or deleted." },
+      { status: 409 },
+    );
+  }
   const result = await AdminService.deleteMembershipPlan(id);
   if (!result.ok) {
     return NextResponse.json(
