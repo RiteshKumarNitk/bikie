@@ -42,6 +42,12 @@ AndroidNotificationDetails buildAndroidNotificationDetails(AndroidNotificationCh
   );
 }
 
+/// iOS has no channel concept — every type gets the same alert/badge/sound treatment. SOS's
+/// extra urgency on Android (red tint, lock-screen visibility, alarm category) has no iOS
+/// equivalent short of a `critical` entitlement Apple grants case-by-case, which this app does
+/// not have; out of scope here.
+const _darwinNotificationDetails = DarwinNotificationDetails(presentAlert: true, presentBadge: true, presentSound: true);
+
 /// Must be a top-level (or static) function — firebase_messaging spawns a fresh background
 /// isolate to run this for a backgrounded/terminated app, which shares no state with the main
 /// isolate. Android already auto-displays `message.notification` from the system tray in this
@@ -57,10 +63,11 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
 /// and the three listeners that turn an incoming/tapped push into a `notificationTapController`
 /// event (foreground display, background-tap, and terminated-launch respectively).
 ///
-/// Android-only (ADR-035) — a no-op everywhere else. This matters in practice: `flutter run`
-/// with no device attached falls back to Chrome, and `Firebase.initializeApp()` on web needs
-/// explicit `FirebaseOptions` we don't provide (there is no `google-services.json` equivalent
-/// auto-loaded on web) — calling it unconditionally crashes the app on launch there.
+/// Android and iOS only (ADR-035, extended to iOS) — a no-op everywhere else. This matters in
+/// practice: `flutter run` with no device attached falls back to Chrome, and
+/// `Firebase.initializeApp()` on web needs explicit `FirebaseOptions` we don't provide (there is
+/// no `google-services.json` equivalent auto-loaded on web) — calling it unconditionally crashes
+/// the app on launch there.
 ///
 /// Everything below is wrapped in a try/catch and must never let an exception escape: `main()`
 /// awaits this *before* `runApp()`, so an uncaught throw here — e.g. `Firebase.initializeApp()`
@@ -74,7 +81,10 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
 /// `.timeout()` in `bootstrapPushNotifications()` is what actually guarantees `main()` always
 /// proceeds.
 Future<void> bootstrapPushNotifications() async {
-  if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+  if (kIsWeb ||
+      (defaultTargetPlatform != TargetPlatform.android && defaultTargetPlatform != TargetPlatform.iOS)) {
+    return;
+  }
 
   try {
     await _bootstrapPushNotificationsInner().timeout(
@@ -92,7 +102,11 @@ Future<void> _bootstrapPushNotificationsInner() async {
     FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
 
     await localNotificationsPlugin.initialize(
-      const InitializationSettings(android: AndroidInitializationSettings('@mipmap/launcher_icon')),
+      const InitializationSettings(
+        android: AndroidInitializationSettings('@mipmap/launcher_icon'),
+        // Permission is requested separately via NotificationPermissionController, not here.
+        iOS: DarwinInitializationSettings(requestAlertPermission: false, requestBadgePermission: false, requestSoundPermission: false),
+      ),
       onDidReceiveNotificationResponse: (response) {
         final payload = response.payload;
         if (payload == null || payload.isEmpty) return;
@@ -119,7 +133,10 @@ Future<void> _bootstrapPushNotificationsInner() async {
         message.hashCode,
         notification.title,
         notification.body,
-        NotificationDetails(android: buildAndroidNotificationDetails(channel)),
+        NotificationDetails(
+          android: buildAndroidNotificationDetails(channel),
+          iOS: _darwinNotificationDetails,
+        ),
         payload: jsonEncode(_stringData(message.data)),
       );
     });

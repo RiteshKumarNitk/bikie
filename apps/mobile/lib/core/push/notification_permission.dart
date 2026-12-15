@@ -9,7 +9,7 @@ import '../providers.dart';
 import '../storage/app_preferences.dart';
 import 'push_registration_service.dart';
 
-/// Where the app stands with the Android notification permission.
+/// Where the app stands with the OS notification permission (Android or iOS, ADR-035).
 enum NotificationPermissionState {
   /// Notifications can be shown.
   granted,
@@ -17,11 +17,12 @@ enum NotificationPermissionState {
   /// Off, but the system permission dialog can still be shown.
   canRequest,
 
-  /// Off, and Android will no longer show the dialog (denied twice on Android 13+, or turned off
-  /// in Settings on Android 12 and below) — only the system Settings screen can turn it on.
+  /// Off, and the OS will no longer show the dialog (Android: denied twice on Android 13+, or
+  /// turned off in Settings on Android 12 and below; iOS: denied once, ever) — only the system
+  /// Settings screen can turn it on.
   blocked,
 
-  /// Not applicable on this platform (push is Android-only, ADR-035).
+  /// Not applicable on this platform (push is Android/iOS only, ADR-035).
   unsupported,
 }
 
@@ -95,7 +96,49 @@ class AndroidNotificationPermissionService implements NotificationPermissionServ
   }
 }
 
+/// iOS only ever shows the system permission dialog once per install — a denial can't be
+/// re-prompted, only reversed from Settings, so (unlike Android) there's no denial counter to
+/// track: `authorizationStatus` alone tells you whether a dialog is still showable.
+class IosNotificationPermissionService implements NotificationPermissionService {
+  @override
+  Future<NotificationPermissionState> check() async {
+    if (!Platform.isIOS) return NotificationPermissionState.unsupported;
+    try {
+      final settings = await FirebaseMessaging.instance.getNotificationSettings();
+      switch (settings.authorizationStatus) {
+        case AuthorizationStatus.authorized:
+        case AuthorizationStatus.provisional:
+          return NotificationPermissionState.granted;
+        case AuthorizationStatus.notDetermined:
+          return NotificationPermissionState.canRequest;
+        case AuthorizationStatus.denied:
+          return NotificationPermissionState.blocked;
+      }
+    } catch (_) {
+      return NotificationPermissionState.unsupported;
+    }
+  }
+
+  @override
+  Future<NotificationPermissionState> request() async {
+    final before = await check();
+    if (before != NotificationPermissionState.canRequest) return before;
+    try {
+      await FirebaseMessaging.instance.requestPermission(alert: true, badge: true, sound: true);
+    } catch (_) {
+      // Fall through to a fresh check — never let a plugin failure break the caller.
+    }
+    return check();
+  }
+
+  @override
+  Future<void> openSystemSettings() async {
+    await Geolocator.openAppSettings();
+  }
+}
+
 final notificationPermissionServiceProvider = Provider<NotificationPermissionService>((ref) {
+  if (Platform.isIOS) return IosNotificationPermissionService();
   return AndroidNotificationPermissionService(ref.watch(appPreferencesProvider));
 });
 

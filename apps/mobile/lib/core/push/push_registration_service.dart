@@ -15,8 +15,8 @@ final pushRegistrationServiceProvider = Provider<PushRegistrationService>((ref) 
 /// Obtains an FCM token and registers it against the existing push-token route — called right
 /// after a successful login/signup/OTP-verify/session-bootstrap (ADR-035), and again whenever
 /// notification permission becomes granted. Also re-registers on token refresh (FCM rotates
-/// tokens occasionally) and removes the token on logout. iOS is explicitly out of scope for this
-/// pass — every method below is a no-op on any non-Android platform.
+/// tokens occasionally) and removes the token on logout. Android and iOS only (ADR-035, extended
+/// to iOS) — every method below is a no-op on any other platform.
 ///
 /// Does NOT ask for notification permission. That used to happen here, silently, as a side effect
 /// of login — the dialog appeared with no explanation while the app was navigating (and, for a new
@@ -33,8 +33,9 @@ class PushRegistrationService {
   bool _registered = false;
 
   Future<void> registerForCurrentUser() async {
-    if (!Platform.isAndroid || _registered) return;
+    if ((!Platform.isAndroid && !Platform.isIOS) || _registered) return;
     try {
+      if (Platform.isIOS && !await _waitForApnsToken()) return;
       final token = await FirebaseMessaging.instance.getToken();
       if (token == null) return;
       await _register(token);
@@ -46,13 +47,31 @@ class PushRegistrationService {
     }
   }
 
+  /// On iOS, `FirebaseMessaging.getToken()` needs an APNs token to exist first — right after
+  /// launch there's a brief window where it doesn't yet. A handful of short retries covers that;
+  /// if it's still null (e.g. no real APNs entitlement/provisioning, or a simulator), give up
+  /// rather than hang — push registration must never block login.
+  Future<bool> _waitForApnsToken() async {
+    for (var attempt = 0; attempt < 5; attempt++) {
+      if (await FirebaseMessaging.instance.getAPNSToken() != null) return true;
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    }
+    return false;
+  }
+
   Future<void> _register(String token) async {
     var deviceId = 'unknown';
     String? deviceName;
     try {
-      final android = await DeviceInfoPlugin().androidInfo;
-      deviceId = android.id;
-      deviceName = '${android.manufacturer} ${android.model}'.trim();
+      if (Platform.isAndroid) {
+        final android = await DeviceInfoPlugin().androidInfo;
+        deviceId = android.id;
+        deviceName = '${android.manufacturer} ${android.model}'.trim();
+      } else if (Platform.isIOS) {
+        final ios = await DeviceInfoPlugin().iosInfo;
+        deviceId = ios.identifierForVendor ?? deviceId;
+        deviceName = ios.name;
+      }
     } catch (_) {
       // Fall back to the generic deviceId above — registration still proceeds.
     }
@@ -66,7 +85,7 @@ class PushRegistrationService {
   }
 
   Future<void> unregisterCurrentDevice() async {
-    if (!Platform.isAndroid) return;
+    if (!Platform.isAndroid && !Platform.isIOS) return;
     try {
       final token = await FirebaseMessaging.instance.getToken();
       if (token != null) await _repository.unregister(token);

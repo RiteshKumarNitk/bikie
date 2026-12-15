@@ -86,6 +86,8 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>location</string>
+		<!-- Lets FCM/APNs deliver a push while the app is backgrounded (ADR-035 iOS extension). -->
+		<string>remote-notification</string>
 	</array>
 	<!-- Lets Razorpay Checkout detect installed UPI apps for the UPI-intent payment option. -->
 	<key>LSApplicationQueriesSchemes</key>
