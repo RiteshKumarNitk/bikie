@@ -14,6 +14,7 @@ import 'widgets/dev_otp_banner.dart';
 import 'widgets/otp_channel_toggle.dart';
 import 'widgets/phone_number_field.dart';
 import 'widgets/resend_countdown.dart';
+import '../../../core/router/guarded_navigation.dart';
 
 const _noAccountError = 'NO_ACCOUNT';
 
@@ -320,7 +321,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with ResendCountdownM
                         ),
                         const SizedBox(height: 12),
                         OutlinedButton(
-                          onPressed: () => context.push('/account-type-request'),
+                          onPressed: () => context.pushGuarded('/account-type-request'),
                           child: const Text('Contact support to change your account type'),
                         ),
                       ],

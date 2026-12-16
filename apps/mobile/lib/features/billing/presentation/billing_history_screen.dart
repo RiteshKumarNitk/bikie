@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/async_value_view.dart';
 import '../data/invoice_model.dart';
 import '../domain/billing_providers.dart';
+import '../../../core/router/guarded_navigation.dart';
 
 /// ADR-070 — read-only membership payment / invoice history for the signed-in user (both
 /// account types). Backed entirely by `GET /api/billing/*`; no pricing or activation logic on
@@ -79,7 +79,7 @@ class _InvoiceCard extends StatelessWidget {
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () => context.push('/billing/${invoice.id}'),
+        onTap: () => context.pushGuarded('/billing/${invoice.id}'),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           child: Row(

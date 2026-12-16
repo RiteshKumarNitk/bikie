@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../../core/location/location_fix.dart';
 import '../../../../core/network/api_exception.dart';
@@ -8,6 +7,7 @@ import '../../../membership/domain/membership_providers.dart';
 import '../../../nearby_riders/domain/nearby_riders_providers.dart';
 import '../../../nearby_riders/domain/rider_findability_service.dart';
 import '../../../nearby_riders/domain/rider_location_permission.dart';
+import '../../../../core/router/guarded_navigation.dart';
 
 /// The "🟢 FINDABLE / ⚫ NOT FINDABLE" toggle — Rider's exact counterpart to
 /// `PartnerAvailabilityBanner`: same persistent-in-`AppShell` placement (every Rider tab, not just
@@ -82,7 +82,7 @@ class _RiderFindabilityBannerState extends ConsumerState<RiderFindabilityBanner>
       return Material(
         color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.05),
         child: InkWell(
-          onTap: () => context.push('/membership'),
+          onTap: () => context.pushGuarded('/membership'),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
             child: Row(

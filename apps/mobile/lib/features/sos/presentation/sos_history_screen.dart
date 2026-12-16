@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../../core/network/api_exception.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../data/sos_model.dart';
 import '../domain/sos_providers.dart';
+import '../../../core/router/guarded_navigation.dart';
 
 const _typeLabels = {
   'ACCIDENT': '🚨 Accident',
@@ -81,7 +81,7 @@ class _HistoryCard extends StatelessWidget {
     final isResolved = entry.status == 'RESOLVED' || entry.status == 'CANCELLED';
     return Card(
       child: InkWell(
-        onTap: () => context.push('/sos/${entry.id}'),
+        onTap: () => context.pushGuarded('/sos/${entry.id}'),
         borderRadius: BorderRadius.circular(12),
         child: Padding(
           padding: const EdgeInsets.all(16),

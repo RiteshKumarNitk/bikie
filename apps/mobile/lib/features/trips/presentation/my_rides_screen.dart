@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../core/widgets/async_value_view.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../data/trip_models.dart';
 import '../domain/trip_providers.dart';
 import '../../../core/widgets/app_network_image.dart';
+import '../../../core/router/guarded_navigation.dart';
 
 /// `/dashboard/trips` on mobile — "My Rides": organized / joined / requested,
 /// plus the reputation stat tiles from `RideStatsDTO` (`GET /api/trips/mine`).
@@ -26,7 +26,7 @@ class MyRidesScreen extends ConsumerWidget {
             IconButton(
               tooltip: 'Requests',
               icon: const Icon(Icons.inbox_outlined),
-              onPressed: () => context.push('/requests'),
+              onPressed: () => context.pushGuarded('/requests'),
             ),
           ],
           bottom: const TabBar(tabs: [
@@ -131,7 +131,7 @@ class _RideList extends StatelessWidget {
         final trip = rides[index];
         return Card(
           child: ListTile(
-            onTap: () => context.push('/trips/${trip.slug}'),
+            onTap: () => context.pushGuarded('/trips/${trip.slug}'),
             leading: ClipRRect(
               borderRadius: BorderRadius.circular(10),
               child: AppNetworkImage(trip.imageUrl, width: 52, height: 52, fit: BoxFit.cover),

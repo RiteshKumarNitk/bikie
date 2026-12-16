@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../nearby_riders/domain/nearby_riders_providers.dart';
 import '../../sos/data/sos_model.dart';
 import '../../sos/domain/sos_providers.dart';
 import '../../sos/presentation/send_sos_sheet.dart';
+import '../../../core/router/guarded_navigation.dart';
 
 /// Rider Home — an emergency-first screen whose one job is starting an SOS. The single big
 /// button opens the existing `SendSosSheet` unchanged (Red/Amber choice, category, GPS capture,
@@ -33,12 +33,12 @@ class HomeScreen extends ConsumerWidget {
           IconButton(
             icon: const Icon(Icons.crisis_alert_outlined),
             tooltip: 'Nearby SOS alerts',
-            onPressed: () => context.push('/sos'),
+            onPressed: () => context.pushGuarded('/sos'),
           ),
           IconButton(
             icon: const Icon(Icons.history_outlined),
             tooltip: 'SOS history',
-            onPressed: () => context.push('/sos/history'),
+            onPressed: () => context.pushGuarded('/sos/history'),
           ),
         ],
       ),
@@ -189,7 +189,7 @@ class _MyActiveSosAlertBanner extends ConsumerWidget {
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
-        onTap: () => context.push('/sos/${alert.id}'),
+        onTap: () => context.pushGuarded('/sos/${alert.id}'),
         child: Padding(
           padding: const EdgeInsets.all(14),
           child: Row(

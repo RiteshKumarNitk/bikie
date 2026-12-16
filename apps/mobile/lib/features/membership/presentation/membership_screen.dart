@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
 
@@ -22,6 +21,7 @@ import '../data/membership_model.dart';
 import '../data/membership_repository.dart';
 import '../domain/membership_providers.dart';
 import '../domain/membership_subscription_display.dart';
+import '../../../core/router/guarded_navigation.dart';
 
 /// Razorpay's hosted Subscription authorization page has no `callback_url`/redirect mechanism
 /// (unlike one-time Checkout) — `_subscribe` below opens it in an in-app browser tab (Chrome
@@ -166,7 +166,7 @@ class _MembershipScreenState extends ConsumerState<MembershipScreen> with Widget
               leading: const Icon(Icons.receipt_long_outlined),
               title: const Text('Payment history'),
               trailing: const Icon(Icons.chevron_right),
-              onTap: () => context.push('/billing'),
+              onTap: () => context.pushGuarded('/billing'),
             ),
           ],
         ),

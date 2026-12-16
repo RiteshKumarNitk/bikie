@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../core/location/location_fix.dart';
 import '../../../core/network/api_exception.dart';
@@ -9,6 +8,7 @@ import '../../../core/widgets/app_toast.dart';
 import '../data/sos_model.dart';
 import '../data/sos_repository.dart';
 import '../domain/sos_providers.dart';
+import '../../../core/router/guarded_navigation.dart';
 
 /// Mirrors `PanicAlertCards.tsx`'s two alert kinds. Every category maps to its own real
 /// `SOSAlertType` (ADR-033) — severity is always server-derived from `type`, never chosen here.
@@ -523,7 +523,7 @@ class _SentView extends StatelessWidget {
               FilledButton(
                 onPressed: () {
                   onClose();
-                  context.push('/sos/${result.alert.id}');
+                  context.pushGuarded('/sos/${result.alert.id}');
                 },
                 child: const Text('View Alert'),
               ),

@@ -12,6 +12,7 @@ import '../../sos/data/sos_model.dart';
 import '../../sos/data/sos_repository.dart';
 import '../../sos/domain/sos_providers.dart';
 import '../domain/partner_dashboard_providers.dart';
+import '../../../core/router/guarded_navigation.dart';
 
 enum PartnerRequestState { needsResponse, waitingForRider, confirmed, unavailable }
 
@@ -122,7 +123,7 @@ class _PartnerSosRequestScreenState extends ConsumerState<PartnerSosRequestScree
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(e.message),
-            action: SnackBarAction(label: 'Subscribe', onPressed: () => context.push('/partner-membership')),
+            action: SnackBarAction(label: 'Subscribe', onPressed: () => context.pushGuarded('/partner-membership')),
           ),
         );
       } else {
@@ -492,7 +493,7 @@ class _ConfirmedView extends StatelessWidget {
               OutlinedButton.icon(
                 icon: const Icon(Icons.chat_outlined, size: 18),
                 label: const Text('Chat'),
-                onPressed: () => context.push('/messages/${session.conversationId}'),
+                onPressed: () => context.pushGuarded('/messages/${session.conversationId}'),
               ),
             if (session.status == 'ACTIVE')
               OutlinedButton.icon(

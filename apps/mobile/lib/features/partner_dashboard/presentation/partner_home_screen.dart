@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../auth/domain/auth_controller.dart';
 import '../../partner_fleet/domain/partner_fleet_providers.dart';
@@ -9,6 +8,7 @@ import '../../partner_membership/domain/partner_membership_providers.dart';
 import '../../sos/data/sos_model.dart';
 import '../data/partner_dashboard_model.dart';
 import '../domain/partner_dashboard_providers.dart';
+import '../../../core/router/guarded_navigation.dart';
 
 /// Partner's dedicated Home — replaces the renter `HomeScreen` for `role == 'PARTNER'` (ADR-044).
 /// A live stats + activity dashboard, not a marketplace browse screen: partners don't rent bikes.
@@ -65,7 +65,7 @@ class PartnerHomeScreen extends ConsumerWidget {
               error: (_, __) => const SizedBox.shrink(),
             ),
             const SizedBox(height: 24),
-            _SectionHeader(title: 'Nearby Requests', onSeeAll: () => context.push('/partner/requests')),
+            _SectionHeader(title: 'Nearby Requests', onSeeAll: () => context.pushGuarded('/partner/requests')),
             const SizedBox(height: 8),
             nearbyAsync.when(
               data: (requests) => requests.isEmpty
@@ -80,7 +80,7 @@ class PartnerHomeScreen extends ConsumerWidget {
               error: (_, __) => const SizedBox.shrink(),
             ),
             const SizedBox(height: 24),
-            _SectionHeader(title: 'Waiting for Confirmation', onSeeAll: () => context.push('/partner/active')),
+            _SectionHeader(title: 'Waiting for Confirmation', onSeeAll: () => context.pushGuarded('/partner/active')),
             const SizedBox(height: 8),
             pendingAsync.when(
               data: (offers) => offers.isEmpty
@@ -92,7 +92,7 @@ class PartnerHomeScreen extends ConsumerWidget {
               error: (_, __) => const SizedBox.shrink(),
             ),
             const SizedBox(height: 24),
-            _SectionHeader(title: 'Active Assistance', onSeeAll: () => context.push('/partner/active')),
+            _SectionHeader(title: 'Active Assistance', onSeeAll: () => context.pushGuarded('/partner/active')),
             const SizedBox(height: 8),
             activeAsync.when(
               data: (sessions) => sessions.isEmpty
@@ -159,7 +159,7 @@ class _ActivationCard extends ConsumerWidget {
               ),
               const SizedBox(height: 12),
               FilledButton(
-                onPressed: () => context.push('/partner-membership'),
+                onPressed: () => context.pushGuarded('/partner-membership'),
                 child: const Text('Subscribe — ₹99/month'),
               ),
             ],
@@ -252,7 +252,7 @@ class _NearbyRequestTile extends StatelessWidget {
         title: Text(sosTypeLabels[request.type] ?? request.type),
         subtitle: Text('${_formatDistance(request.distanceMeters)} · ${request.city}'),
         trailing: FilledButton(
-          onPressed: () => context.push('/sos/${request.id}'),
+          onPressed: () => context.pushGuarded('/sos/${request.id}'),
           child: const Text('View'),
         ),
       ),
@@ -273,7 +273,7 @@ class _PendingOfferTile extends StatelessWidget {
         title: Text(sosTypeLabels[offer.alertType] ?? offer.alertType),
         subtitle: const Text('Waiting for rider to confirm'),
         trailing: OutlinedButton(
-          onPressed: () => context.push('/sos/${offer.alertId}'),
+          onPressed: () => context.pushGuarded('/sos/${offer.alertId}'),
           child: const Text('Open'),
         ),
       ),
@@ -294,7 +294,7 @@ class _ActiveSessionTile extends StatelessWidget {
         title: Text('${session.riderName} → ${sosTypeLabels[session.alertType] ?? session.alertType}'),
         subtitle: Text(session.etaMinutes != null ? 'ETA ~${session.etaMinutes} min' : session.status),
         trailing: OutlinedButton(
-          onPressed: () => context.push('/sos/${session.alertId}'),
+          onPressed: () => context.pushGuarded('/sos/${session.alertId}'),
           child: const Text('Open'),
         ),
       ),

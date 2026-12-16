@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../../core/network/api_exception.dart';
 import '../../../partner_membership/domain/partner_membership_providers.dart';
 import '../../data/partner_dashboard_repository.dart';
 import '../../domain/partner_dashboard_providers.dart';
+import '../../../../core/router/guarded_navigation.dart';
 
 /// The "🟢 AVAILABLE / ⚫ OFFLINE" toggle (ADR-044) — deliberately persistent across every
 /// partner screen (rendered once, in `AppShell`), not confined to Home, since offline is exactly
@@ -49,7 +49,7 @@ class _PartnerAvailabilityBannerState extends ConsumerState<PartnerAvailabilityB
       return Material(
         color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.05),
         child: InkWell(
-          onTap: () => context.push('/partner-membership'),
+          onTap: () => context.pushGuarded('/partner-membership'),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
             child: Row(

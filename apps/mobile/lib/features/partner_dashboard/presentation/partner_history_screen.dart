@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../core/network/api_exception.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../sos/data/sos_model.dart';
 import '../data/partner_dashboard_model.dart';
 import '../domain/partner_dashboard_providers.dart';
+import '../../../core/router/guarded_navigation.dart';
 
 /// "Completed Assistance"/"Assistance History" (ADR-046b) — every finished
 /// (COMPLETED/CANCELLED) `SOSSession` this partner was the helper on, newest first.
@@ -77,7 +77,7 @@ class _HistoryCard extends StatelessWidget {
           ].join(' · '),
         ),
         trailing: OutlinedButton(
-          onPressed: () => context.push('/sos/${session.alertId}'),
+          onPressed: () => context.pushGuarded('/sos/${session.alertId}'),
           child: const Text('View'),
         ),
       ),

@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../core/network/api_exception.dart';
+import '../../../core/router/guarded_navigation.dart';
 import '../../../core/widgets/app_network_image.dart';
 import '../../../core/widgets/app_toast.dart';
 import '../../../core/widgets/async_value_view.dart';
@@ -26,13 +26,13 @@ class PartnerFleetScreen extends ConsumerWidget {
           IconButton(
             tooltip: 'Bookings',
             icon: const Icon(Icons.event_note_outlined),
-            onPressed: () => context.push('/partner/bookings'),
+            onPressed: () => context.pushGuarded('/partner/bookings'),
           ),
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () async {
-          final saved = await context.push<bool>('/partner/fleet/new');
+          final saved = await context.pushGuarded<bool>('/partner/fleet/new');
           if (saved == true) ref.invalidate(myFleetBikesProvider);
         },
         icon: const Icon(Icons.add),
@@ -100,7 +100,7 @@ class _FleetBikeCard extends ConsumerWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () async {
-          final saved = await context.push<bool>('/partner/fleet/${bike.id}/edit');
+          final saved = await context.pushGuarded<bool>('/partner/fleet/${bike.id}/edit');
           if (saved == true) ref.invalidate(myFleetBikesProvider);
         },
         child: Row(
@@ -129,7 +129,7 @@ class _FleetBikeCard extends ConsumerWidget {
             PopupMenuButton<String>(
               onSelected: (v) async {
                 if (v == 'edit') {
-                  final saved = await context.push<bool>('/partner/fleet/${bike.id}/edit');
+                  final saved = await context.pushGuarded<bool>('/partner/fleet/${bike.id}/edit');
                   if (saved == true) ref.invalidate(myFleetBikesProvider);
                 } else if (v == 'delete') {
                   await _delete(context, ref);

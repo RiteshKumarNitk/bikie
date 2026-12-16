@@ -15,6 +15,7 @@ import '../data/trip_repository.dart';
 import '../domain/trip_providers.dart';
 import '../../../core/widgets/app_network_image.dart';
 import '../../../core/widgets/osm_attribution.dart';
+import '../../../core/router/guarded_navigation.dart';
 
 class TripDetailScreen extends ConsumerWidget {
   const TripDetailScreen({super.key, required this.slug});
@@ -180,7 +181,7 @@ class _RideActionsSection extends ConsumerWidget {
       return SizedBox(
         width: double.infinity,
         child: ElevatedButton(
-          onPressed: () => context.push('/login'),
+          onPressed: () => context.pushGuarded('/login'),
           child: const Text('Log in to request a spot'),
         ),
       );
@@ -207,7 +208,7 @@ class _GroupChatLink extends ConsumerWidget {
           child: SizedBox(
             width: double.infinity,
             child: OutlinedButton.icon(
-              onPressed: () => context.push('/trips/$slug/room'),
+              onPressed: () => context.pushGuarded('/trips/$slug/room'),
               icon: const Icon(Icons.forum_outlined),
               label: const Text('Open Ride Room'),
             ),

@@ -23,6 +23,7 @@ import '../data/partner_membership_model.dart';
 import '../data/partner_membership_repository.dart';
 import '../domain/partner_membership_providers.dart';
 import '../domain/partner_subscription_display.dart';
+import '../../../core/router/guarded_navigation.dart';
 
 /// ADR-051/056 — mirrors `MembershipScreen`, entirely separate data: a Service Provider's own
 /// membership, not the Rider one.
@@ -174,7 +175,7 @@ class _PartnerMembershipScreenState extends ConsumerState<PartnerMembershipScree
               leading: const Icon(Icons.receipt_long_outlined),
               title: const Text('Payment history'),
               trailing: const Icon(Icons.chevron_right),
-              onTap: () => context.push('/billing'),
+              onTap: () => context.pushGuarded('/billing'),
             ),
           ],
         ),
