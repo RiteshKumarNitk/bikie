@@ -1356,6 +1356,66 @@ describe("fan-out dispatch", () => {
     expect(reporterNotice?.[3]).toContain("No responders could be reached");
   });
 
+  it("keeps widening the radius after an immediate admin escalation — never jumps to the terminal ADMIN tier", async () => {
+    const updateEscalationState = vi.fn(async () => undefined);
+    const module = createSafetyLocationModule({
+      ...emptyRepos({
+        escalation: {
+          findAdminContacts: vi.fn(async () => [{ id: "admin-1", name: "Admin", email: "a@bikie.app", phone: null }]),
+        },
+        sosAlerts: { ...emptyRepos().sosAlerts, updateEscalationState } as any,
+      }),
+      communications: fakeCommunications(),
+    });
+
+    const summary = await module.dispatch.fanOut(sampleAlert(), {
+      idempotency: { claim: async () => true, remember: async () => undefined, recall: async () => null },
+    });
+
+    expect(summary.escalatedToAdmins).toBe(1);
+    expect(updateEscalationState).not.toHaveBeenCalledWith("alert-1", expect.objectContaining({ escalationTier: "ADMIN" }));
+    expect(updateEscalationState).toHaveBeenCalledWith(
+      "alert-1",
+      expect.objectContaining({ escalationTier: "NEARBY_RIDERS_GENERAL", nextEscalationAt: expect.any(Date) }),
+    );
+  });
+
+  it("counts a dispatched Service Provider as a responder — no admin escalation when only a provider is nearby", async () => {
+    const findAdminContacts = vi.fn(async () => [{ id: "admin-1", name: "Admin", email: "a@bikie.app", phone: null }]);
+    const module = createSafetyLocationModule({
+      ...emptyRepos({
+        escalation: { findAdminContacts },
+        partnerDispatch: {
+          ...emptyRepos().partnerDispatch,
+          findEligibleForAlert: vi.fn(async () => [
+            {
+              userId: "partner-1",
+              businessName: "Honda",
+              type: "MECHANIC",
+              isGeneralResponder: false,
+              contactPerson1Name: null,
+              contactPerson1Mobile: null,
+              contactPerson2Name: null,
+              contactPerson2Mobile: null,
+              latitude: 12.97,
+              longitude: 77.59,
+              user: { id: "partner-1", name: "Honda", email: null, phone: null, phoneNumber: "9444444444" },
+              distanceMeters: 1300,
+            },
+          ]),
+        } as any,
+      }),
+      communications: fakeCommunications(),
+    });
+
+    const summary = await module.dispatch.fanOut(sampleAlert({ type: "BIKE_BREAKDOWN" }), {
+      idempotency: { claim: async () => true, remember: async () => undefined, recall: async () => null },
+    });
+
+    expect(summary.serviceProviders).toBe(1);
+    expect(summary.escalatedToAdmins).toBe(0);
+  });
+
   it("notifies the reporter that the alert is live when responders were found", async () => {
     const notify = notifyMock();
     const module = createSafetyLocationModule({
@@ -2611,5 +2671,216 @@ describe("session application — reputation wiring (ADR-033 Phase D)", () => {
     const result = await module.session.submitRating("session-1", "rider-1", 5);
     expect(result).toEqual({ ok: true });
     expect(addProviderReview).not.toHaveBeenCalled();
+  });
+});
+
+describe("ADR-104 — immediate admin alert keeps the radius widening", () => {
+  const idempotency = { claim: async () => true, remember: async () => undefined, recall: async () => null };
+
+  /** A breakdown-capable partner at `distanceMeters` from the alert. */
+  function partnerAt(userId: string, distanceMeters: number) {
+    return {
+      userId,
+      businessName: userId,
+      type: "MECHANIC",
+      isGeneralResponder: false,
+      contactPerson1Name: null,
+      contactPerson1Mobile: null,
+      contactPerson2Name: null,
+      contactPerson2Mobile: null,
+      latitude: 26.9,
+      longitude: 75.8,
+      user: { id: userId, name: userId, email: null, phone: null, phoneNumber: null },
+      distanceMeters,
+    };
+  }
+
+  /** findEligibleForAlert that honours the requested radius, like the real geo query. */
+  function partnersWithin(...partners: ReturnType<typeof partnerAt>[]) {
+    return vi.fn(async ({ radiusMeters }: { radiusMeters: number }) =>
+      partners.filter((p) => p.distanceMeters <= radiusMeters),
+    );
+  }
+
+  it("nobody within 5 km → admins alerted now AND nextEscalationAt is still scheduled", async () => {
+    const updateEscalationState = vi.fn(async () => undefined);
+    const findAdminContacts = vi.fn(async () => [{ id: "admin-1", name: "Admin", email: "a@bikie.app", phone: null }]);
+    const module = createSafetyLocationModule({
+      ...emptyRepos({
+        escalation: { findAdminContacts },
+        sosAlerts: { ...emptyRepos().sosAlerts, updateEscalationState } as any,
+        partnerDispatch: { ...emptyRepos().partnerDispatch, findEligibleForAlert: partnersWithin(partnerAt("goa-moto", 8_400)) } as any,
+      }),
+      communications: fakeCommunications(),
+    });
+
+    const summary = await module.dispatch.fanOut(sampleAlert({ type: "BIKE_BREAKDOWN" }), { idempotency });
+
+    expect(summary.escalatedToAdmins).toBe(1);
+    expect(summary.serviceProviders).toBe(0);
+    expect(updateEscalationState).toHaveBeenCalledWith(
+      "alert-1",
+      expect.objectContaining({ currentRadiusMeters: 5_000, nextEscalationAt: expect.any(Date) }),
+    );
+    expect(updateEscalationState).not.toHaveBeenCalledWith("alert-1", expect.objectContaining({ escalationTier: "ADMIN" }));
+  });
+
+  it("a provider at 8.4 km is notified on the 10 km step", async () => {
+    const notify = notifyMock();
+    const updateEscalationState = vi.fn(async () => undefined);
+    const module = createSafetyLocationModule({
+      ...emptyRepos({
+        notifications: { notify },
+        sosAlerts: { ...emptyRepos().sosAlerts, updateEscalationState } as any,
+        partnerDispatch: { ...emptyRepos().partnerDispatch, findEligibleForAlert: partnersWithin(partnerAt("goa-moto", 8_400)) } as any,
+      }),
+      communications: fakeCommunications(),
+    });
+
+    await module.escalation.tickEscalation(
+      sampleAlert({ type: "BIKE_BREAKDOWN", escalationTier: "NEARBY_RIDERS_GENERAL", currentRadiusMeters: 5_000 }),
+    );
+
+    expect(notify.mock.calls.map((c) => c[0])).toContain("goa-moto");
+    expect(updateEscalationState).toHaveBeenCalledWith(
+      "alert-1",
+      expect.objectContaining({ currentRadiusMeters: 10_000, nextEscalationAt: expect.any(Date) }),
+    );
+  });
+
+  it("a notified-but-silent provider does not stop the next widening step", async () => {
+    const updateEscalationState = vi.fn(async () => undefined);
+    const module = createSafetyLocationModule({
+      ...emptyRepos({
+        sosAlerts: {
+          ...emptyRepos().sosAlerts,
+          updateEscalationState,
+          // Provider at 4 km was dispatched at seed and never responded.
+          findNotifiedUserIdsForAlert: vi.fn(async () => new Set(["near-partner"])),
+        } as any,
+        partnerDispatch: { ...emptyRepos().partnerDispatch, findEligibleForAlert: partnersWithin(partnerAt("near-partner", 4_000)) } as any,
+      }),
+      communications: fakeCommunications(),
+    });
+
+    await module.escalation.tickEscalation(
+      sampleAlert({ type: "BIKE_BREAKDOWN", escalationTier: "NEARBY_RIDERS_GENERAL", currentRadiusMeters: 5_000 }),
+    );
+
+    expect(updateEscalationState).toHaveBeenCalledWith(
+      "alert-1",
+      expect.objectContaining({ currentRadiusMeters: 10_000, nextEscalationAt: expect.any(Date) }),
+    );
+  });
+
+  it("acceptance stops widening — an assigned alert's tick claims nothing and notifies no one", async () => {
+    const notify = notifyMock();
+    const updateEscalationState = vi.fn(async () => undefined);
+    const findEligibleForAlert = partnersWithin(partnerAt("goa-moto", 8_400));
+    const module = createSafetyLocationModule({
+      ...emptyRepos({
+        notifications: { notify },
+        // The real claim's WHERE requires assignedHelperId = null; acceptOffer sets it.
+        sosAlerts: { ...emptyRepos().sosAlerts, updateEscalationState, claimAlertForEscalation: vi.fn(async () => false) } as any,
+        partnerDispatch: { ...emptyRepos().partnerDispatch, findEligibleForAlert } as any,
+      }),
+      communications: fakeCommunications(),
+    });
+
+    await module.escalation.tickEscalation(
+      sampleAlert({ type: "BIKE_BREAKDOWN", escalationTier: "NEARBY_RIDERS_GENERAL", currentRadiusMeters: 5_000, assignedHelperId: "helper-1" }),
+    );
+
+    expect(findEligibleForAlert).not.toHaveBeenCalled();
+    expect(notify).not.toHaveBeenCalled();
+    expect(updateEscalationState).not.toHaveBeenCalled();
+  });
+
+  it("stops at 20 km with a second admin alert, then does nothing more", async () => {
+    const findAdminContacts = vi.fn(async () => [{ id: "admin-1", name: "Admin", email: "a@bikie.app", phone: null }]);
+    const updateEscalationState = vi.fn(async () => undefined);
+    const findEligibleForAlert = partnersWithin();
+    const module = createSafetyLocationModule({
+      ...emptyRepos({
+        escalation: { findAdminContacts },
+        sosAlerts: { ...emptyRepos().sosAlerts, updateEscalationState } as any,
+        partnerDispatch: { ...emptyRepos().partnerDispatch, findEligibleForAlert } as any,
+      }),
+      communications: fakeCommunications(),
+    });
+
+    // 15 km → 20 km is still a widening step.
+    await module.escalation.tickEscalation(
+      sampleAlert({ type: "BIKE_BREAKDOWN", escalationTier: "NEARBY_RIDERS_GENERAL", currentRadiusMeters: 15_000 }),
+    );
+    expect(updateEscalationState).toHaveBeenLastCalledWith("alert-1", expect.objectContaining({ currentRadiusMeters: 20_000 }));
+    expect(findAdminContacts).not.toHaveBeenCalled();
+
+    // At 20 km: the terminal step alerts admins (the second admin alert) and stops scheduling.
+    await module.escalation.tickEscalation(
+      sampleAlert({ type: "BIKE_BREAKDOWN", escalationTier: "NEARBY_RIDERS_GENERAL", currentRadiusMeters: 20_000 }),
+    );
+    expect(findAdminContacts).toHaveBeenCalledTimes(1);
+    expect(updateEscalationState).toHaveBeenLastCalledWith("alert-1", { escalationTier: "ADMIN", nextEscalationAt: null });
+
+    // A stray tick at ADMIN never re-alerts anyone.
+    await module.escalation.tickEscalation(sampleAlert({ type: "BIKE_BREAKDOWN", escalationTier: "ADMIN", currentRadiusMeters: 20_000 }));
+    expect(findAdminContacts).toHaveBeenCalledTimes(1);
+    expect(updateEscalationState).toHaveBeenLastCalledWith("alert-1", { nextEscalationAt: null });
+  });
+
+  it("no one is alerted twice — riders and providers already dispatched are skipped on the next step", async () => {
+    const notify = notifyMock();
+    const module = createSafetyLocationModule({
+      ...emptyRepos({
+        notifications: { notify },
+        sosAlerts: {
+          ...emptyRepos().sosAlerts,
+          findNotifiedUserIdsForAlert: vi.fn(async () => new Set(["rider-near", "partner-near"])),
+        } as any,
+        riderLocation: {
+          ...emptyRepos().riderLocation,
+          findNearbyAroundPoint: vi.fn(async () => [
+            { id: "rider-near", name: "Near", phone: null, email: null, distanceMeters: 3_000 },
+            { id: "rider-new", name: "New", phone: null, email: null, distanceMeters: 9_000 },
+          ]),
+        } as any,
+        partnerDispatch: {
+          ...emptyRepos().partnerDispatch,
+          findEligibleForAlert: partnersWithin(partnerAt("partner-near", 4_000), partnerAt("partner-new", 8_000)),
+        } as any,
+      }),
+      communications: fakeCommunications(),
+    });
+
+    await module.escalation.tickEscalation(
+      sampleAlert({ type: "BIKE_BREAKDOWN", escalationTier: "NEARBY_RIDERS_GENERAL", currentRadiusMeters: 5_000 }),
+    );
+
+    const notified = notify.mock.calls.map((c) => c[0]);
+    expect(notified).toEqual(expect.arrayContaining(["rider-new", "partner-new"]));
+    expect(notified).not.toContain("rider-near");
+    expect(notified).not.toContain("partner-near");
+  });
+
+  it("ACCIDENT alerts admins immediately even when a provider is right next to it", async () => {
+    const findAdminContacts = vi.fn(async () => [{ id: "admin-1", name: "Admin", email: "a@bikie.app", phone: null }]);
+    const notify = notifyMock();
+    const module = createSafetyLocationModule({
+      ...emptyRepos({
+        escalation: { findAdminContacts },
+        notifications: { notify },
+        partnerDispatch: {
+          ...emptyRepos().partnerDispatch,
+          findEligibleForAlert: partnersWithin({ ...partnerAt("ambulance", 500), isGeneralResponder: true }),
+        } as any,
+      }),
+      communications: fakeCommunications(),
+    });
+
+    const summary = await module.dispatch.fanOut(sampleAlert({ type: "ACCIDENT" }), { idempotency });
+
+    expect(summary.escalatedToAdmins).toBe(1);
+    expect(notify.mock.calls.map((c) => c[0])).not.toContain("ambulance");
   });
 });

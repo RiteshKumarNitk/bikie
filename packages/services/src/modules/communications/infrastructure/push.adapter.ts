@@ -4,6 +4,7 @@ import { getMessaging } from "firebase-admin/messaging";
 import {
   androidNotificationOverridesForType,
   androidPriorityForNotificationType,
+  apnsOverridesForType,
   channelIdForNotificationType,
 } from "../domain/push-channel";
 import type { PushMessage, PushPort } from "../ports";
@@ -64,6 +65,7 @@ export function createPushAdapter(): PushPort {
             ...androidNotificationOverridesForType(type),
           },
         },
+        apns: apnsOverridesForType(type),
       });
 
       await Promise.all(

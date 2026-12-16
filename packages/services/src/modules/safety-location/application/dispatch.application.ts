@@ -1,6 +1,7 @@
 import type { RawSOSAlertDTO } from "../domain/pii-redaction";
 import { getPlatformModule } from "../../platform/public";
 import { resolveChannelAvailability } from "../domain/channel-selection";
+import { deriveSeverity } from "../domain/severity";
 import type { SOSRecipient } from "../domain/dispatch-message";
 import type { SafetyLocationPorts } from "../ports";
 import {
@@ -52,7 +53,15 @@ export function createDispatchOrchestrator(ports: SafetyLocationPorts) {
       ]);
 
       let summary = mergeSummaries(contactsSummary, escalationResult.summary);
-      const respondersFound = summary.emergencyContacts + summary.emergencyServices + escalationResult.nearbyRiderCount;
+      // ADR-104 — a dispatched Service Provider only defers the immediate admin alert for a
+      // non-EMERGENCY (breakdown-type) alert. RED/EMERGENCY types (ACCIDENT, MEDICAL, …) never
+      // count providers, so a provider can never be the reason admins aren't told at once.
+      // (`resolveServiceProviders` already returns none for them — this keeps that true even if
+      // the dispatch gate ever changes.)
+      const providersCounted =
+        deriveSeverity(alert.type) === "EMERGENCY" ? 0 : escalationResult.summary.serviceProviders;
+      const respondersFound =
+        summary.emergencyContacts + summary.emergencyServices + escalationResult.nearbyRiderCount + providersCounted;
 
       if (respondersFound === 0) {
         const availability = resolveChannelAvailability(communications, settings);
@@ -70,11 +79,16 @@ export function createDispatchOrchestrator(ports: SafetyLocationPorts) {
         adminSummary.escalatedToAdmins = admins.length;
         summary = mergeSummaries(summary, adminSummary);
 
+        // Admins are alerted now (ADR-030's "never reach nobody"), but the escalation state that
+        // seedEscalation just wrote is deliberately left alone: nobody inside the starting radius
+        // doesn't mean nobody further out, so the radius keeps widening on the normal cron ticks
+        // and still reaches riders/Service Providers up to SOS_RADIUS_MAX_KM. Previously this
+        // jumped straight to the terminal ADMIN tier, which stopped widening for good.
         await ports.sosTimeline.record({ alertId: alert.id, type: "ESCALATED_ADMIN", metadata: { notified: admins.length, immediate: true } });
-        await ports.sosAlerts.updateEscalationState(alert.id, { escalationTier: "ADMIN", nextEscalationAt: null });
         console.error(
-          `[SOS][DISPATCH][NO-RECIPIENTS] alert=${alert.id} city=${alert.city} — no nearby riders, ` +
-            `emergency contacts, or emergency-services contact configured; escalated to ${admins.length} admin(s) immediately.`,
+          `[SOS][DISPATCH][NO-RECIPIENTS] alert=${alert.id} city=${alert.city} — no nearby riders, Service Providers, ` +
+            `emergency contacts, or emergency-services contact in the starting radius; alerted ${admins.length} admin(s) ` +
+            `immediately, radius keeps widening.`,
         );
       }
 
@@ -85,7 +99,7 @@ export function createDispatchOrchestrator(ports: SafetyLocationPorts) {
           "Your SOS alert is live",
           respondersFound > 0
             ? `Alerting ${respondersFound} responder(s) in ${alert.city}. Track responses in Dashboard → SOS.`
-            : `No responders could be reached in ${alert.city}. Add emergency contacts in your profile and call local emergency services now.`,
+            : `No responders could be reached nearby in ${alert.city} yet — BIKIE admins are alerted and we're widening the search. Add emergency contacts in your profile and call local emergency services now.`,
           "sos_alert",
           alert.id,
         )

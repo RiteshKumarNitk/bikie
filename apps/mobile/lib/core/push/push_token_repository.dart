@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -26,7 +28,9 @@ class PushTokenRepository {
           '/api/notifications/push-token',
           data: {
             'token': token,
-            'platform': 'ANDROID',
+            // The server stores this per token; FCM itself routes by token, but `IOS` keeps the
+            // push_subscription rows honest about which devices are iPhones.
+            'platform': Platform.isIOS ? 'IOS' : 'ANDROID',
             'deviceId': deviceId,
             if (deviceName != null && deviceName.isNotEmpty) 'deviceName': deviceName,
             if (appVersion != null) 'appVersion': appVersion,

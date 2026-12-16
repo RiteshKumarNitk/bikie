@@ -142,7 +142,12 @@ class AuthController extends StateNotifier<AuthState> {
   Future<void> signOut() async {
     unawaited(_push.unregisterCurrentDevice());
     _findability.stop();
-    await _repository.signOut();
+    try {
+      await _repository.signOut();
+    } catch (_) {
+      // The local token is already deleted (AuthRepository.signOut's finally); a failed or
+      // offline server call must never leave the user stuck signed in.
+    }
     state = const AuthState.unauthenticated();
   }
 

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
@@ -35,24 +36,34 @@ class PushRegistrationService {
   Future<void> registerForCurrentUser() async {
     if ((!Platform.isAndroid && !Platform.isIOS) || _registered) return;
     try {
-      if (Platform.isIOS && !await _waitForApnsToken()) return;
+      if (Platform.isIOS && !await _waitForApnsToken()) {
+        debugPrint('[Push] no APNs token yet — iOS registration skipped until the next login/permission change');
+        return;
+      }
       final token = await FirebaseMessaging.instance.getToken();
-      if (token == null) return;
+      if (token == null) {
+        debugPrint('[Push] FCM returned no token — registration skipped');
+        return;
+      }
       await _register(token);
+      debugPrint('[Push] token registered with the server');
       // Only once it actually succeeded — a failed attempt is retried on the next call.
       _registered = true;
       _refreshSub ??= FirebaseMessaging.instance.onTokenRefresh.listen(_register);
-    } catch (_) {
-      // Push registration is a best-effort enhancement — it must never break login.
+    } catch (error) {
+      // Push registration is a best-effort enhancement — it must never break login. Logged so a
+      // device that silently never registers (no push_subscription row) is diagnosable.
+      debugPrint('[Push] registration failed: $error');
     }
   }
 
   /// On iOS, `FirebaseMessaging.getToken()` needs an APNs token to exist first — right after
-  /// launch there's a brief window where it doesn't yet. A handful of short retries covers that;
-  /// if it's still null (e.g. no real APNs entitlement/provisioning, or a simulator), give up
-  /// rather than hang — push registration must never block login.
+  /// launch there's a window where it doesn't yet — and on a first registration APNs can take
+  /// several seconds, so 2.5s was too short and left a fresh install unregistered until its next
+  /// login. Callers never await this on the login path, so waiting up to ~15s costs nothing; if
+  /// it's still null (no APNs entitlement/provisioning, or a simulator), give up rather than hang.
   Future<bool> _waitForApnsToken() async {
-    for (var attempt = 0; attempt < 5; attempt++) {
+    for (var attempt = 0; attempt < 30; attempt++) {
       if (await FirebaseMessaging.instance.getAPNSToken() != null) return true;
       await Future<void>.delayed(const Duration(milliseconds: 500));
     }

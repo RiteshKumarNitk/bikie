@@ -195,7 +195,7 @@ void main() {
 
   group('AuthRepository.signOut', () {
     test('posts to /api/auth/sign-out and deletes the stored token even if the request throws', () async {
-      when(() => dio.post(any())).thenThrow(
+      when(() => dio.post(any(), data: any(named: 'data'))).thenThrow(
         DioException(
           requestOptions: RequestOptions(path: '/api/auth/sign-out'),
           type: DioExceptionType.connectionError,
@@ -205,6 +205,20 @@ void main() {
       await expectLater(repository.signOut(), throwsA(isA<ApiException>()));
 
       verify(() => flutterStorage.delete(key: 'bikie_auth_token')).called(1);
+    });
+
+    test('sends an empty JSON object body — Better Auth 400s a JSON Content-Type with no body', () async {
+      when(() => dio.post(any(), data: any(named: 'data'))).thenAnswer(
+        (_) async => Response(
+          requestOptions: RequestOptions(path: '/api/auth/sign-out'),
+          statusCode: 200,
+          data: {'success': true},
+        ),
+      );
+
+      await repository.signOut();
+
+      verify(() => dio.post('/api/auth/sign-out', data: <String, dynamic>{})).called(1);
     });
   });
 

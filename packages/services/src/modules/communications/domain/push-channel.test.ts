@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  apnsOverridesForType,
   androidNotificationOverridesForType,
   androidPriorityForNotificationType,
   channelIdForNotificationType,
@@ -60,6 +61,20 @@ describe("push-channel", () => {
       for (const type of ["NEW_MESSAGE", "RIDE_REQUEST_RECEIVED", "SYSTEM", "ANYTHING_ELSE"]) {
         expect(androidNotificationOverridesForType(type)).toEqual({});
       }
+    });
+  });
+
+  it("apnsOverridesForType: SOS goes out at APNs priority 10 with the default sound", () => {
+    expect(apnsOverridesForType("SOS_ALERT")).toEqual({
+      headers: { "apns-priority": "10" },
+      payload: { aps: { sound: "default" } },
+    });
+  });
+
+  it("apnsOverridesForType: general notices still play a sound but at normal priority 5", () => {
+    expect(apnsOverridesForType("SYSTEM")).toEqual({
+      headers: { "apns-priority": "5" },
+      payload: { aps: { sound: "default" } },
     });
   });
 });

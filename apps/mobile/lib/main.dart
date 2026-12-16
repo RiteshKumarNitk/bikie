@@ -45,6 +45,7 @@ class BikieApp extends ConsumerWidget {
       // token is stored: offer Retry rather than dropping the user onto the login screen.
       final error = ref.watch(authControllerProvider.select((s) => s.error));
       return MaterialApp(
+        debugShowCheckedModeBanner: false,
         theme: AppTheme.dark,
         darkTheme: AppTheme.dark,
         themeMode: ThemeMode.dark,

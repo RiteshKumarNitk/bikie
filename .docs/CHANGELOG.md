@@ -1,5 +1,24 @@
 # Changelog
 
+## 2026-12-15 — Sign-out fix, SOS radius keeps widening after an immediate admin alert
+
+Not committed, not deployed.
+
+- **Mobile sign-out (bug).** `POST /api/auth/sign-out` was sent with Dio's JSON Content-Type and no
+  body; Better Auth answers `400 Invalid JSON` (reproduced against bikie.app with curl). The error
+  skipped `state = unauthenticated`, so the button sat on "Signing out…". Now sends `{}`, and
+  `AuthController.signOut` always signs out locally even if the server call fails. Verified on a
+  physical iPhone (release build).
+- **Splash debug banner.** The splash-screen `MaterialApp` lacked `debugShowCheckedModeBanner: false`
+  (only visible in debug builds).
+- **SOS escalation (ADR-104).** When nobody was found in the starting 5 km radius, dispatch jumped
+  the alert to the terminal `ADMIN` tier with no next tick, so the 10/15/20 km steps never ran and
+  Service Providers further out were never notified (seen in production logs: four AMBER alerts
+  `candidateCount=0` → `NO-RECIPIENTS`, an eligible partner 8.4 km away never reached). Admins are
+  still alerted immediately; the alert now keeps its rider tier and keeps widening. Dispatched
+  Service Providers now count as responders for the zero-recipient check.
+- **Tests.** `flutter analyze` clean, `flutter test test/features/auth` 41/41. Two new vitest cases
+  in `safety-location.test.ts` — **not run**: this machine has no Node.js/`node_modules`.
 ## 2026-12-14 — Membership offers & campaigns (M1) + admin categories / bikes oversight
 
 Branch `app-release-fixes`, not deployed.

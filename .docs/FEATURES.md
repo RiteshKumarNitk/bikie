@@ -256,6 +256,10 @@ a recipient makes an offer → Rider accepts an offer, creating a session
 (`claimAlertForEscalation`-style atomic claim prevents two recipients both being "the" helper) →
 session progresses `ACTIVE → HELPER_ARRIVED → ASSISTANCE_IN_PROGRESS → COMPLETED` (or
 `CANCELLED` at various points) → alert itself resolves to `RESOLVED` or `FALSE_ALARM`.
+Riders and Service Providers are searched together starting at 5 km, widening by
+`SOS_RADIUS_STEP_KM` (default 5) per tick up to `SOS_RADIUS_MAX_KM` (default 20), then admins. If
+nobody at all is found at creation, admins are alerted at once **and** the radius keeps widening
+(ADR-104).
 
 **Web implementation**: Admin SOS monitoring views, the global channel on/off toggle
 (`apps/web/app/(dashboard)/admin/sos-settings` or equivalent).

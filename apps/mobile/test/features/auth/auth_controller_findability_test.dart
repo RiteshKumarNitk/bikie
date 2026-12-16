@@ -77,6 +77,13 @@ void main() {
       verify(() => findability.stop()).called(1);
     });
 
+    test('signOut() still signs out locally when the server call fails', () async {
+      when(() => authRepository.signOut()).thenThrow(ApiException(statusCode: 400, message: 'Invalid JSON'));
+      final ctrl = controller();
+      await ctrl.signOut();
+      expect(ctrl.state, const AuthState.unauthenticated());
+    });
+
     test('forceLogout() (expired session) also stops it', () {
       controller().forceLogout();
       verify(() => findability.stop()).called(1);

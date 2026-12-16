@@ -313,11 +313,28 @@ export async function updateEscalationState(
 
 /** De-dup source for radius-expansion notifications — who's already been told about this
  * alert, so a wider radius only notifies the newly-in-range riders. Reuses the Notification
- * table every dispatch already writes to, instead of a new join table. */
+ * table every dispatch already writes to, instead of a new join table.
+ *
+ * ADR-104 — a Notification row only exists when the push channel is enabled (ADR-096) and
+ * `notify()` succeeded, so on its own it missed candidates reached by SMS/WhatsApp/email only,
+ * and a later radius step re-alerted them. Also reads the `HELPER_OFFERED` timeline events that
+ * `recordDispatchTimeline` writes for EVERY dispatched candidate regardless of channel
+ * (`metadata.candidateId` is the recipient's userId when they have an account). */
 export async function findNotifiedUserIdsForAlert(alertId: string): Promise<Set<string>> {
-  const rows = await prisma.notification.findMany({
-    where: { entity: "sos_alert", entityId: alertId },
-    select: { userId: true },
-  });
-  return new Set(rows.map((r) => r.userId));
+  const [rows, offered] = await Promise.all([
+    prisma.notification.findMany({
+      where: { entity: "sos_alert", entityId: alertId },
+      select: { userId: true },
+    }),
+    prisma.sOSTimelineEvent.findMany({
+      where: { alertId, type: "HELPER_OFFERED" },
+      select: { metadata: true },
+    }),
+  ]);
+  const ids = new Set(rows.map((r) => r.userId));
+  for (const event of offered) {
+    const candidateId = (event.metadata as { candidateId?: string } | null)?.candidateId;
+    if (candidateId) ids.add(candidateId);
+  }
+  return ids;
 }

@@ -58,3 +58,21 @@ export function androidNotificationOverridesForType(type: string): {
     priority: "max",
   };
 }
+
+/**
+ * The `apns` override block for iOS tokens (FCM applies it only to tokens registered from an
+ * iPhone; Android/web ignore it). Every type plays the default sound — without `aps.sound` iOS
+ * delivers silently — and the high-priority types (the same SOS/ride/chat set Android sends at
+ * `high`) go out at APNs priority 10, i.e. delivered immediately rather than batched for power
+ * saving. `interruption-level: time-sensitive` is deliberately NOT set: it needs Apple's Time
+ * Sensitive Notifications entitlement, which this app doesn't have yet.
+ */
+export function apnsOverridesForType(type: string): {
+  headers: Record<string, string>;
+  payload: { aps: { sound: string } };
+} {
+  return {
+    headers: { "apns-priority": androidPriorityForNotificationType(type) === "high" ? "10" : "5" },
+    payload: { aps: { sound: "default" } },
+  };
+}

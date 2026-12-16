@@ -5414,3 +5414,33 @@ Razorpay plans / mandates untouched.
 **Known limits.** A user who deletes their account and signs up again with the same phone can claim
 a trial again (redemptions cascade-delete with the user). Bulk grants, SP-funded rider coupons,
 staff roles, analytics dashboards and discount promos are M2.
+
+## ADR-104: Immediate admin escalation no longer stops radius widening
+
+**Status:** Accepted (2026-12-15). Amends ADR-030's immediate-escalation path; ADR-033/047 radius
+ladder unchanged.
+
+**Context.** `dispatch.application.ts` escalated to admins at once when the starting radius found
+no emergency contact, emergency-services contact or nearby rider (ADR-030), and also set
+`escalationTier = ADMIN`, `nextEscalationAt = null`. `ADMIN` is terminal, so the 5 km → 20 km
+widening never ran: outside dense areas, riders and Service Providers beyond 5 km were never
+notified (production, 2026-12-15: four breakdown alerts went `NO-RECIPIENTS`; an eligible partner
+8.4 km away was never reached). Separately, radius-step de-dup read only the in-app Notification
+table, which has no row for a candidate reached only by SMS/WhatsApp/email (push channel disabled
+per ADR-096, or `notify()` failed), so such a candidate could be re-alerted on every step.
+
+**Decision.**
+- When nobody is found at creation, admins are still alerted immediately, but the escalation state
+  written by `seedEscalation` is left as is: the cron ticker (`/api/cron/sos-escalate`, every
+  minute, reading the persisted `nextEscalationAt`) keeps widening to `SOS_RADIUS_MAX_KM`.
+- Widening stops only when the alert is accepted (`acceptOffer` sets `assignedHelperId`, which
+  the escalation claim excludes), resolved, marked false alarm or cancelled — never because
+  someone was merely notified.
+- A dispatched Service Provider counts as a responder (defers the immediate admin alert) only for
+  non-EMERGENCY types. ACCIDENT / MEDICAL / LIFE_THREATENING never count providers, so admins
+  are always told at once when no rider/contact is found.
+- De-dup: `findNotifiedUserIdsForAlert` is the union of Notification rows and the
+  `HELPER_OFFERED` timeline `candidateId`s, which are written for every dispatched candidate on
+  every channel.
+- If the radius reaches the max with no acceptance, the terminal step alerts admins again (a
+  second, "still unanswered" alert — accepted) and stops scheduling.

@@ -216,7 +216,9 @@ class AuthRepository {
   Future<void> signOut() {
     return apiGuard(() async {
       try {
-        await _dio.post('/api/auth/sign-out');
+        // Better Auth rejects a JSON Content-Type with an empty body (400 "Invalid JSON"), and
+        // Dio sends that header on every request — so send an explicit empty object.
+        await _dio.post('/api/auth/sign-out', data: const <String, dynamic>{});
       } finally {
         await _storage.deleteToken();
       }
