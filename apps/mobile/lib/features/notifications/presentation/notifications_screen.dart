@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../core/push/notification_deep_link.dart';
 import '../../../core/theme/app_theme.dart';
@@ -8,6 +7,7 @@ import '../../../core/widgets/async_value_view.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../data/notification_models.dart';
 import '../domain/notification_providers.dart';
+import '../../../core/router/guarded_navigation.dart';
 
 /// `/notifications` — the in-app feed behind `components/chat/NotificationsTab.tsx`
 /// on web (`GET/POST /api/notifications`), surfaced as its own screen on mobile
@@ -76,7 +76,7 @@ class _NotificationCard extends ConsumerWidget {
                 entity: notification.entity,
                 entityId: notification.entityId,
               );
-          if (path != '/notifications' && context.mounted) context.push(path);
+          if (path != '/notifications' && context.mounted) context.pushGuarded(path);
         },
         child: Padding(
           padding: const EdgeInsets.all(14),

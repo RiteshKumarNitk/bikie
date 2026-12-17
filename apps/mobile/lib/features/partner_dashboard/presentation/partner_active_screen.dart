@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../core/network/api_exception.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../sos/data/sos_model.dart';
 import '../data/partner_dashboard_model.dart';
 import '../domain/partner_dashboard_providers.dart';
+import '../../../core/router/guarded_navigation.dart';
 
 /// Full "Active" tab (ADR-044) — every `SOSSession` this partner is currently the assigned helper
 /// on, across every status from `ACTIVE` through `ASSISTANCE_IN_PROGRESS`. Also surfaces this
@@ -26,7 +26,7 @@ class PartnerActiveScreen extends ConsumerWidget {
         title: const Text('Active Assistance'),
         actions: [
           TextButton(
-            onPressed: () => context.push('/partner/history'),
+            onPressed: () => context.pushGuarded('/partner/history'),
             child: const Text('History'),
           ),
         ],
@@ -120,7 +120,7 @@ class _PendingCard extends StatelessWidget {
           ].join(' · '),
         ),
         trailing: OutlinedButton(
-          onPressed: () => context.push('/sos/${offer.alertId}'),
+          onPressed: () => context.pushGuarded('/sos/${offer.alertId}'),
           child: const Text('Open'),
         ),
       ),
@@ -147,7 +147,7 @@ class _ActiveCard extends StatelessWidget {
           ].join(' · '),
         ),
         trailing: OutlinedButton(
-          onPressed: () => context.push('/sos/${session.alertId}'),
+          onPressed: () => context.pushGuarded('/sos/${session.alertId}'),
           child: const Text('Open'),
         ),
       ),

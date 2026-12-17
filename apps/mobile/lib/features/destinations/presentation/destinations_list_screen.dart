@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../core/widgets/async_value_view.dart';
 import '../domain/destination_providers.dart';
 import '../../../core/widgets/app_network_image.dart';
+import '../../../core/router/guarded_navigation.dart';
 
 class DestinationsListScreen extends ConsumerWidget {
   const DestinationsListScreen({super.key});
@@ -29,7 +29,7 @@ class DestinationsListScreen extends ConsumerWidget {
               return Card(
                 clipBehavior: Clip.antiAlias,
                 child: InkWell(
-                  onTap: () => context.push('/destinations/${d.slug}'),
+                  onTap: () => context.pushGuarded('/destinations/${d.slug}'),
                   child: Row(
                     children: [
                       SizedBox(

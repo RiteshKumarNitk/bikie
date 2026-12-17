@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../core/network/api_exception.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../sos/data/sos_model.dart';
 import '../data/partner_dashboard_model.dart';
 import '../domain/partner_dashboard_providers.dart';
+import '../../../core/router/guarded_navigation.dart';
 
 /// Full "Requests" tab (ADR-044) — the same eligible-and-open-request list `partner_home_screen`
 /// previews, in full, refreshed on pull and whenever `partnerNearbyRequestsProvider` refetches.
@@ -72,7 +72,7 @@ class PartnerRequestsScreen extends ConsumerWidget {
                             : 'You have $pendingCount responses waiting for rider confirmation',
                       ),
                       trailing: const Icon(Icons.chevron_right),
-                      onTap: () => context.push('/partner/active'),
+                      onTap: () => context.pushGuarded('/partner/active'),
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -139,7 +139,7 @@ class _RequestCard extends StatelessWidget {
             Align(
               alignment: Alignment.centerRight,
               child: FilledButton(
-                onPressed: () => context.push('/sos/${request.id}'),
+                onPressed: () => context.pushGuarded('/sos/${request.id}'),
                 child: const Text('View'),
               ),
             ),

@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import '../../../core/network/api_exception.dart';
@@ -16,6 +15,7 @@ import '../../notifications/domain/notification_providers.dart';
 import '../../onboarding/domain/rider_profile_providers.dart';
 import '../../onboarding/data/partner_profile_repository.dart';
 import '../data/profile_repository.dart';
+import '../../../core/router/guarded_navigation.dart';
 
 /// Phone-OTP accounts are created server-side with a placeholder `phone-<digits>@bikie.local`
 /// email (`tempEmailForPhone` in `@bikie/auth`) that is never meant to be shown. Returns null for
@@ -88,12 +88,12 @@ class ProfileScreen extends ConsumerWidget {
             icon: Icons.notifications_none,
             label: 'Notifications',
             badgeCount: unreadNotifications,
-            onTap: () => context.push('/notifications'),
+            onTap: () => context.pushGuarded('/notifications'),
           ),
           const _PushNotificationsTile(),
           if (isPartnerMode) ...const [_PartnerProfileSection()] else ...const [_RiderProfileSection()],
-          _ProfileTile(icon: Icons.chat_bubble_outline, label: 'Messages', onTap: () => context.push('/messages')),
-          _ProfileTile(icon: Icons.card_giftcard, label: 'Referrals', onTap: () => context.push('/referrals')),
+          _ProfileTile(icon: Icons.chat_bubble_outline, label: 'Messages', onTap: () => context.pushGuarded('/messages')),
+          _ProfileTile(icon: Icons.card_giftcard, label: 'Referrals', onTap: () => context.pushGuarded('/referrals')),
           const _LegalDocumentsSection(),
           const SizedBox(height: 24),
           const _SignOutButton(),
@@ -239,29 +239,29 @@ class _RiderProfileSection extends ConsumerWidget {
           icon: Icons.badge_outlined,
           label: 'Rider Details',
           subtitle: needsCompletion ? 'Finish your profile — it makes your SOS alerts far more useful' : null,
-          onTap: () => context.push('/onboarding'),
+          onTap: () => context.pushGuarded('/onboarding'),
         ),
         _ProfileTile(
           icon: Icons.storefront_outlined,
           label: 'Service Providers',
-          onTap: () => context.push('/partners'),
+          onTap: () => context.pushGuarded('/partners'),
         ),
-        _ProfileTile(icon: Icons.favorite_border, label: 'Wishlist', onTap: () => context.push('/wishlist')),
+        _ProfileTile(icon: Icons.favorite_border, label: 'Wishlist', onTap: () => context.pushGuarded('/wishlist')),
         _ProfileTile(
           icon: Icons.landscape_outlined,
           label: 'Destinations',
-          onTap: () => context.push('/destinations'),
+          onTap: () => context.pushGuarded('/destinations'),
         ),
         _ProfileTile(
           icon: Icons.workspace_premium_outlined,
           label: 'Membership',
-          onTap: () => context.push('/membership'),
+          onTap: () => context.pushGuarded('/membership'),
         ),
         _ProfileTile(
           icon: Icons.support_agent_outlined,
           label: 'Customer Support',
           subtitle: 'Request an account type change',
-          onTap: () => context.push('/account-type-request'),
+          onTap: () => context.pushGuarded('/account-type-request'),
         ),
       ],
     );
@@ -289,7 +289,7 @@ class _PartnerProfileSectionState extends ConsumerState<_PartnerProfileSection> 
     // call entirely and go straight to the (empty) creation form instead of surfacing that error.
     final partnerStatus = ref.read(authControllerProvider).user?.partnerStatus;
     if (partnerStatus == null) {
-      await context.push('/partner-onboarding');
+      await context.pushGuarded('/partner-onboarding');
       ref.invalidate(partnerProfileSummaryProvider);
       return;
     }
@@ -298,7 +298,7 @@ class _PartnerProfileSectionState extends ConsumerState<_PartnerProfileSection> 
     try {
       final profile = await ref.read(partnerProfileRepositoryProvider).getProfile();
       if (mounted) {
-        await context.push('/partner-onboarding', extra: profile);
+        await context.pushGuarded('/partner-onboarding', extra: profile);
         ref.invalidate(partnerProfileSummaryProvider);
       }
     } on ApiException catch (e) {
@@ -347,18 +347,18 @@ class _PartnerProfileSectionState extends ConsumerState<_PartnerProfileSection> 
             icon: Icons.star_outline,
             label: 'Service Reviews',
             subtitle: '⭐ ${p.ratingAvg.toStringAsFixed(1)} (${p.ratingCount})',
-            onTap: () => context.push('/partner/reviews'),
+            onTap: () => context.pushGuarded('/partner/reviews'),
           ),
         _ProfileTile(
           icon: Icons.workspace_premium_outlined,
           label: 'Membership',
-          onTap: () => context.push('/partner-membership'),
+          onTap: () => context.pushGuarded('/partner-membership'),
         ),
         _ProfileTile(
           icon: Icons.support_agent_outlined,
           label: 'Customer Support',
           subtitle: 'Request an account type change',
-          onTap: () => context.push('/account-type-request'),
+          onTap: () => context.pushGuarded('/account-type-request'),
         ),
       ],
     );

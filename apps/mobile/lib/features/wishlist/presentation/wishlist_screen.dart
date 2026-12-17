@@ -6,6 +6,7 @@ import '../../../core/widgets/async_value_view.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../domain/wishlist_providers.dart';
 import '../../../core/widgets/app_network_image.dart';
+import '../../../core/router/guarded_navigation.dart';
 
 class WishlistScreen extends ConsumerWidget {
   const WishlistScreen({super.key});
@@ -40,7 +41,7 @@ class WishlistScreen extends ConsumerWidget {
                 return Card(
                   clipBehavior: Clip.antiAlias,
                   child: ListTile(
-                    onTap: () => context.push('/bikes/${item.bike.slug}'),
+                    onTap: () => context.pushGuarded('/bikes/${item.bike.slug}'),
                     leading: ClipRRect(
                       borderRadius: BorderRadius.circular(8),
                       child: AppNetworkImage(item.bike.imageUrl, width: 56, height: 56, fit: BoxFit.cover),

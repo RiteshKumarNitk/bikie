@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../core/location/location_fix.dart';
 import '../../../core/network/api_exception.dart';
@@ -8,6 +7,7 @@ import '../../../core/widgets/empty_state.dart';
 import '../data/sos_model.dart';
 import '../domain/sos_providers.dart';
 import 'send_sos_sheet.dart';
+import '../../../core/router/guarded_navigation.dart';
 
 class SosScreen extends ConsumerWidget {
   const SosScreen({super.key});
@@ -29,12 +29,12 @@ class SosScreen extends ConsumerWidget {
           IconButton(
             icon: const Icon(Icons.near_me_outlined),
             tooltip: 'Nearby riders',
-            onPressed: () => context.push('/sos/nearby-riders'),
+            onPressed: () => context.pushGuarded('/sos/nearby-riders'),
           ),
           IconButton(
             icon: const Icon(Icons.history_outlined),
             tooltip: 'SOS history',
-            onPressed: () => context.push('/sos/history'),
+            onPressed: () => context.pushGuarded('/sos/history'),
           ),
         ],
       ),
@@ -82,7 +82,7 @@ class SosScreen extends ConsumerWidget {
               title: 'Membership required',
               message: error.message,
               actionLabel: 'View membership plans',
-              onAction: () => context.push('/membership'),
+              onAction: () => context.pushGuarded('/membership'),
             );
           }
           return EmptyState(
@@ -123,7 +123,7 @@ class _AlertCard extends ConsumerWidget {
     final isEmergency = alert.severity == 'EMERGENCY';
     return Card(
       child: InkWell(
-        onTap: () => context.push('/sos/${alert.id}'),
+        onTap: () => context.pushGuarded('/sos/${alert.id}'),
         borderRadius: BorderRadius.circular(12),
         child: Padding(
           padding: const EdgeInsets.all(16),

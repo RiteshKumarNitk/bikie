@@ -11,6 +11,7 @@ import '../../onboarding/presentation/location_picker_field.dart';
 import '../data/trip_repository.dart';
 import '../domain/trip_providers.dart';
 import '../../../core/widgets/app_network_image.dart';
+import '../../../core/router/guarded_navigation.dart';
 
 /// `/trips/create` on mobile — membership-gated ride creation, posting
 /// directly to the existing `POST /api/trips` (see `createTripSchema` in
@@ -340,7 +341,7 @@ class _CreateRideScreenState extends ConsumerState<CreateRideScreen> {
               if (_error!.contains('membership')) ...[
                 const SizedBox(height: 8),
                 OutlinedButton(
-                  onPressed: () => context.push('/membership'),
+                  onPressed: () => context.pushGuarded('/membership'),
                   child: const Text('View membership plans'),
                 ),
               ],

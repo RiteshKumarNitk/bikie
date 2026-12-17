@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/async_value_view.dart';
@@ -9,6 +8,7 @@ import '../../auth/domain/auth_controller.dart';
 import '../../auth/domain/auth_state.dart';
 import '../domain/trip_providers.dart';
 import '../../../core/widgets/app_network_image.dart';
+import '../../../core/router/guarded_navigation.dart';
 
 /// Ride Feed — the mobile-first take on `/trips`+`/community`: a browsable
 /// feed of upcoming Rides, with quick access to "My Rides" and ride creation.
@@ -30,10 +30,10 @@ class TripsListScreen extends ConsumerWidget {
             icon: const Icon(Icons.person_pin_circle_outlined),
             onPressed: () {
               if (!isAuthenticated) {
-                context.push('/login');
+                context.pushGuarded('/login');
                 return;
               }
-              context.push('/rides/mine');
+              context.pushGuarded('/rides/mine');
             },
           ),
         ],
@@ -41,10 +41,10 @@ class TripsListScreen extends ConsumerWidget {
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () {
           if (!isAuthenticated) {
-            context.push('/login');
+            context.pushGuarded('/login');
             return;
           }
-          context.push('/trips/create');
+          context.pushGuarded('/trips/create');
         },
         icon: const Icon(Icons.add),
         label: const Text('Create Ride'),
@@ -81,10 +81,10 @@ class TripsListScreen extends ConsumerWidget {
                     actionLabel: 'Create a Ride',
                     onAction: () {
                       if (!isAuthenticated) {
-                        context.push('/login');
+                        context.pushGuarded('/login');
                         return;
                       }
-                      context.push('/trips/create');
+                      context.pushGuarded('/trips/create');
                     },
                   );
                 }
@@ -104,7 +104,7 @@ class TripsListScreen extends ConsumerWidget {
                       return Card(
                         clipBehavior: Clip.antiAlias,
                         child: InkWell(
-                          onTap: () => context.push('/trips/${trip.slug}'),
+                          onTap: () => context.pushGuarded('/trips/${trip.slug}'),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [

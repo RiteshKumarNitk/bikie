@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../core/widgets/async_value_view.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../domain/message_providers.dart';
+import '../../../core/router/guarded_navigation.dart';
 
 class ConversationsListScreen extends ConsumerWidget {
   const ConversationsListScreen({super.key});
@@ -30,7 +30,7 @@ class ConversationsListScreen extends ConsumerWidget {
               itemBuilder: (context, index) {
                 final c = list[index];
                 return ListTile(
-                  onTap: () => context.push('/messages/${c.id}'),
+                  onTap: () => context.pushGuarded('/messages/${c.id}'),
                   leading: CircleAvatar(child: Text((c.subject ?? 'C').substring(0, 1).toUpperCase())),
                   title: Text(c.subject ?? c.participants.map((p) => p.name).join(', ')),
                   subtitle: c.lastMessage != null

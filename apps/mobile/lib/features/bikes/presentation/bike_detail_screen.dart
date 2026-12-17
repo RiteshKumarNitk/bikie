@@ -12,6 +12,8 @@ import '../../wishlist/domain/wishlist_providers.dart';
 import '../data/bike_models.dart';
 import '../domain/bike_providers.dart';
 import '../../../core/widgets/app_network_image.dart';
+import '../../../core/widgets/app_toast.dart';
+import '../../../core/router/guarded_navigation.dart';
 
 class BikeDetailScreen extends ConsumerWidget {
   const BikeDetailScreen({super.key, required this.slug});
@@ -57,7 +59,7 @@ class _BikeDetailBody extends ConsumerWidget {
                   ? null
                   : () {
                       if (!isAuthenticated) {
-                        context.push('/login');
+                        context.pushGuarded('/login');
                         return;
                       }
                       ref.read(wishlistProvider.notifier).toggle(bike.id);
@@ -169,12 +171,25 @@ class _BikeDetailBody extends ConsumerWidget {
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: ElevatedButton(
-                onPressed: () {
+                onPressed: () async {
                   if (!isAuthenticated) {
-                    context.push('/login');
+                    context.pushGuarded('/login');
                     return;
                   }
-                  showCreateBookingSheet(context, bike);
+                  final booking = await showCreateBookingSheet(context, bike);
+                  if (booking != null && context.mounted) {
+                    // '/bookings' is a ShellRoute tab (see AppShell's NavigationBar, which
+                    // switches tabs with `context.go`, never `push`) — this screen lives outside
+                    // the shell, so pushing it stacked a second page with the same route key on
+                    // top of the one already live inside the shell and crashed with
+                    // `'!keyReservation.contains(key)': is not true`. `go` switches to it instead.
+                    context.go('/bookings');
+                    showAppToast(
+                      context,
+                      'Booking request sent (${booking.status.toLowerCase()})',
+                      variant: AppToastVariant.success,
+                    );
+                  }
                 },
                 child: Text(bike.instantBooking ? 'Book instantly' : 'Request to book'),
               ),

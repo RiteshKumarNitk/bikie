@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../domain/partner_fleet_providers.dart';
+import '../../../core/router/guarded_navigation.dart';
 
 /// Shown on the Service Provider Home only for providers whose service includes FLEET (rental).
 /// Renders nothing for every other provider type, or if the feature lookup fails — the existing
@@ -24,7 +24,7 @@ class RentalBusinessSection extends ConsumerWidget {
         child: Card(
           child: InkWell(
             borderRadius: BorderRadius.circular(12),
-            onTap: () => context.push(route),
+            onTap: () => context.pushGuarded(route),
             child: Padding(
               padding: const EdgeInsets.all(14),
               child: Column(
