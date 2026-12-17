@@ -1042,6 +1042,8 @@ changes:
 
 ## ADR-035: Android push notifications (FCM) — reuse the existing pipeline, no separate mobile system; iOS explicitly out of scope
 
+> **iOS scope superseded by ADR-105** (2026-12-17): iOS now receives push through the same FCM pipeline.
+
 - **Context.** ADR-016 shipped push for web only; native Flutter push (`firebase_messaging` +
   real FCM device tokens, not the Web SDK/VAPID/service-worker path) was explicitly deferred.
   Requested now for Android only — riders and service providers need SOS/ride/chat pushes to
@@ -5444,3 +5446,29 @@ per ADR-096, or `notify()` failed), so such a candidate could be re-alerted on e
   every channel.
 - If the radius reaches the max with no acceptance, the terminal step alerts admins again (a
   second, "still unanswered" alert — accepted) and stops scheduling.
+
+## ADR-105: iOS push through FCM (same pipeline as Android)
+
+**Status:** Accepted (2026-12-17). Supersedes ADR-035's "iOS out of scope". Verified end to end on a
+physical iPhone: token registered (`push_subscription.platform = IOS`) and a test push delivered.
+
+**Decision.** iPhones use the existing FCM pipeline (`firebase-admin` multicast, `push_subscription`,
+`PUT /api/notifications/push-token`) — no direct-APNs sender, no second notification system.
+- **Firebase:** one APNs Authentication Key (Key ID `398BM6882R`, Team `3CN9327FP4`) uploaded for
+  both development and production. The `.p8` lives only in Firebase, never in the repo or `.env`.
+- **App:** `Runner.entitlements` (`aps-environment`, rewritten to production on App Store export),
+  `remote-notification` background mode, `GoogleService-Info.plist` registered as a Runner resource
+  (the file itself stays gitignored — every Mac that builds iOS needs its own copy). The push-token
+  request sends `platform: IOS`.
+- **AppDelegate:** configures Firebase natively, calls `registerForRemoteNotifications()` itself —
+  with the UIScene / implicit-engine template `firebase_messaging` never triggered it, so no APNs
+  token ever arrived — and re-sets the APNs token with type `.unknown`, because the plugin derives
+  sandbox/production from the build configuration (a release build signed for development got a
+  sandbox token labelled production, which APNs drops). `[Push][native]` NSLog lines remain for
+  diagnosis (FCM token logged as a 12-char prefix only).
+- **Registration:** waits up to ~15 s for the APNs token (was 2.5 s) and logs `[Push]` outcomes
+  instead of swallowing them.
+- **Server:** an `apns` override per type (`apnsOverridesForType`): `sound: default`, priority 10 for
+  SOS/ride/chat, 5 otherwise. `interruption-level: time-sensitive` is not set — needs Apple's Time
+  Sensitive entitlement, not requested.
+

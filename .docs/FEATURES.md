@@ -286,7 +286,7 @@ revert to an unbounded location string in any new SMS template.
 
 **Integration dependencies**: MSG91 Flow API (`v5/flow`, `MSG91_SOS_FLOW_TEMPLATE_ID`) for the
 current live SOS SMS path (ADR-088); the older `sendsms`/`DLT_TE_ID` v2 path still exists in code
-as a rollback/diagnostic-only fallback, not the live path; FCM push (Android only); Leaflet/OSM
+as a rollback/diagnostic-only fallback, not the live path; FCM push (Android and iOS, ADR-105); Leaflet/OSM
 for any map rendering involved in dispatch review.
 
 **Related ADRs**: 016, 018 (SOS half of the duplicate number — see `.docs/DECISIONS.md`), 020,
@@ -426,8 +426,8 @@ disable SOS push/SMS channels (ADR-096).
 **Business rules**: **exactly three MSG91 DLT templates exist** — OTP, membership (Rider annual),
 and SOS (Flow API) — with no cross-fallback between them (ADR-077); the older generic
 `MSG91_TEMPLATE_ID` env var is deprecated; WhatsApp (Meta/Twilio) is fully built but hidden from
-every user-facing flow, dormant behind one flag (ADR-071); FCM push is Android-only, no iOS push
-(ADR-035); a `confirmationSmsSentAt IS NULL` marker exists on relevant records specifically to
+every user-facing flow, dormant behind one flag (ADR-071); FCM push on Android and iOS
+(ADR-035, iOS added by ADR-105); a `confirmationSmsSentAt IS NULL` marker exists on relevant records specifically to
 support a future retry job for failed/unconfigured sends — nothing consumes it yet.
 
 **Workflow**: an event fires (SOS alert, membership payment, OTP request) → the relevant adapter
@@ -449,7 +449,7 @@ records (e.g. `confirmationSmsSentAt` on membership/SOS records).
 **Edge cases**: see §5 and §7 for the specific, currently-unresolved SMS template gaps (SOS
 emergency-contact tier, Service Provider membership).
 
-**Integration dependencies**: MSG91 (SMS/OTP, Flow API for SOS), FCM (push, Android only),
+**Integration dependencies**: MSG91 (SMS/OTP, Flow API for SOS), FCM (push, Android + iOS via APNs key, ADR-105),
 SMTP/Resend (email), Meta/Twilio WhatsApp Business API (built, hidden).
 
 **Related ADRs**: 029, 035, 060, 077, 079, 080, 084-088, 093, 096.

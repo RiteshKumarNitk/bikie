@@ -1,5 +1,23 @@
 # Changelog
 
+## 2026-12-17 — iOS push notifications working (ADR-105)
+
+Not committed, not deployed.
+
+- **Root cause of "no notifications on iPhone":** the app never requested an APNs token (no
+  `registerForRemoteNotifications` with the UIScene/implicit-engine AppDelegate), so no FCM token
+  and no `push_subscription` row. AppDelegate now requests it, configures Firebase natively and
+  sets the APNs token type to `.unknown` (fixes sandbox/production mismatch on locally signed
+  release builds).
+- **App:** `Runner.entitlements` (`aps-environment`), `GoogleService-Info.plist` added to the Runner
+  target, push-token request sends `platform: IOS`, APNs wait 2.5 s → 15 s, `[Push]` logging.
+- **Server:** `apns` override in `push.adapter.ts` (`apnsOverridesForType`: default sound, priority
+  10 for SOS/ride/chat) — **not deployed**; delivery already works without it (no sound until it is).
+- **Firebase:** APNs auth key uploaded for dev + prod (owner).
+- **Verified** on a physical iPhone 16 (iOS 27, release build): APNs + FCM token logged,
+  `push_subscription` IOS row `fDJjm6BzD0gP…`, test push from the VPS delivered. `flutter analyze`
+  clean. New vitest cases in `push-channel.test.ts` **not run** (no Node on this Mac).
+
 ## 2026-12-15 — Sign-out fix, SOS radius keeps widening after an immediate admin alert
 
 Not committed, not deployed.

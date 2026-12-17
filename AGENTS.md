@@ -69,7 +69,7 @@ Whenever a new feature (or a non-trivial change to an existing one) is requested
 
 If the change represents a genuinely new architectural decision (not just an application of an
 existing one), add a numbered ADR entry to `.docs/DECISIONS.md` — continue the existing
-numbering (currently up to **ADR-104**). Two identifier collisions have existed in this log, both
+numbering (currently up to **ADR-105**). Two identifier collisions have existed in this log, both
 now resolved, both documented with an inline HTML comment at the renumbered entry rather than by
 silently rewriting history: the **ADR-089–092 → ADR-090–093** branch-merge collision, and
 **ADR-018**, which two unrelated entries (mobile color tokens, SOS multi-channel fan-out) both

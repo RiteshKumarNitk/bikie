@@ -14,7 +14,13 @@ import UIKit
     if FirebaseApp.app() == nil {
       FirebaseApp.configure()
     }
-    return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+    let launched = super.application(application, didFinishLaunchingWithOptions: launchOptions)
+    // firebase_messaging is supposed to call this when it registers, but with the UIScene /
+    // implicit-engine setup it never did: no APNs callback fired, so no FCM token and no
+    // push_subscription row (verified on device, 2026-12-17). Requesting it here is harmless —
+    // it shows no prompt (permission is asked separately) and iOS dedupes repeat requests.
+    application.registerForRemoteNotifications()
+    return launched
   }
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
@@ -33,5 +39,22 @@ import UIKit
   ) {
     super.application(application, didRegisterForRemoteNotificationsWithDeviceToken: deviceToken)
     Messaging.messaging().setAPNSToken(deviceToken, type: .unknown)
+    // Native log lines (unlike Dart's print, these reach the device console in release builds).
+    NSLog("[Push][native] APNs token received (%d bytes)", deviceToken.count)
+    Messaging.messaging().token { token, error in
+      if let error = error {
+        NSLog("[Push][native] FCM token error: %@", error.localizedDescription)
+      } else {
+        NSLog("[Push][native] FCM token ok: %@…", String((token ?? "nil").prefix(12)))
+      }
+    }
+  }
+
+  override func application(
+    _ application: UIApplication,
+    didFailToRegisterForRemoteNotificationsWithError error: Error
+  ) {
+    super.application(application, didFailToRegisterForRemoteNotificationsWithError: error)
+    NSLog("[Push][native] APNs registration FAILED: %@", error.localizedDescription)
   }
 }
