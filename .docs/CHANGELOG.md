@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-22 — App Review rejection 2.1(a) for 12.0.4 (16): Service Provider demo access
+
+- Apple could not access a Service Provider account (the review notes only listed the Rider demo
+  number). No code change, no new build.
+- **Production data (run by the owner):** demo Service Provider `+919000000002` (`Partner`) set to
+  latitude 26.9124 / longitude 75.7873 (Jaipur), `isAvailable = true`, `isGeneralResponder = true`.
+  It was already APPROVED with an active partner membership; the demo Rider `+919000000001` already
+  had an active membership. Both logins verified by the owner on a device.
+- App Review Information to list both demo numbers + `TEST_OTP` (ADR-072) with per-role steps.
+
 ## 2026-12-17 — iOS push notifications working (ADR-105)
 
 Not committed, not deployed.
