@@ -65,6 +65,22 @@ what had actually shipped — that file's content is now merged into this matrix
 
 (Newest first — see `.docs/CHANGELOG.md` for full detail on each.)
 
+0. Fixed the real cause of "SOS sent successfully but nobody was notified" (ADR-110,
+   2026-12-23), on `app-release-fixes`: (1) a failed GPS capture could be "covered" by a typed
+   city and silently sent as `(0, 0)`, matching no real nearby recipient while still reporting
+   success — both clients now require a real GPS fix before `Send` is reachable at all; (2) the
+   SOS realtime broadcast leaked full PII (phone/email/exact GPS) to every authenticated `/api/sse`
+   connection, not just admins — the Chat screen already opens one of these for normal use; now
+   redacted per-connection via a new `SOSService.redactAlertForRealtimeViewer()`; (3) the realtime
+   broadcast ran before the real dispatch with no `.catch`, so a transient Redis failure there
+   could silently prevent nearby riders/Service Providers/emergency contacts from ever being
+   paged — reordered so dispatch always runs first and the broadcast is now best-effort only.
+   Also removed a 684MB JVM heap-dump file and three empty debug logs that had been accidentally
+   committed in this branch's prior commit, and added `*.hprof` to `apps/mobile/android/.gitignore`.
+   `pnpm -w run test` 767/767 (758 prior + 9 new), `tsc`/`next build` clean. Mobile: `flutter
+   analyze` clean, `flutter test` 1206/1206 (1204 prior + 2 new). Nothing exercised on a device,
+   deployed backend, or live Redis.
+
 0. Closed two gaps the item below (ADR-108) opened, plus one unrelated label bug (ADR-109,
    2026-12-22), on `app-release-fixes`, **not committed, not deployed**: (1) a Service Provider
    with an active membership could list, open-by-ID, or offer help on a RED/EMERGENCY alert
@@ -246,6 +262,10 @@ what had actually shipped — that file's content is now merged into this matrix
 
 ## Latest test results
 
+- 2026-12-23 (ADR-110, `app-release-fixes`): `vitest` 767/767 (758 prior + 9 new); `tsc --noEmit`
+  clean on `apps/web`, `@bikie/services`; `next build` green. Mobile: `flutter analyze` 0 issues;
+  `flutter test` 1206/1206 (1204 prior + 2 new). Nothing exercised on a device or deployed backend
+  or against a live Redis instance.
 - 2026-12-22 (ADR-109, `app-release-fixes`): `vitest` 758/758 (752 prior + 6 new); `tsc --noEmit`
   clean on `apps/web`, `@bikie/services`; `next build` green. Mobile: `flutter analyze` 0
   issues on touched files; `flutter test` 1204/1204 (1203 prior + 1 new). Nothing exercised on a

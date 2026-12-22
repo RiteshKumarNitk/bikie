@@ -1,5 +1,6 @@
 import { getSafetyLocationModule } from "./modules/safety-location/public";
 import type { AlertViewer } from "./modules/safety-location/application/sos.application";
+import { isPrivilegedViewer, redactAlertForViewer } from "./modules/safety-location/domain/pii-redaction";
 import type { RawSOSAlertDTO, SosLocationFilter } from "./modules/safety-location/ports";
 import type { SOSAlertDTO, SOSAlertCreateInput } from "@bikie/types";
 
@@ -78,5 +79,14 @@ export const SOSService = {
 
   async updateNotificationSettings(data: { pushEnabled?: boolean; smsEnabled?: boolean }, adminId: string) {
     return getSafetyLocationModule().ports.sosNotificationSettings.update(data, adminId);
+  },
+
+  /** ADR-045, applied at the realtime boundary — `POST /api/sos/alerts` broadcasts the raw,
+   * unredacted alert (so the reporter's own admin/self view and dispatch stay correct), but the
+   * SSE route fans that same event out to every connected, authenticated client regardless of
+   * role or membership. This redacts it per-recipient right before it's emitted over SSE, same
+   * rule `getActiveAlerts`/`getAlertById` already apply at the REST boundary. */
+  redactAlertForRealtimeViewer(alert: SOSAlertDTO, viewer: { userId: string; isAdmin: boolean }): SOSAlertDTO {
+    return redactAlertForViewer(alert, isPrivilegedViewer(alert, viewer));
   },
 };

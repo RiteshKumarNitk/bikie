@@ -70,15 +70,21 @@ export async function POST(request: Request) {
   const alert = await SOSService.createAlert(session.user.id, parsed.data);
   const profileWarning = await SOSService.getProfileWarning(session.user.id);
 
-  // Broadcast to all connected clients (admin live feed + SSE subscribers)
-  await RealtimeService.publishGlobal("sos_alert", alert);
-
   // Fan-out: SMS + WhatsApp + email (+ in-app/push) to nearby riders, same-city service
   // providers, the reporter's emergency contacts, and optional emergency-services numbers.
-  // Degrades to [SMS|WHATSAPP|EMAIL][DEV] console logs when live credentials are unset.
+  // Degrades to [SMS|WHATSAPP|EMAIL][DEV] console logs when live credentials are unset. Runs
+  // before the realtime broadcast below and is never allowed to depend on it succeeding — this
+  // is the actual notification path; the broadcast is just a live-feed convenience.
   const dispatch = await SOSDispatchService.fanOut(alert).catch((err) => {
     console.error("[SOS][DISPATCH] failed", err);
     return null;
+  });
+
+  // Broadcast to all connected clients (admin live feed + SSE subscribers). Best-effort only —
+  // a Redis failure here must never abort the response or block the real dispatch above, which
+  // has already run by this point regardless of what happens next.
+  await RealtimeService.publishGlobal("sos_alert", alert).catch((err) => {
+    console.error("[SOS][BROADCAST] failed", err);
   });
 
   return NextResponse.json({

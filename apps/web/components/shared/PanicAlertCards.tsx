@@ -280,15 +280,16 @@ export function PanicAlertCards({
 
   function getLocation() {
     if (!navigator.geolocation) {
-      setLocError("Geolocation isn't supported on this device — enter your city instead.");
+      setLocError("Geolocation isn't supported on this device — SOS can't be sent without it.");
       return;
     }
+    setLocError(null);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         setLocation({ lat: pos.coords.latitude, lng: pos.coords.longitude });
         setLocError(null);
       },
-      () => setLocError("Couldn't get your location — enter your city instead."),
+      () => setLocError("Couldn't get your location. Check that location access is on, then retry."),
     );
   }
 
@@ -311,8 +312,12 @@ export function PanicAlertCards({
 
   async function handleSend() {
     if (!openKind || !category) return;
-    if (!location && !city.trim()) {
-      setSendError("Share your location or enter your city.");
+    // A real GPS fix is required — there is no safe fallback coordinate. Sending with a
+    // fabricated (0, 0) ("null island") used to silently pass validation and the nearby-rider/
+    // Service Provider radius search would then never match anyone real, while the UI still
+    // reported "sent successfully". The typed city below is kept as optional context only.
+    if (!location) {
+      setSendError("We need your location to send an SOS. Please retry or enable location access.");
       return;
     }
     setSending(true);
@@ -324,8 +329,8 @@ export function PanicAlertCards({
         body: JSON.stringify({
           type: category.type,
           description: `${openKind === "RED" ? "Red Alert" : "Amber Alert"} — ${category.label}`,
-          latitude: location?.lat ?? 0,
-          longitude: location?.lng ?? 0,
+          latitude: location.lat,
+          longitude: location.lng,
           city: city.trim() || "Unknown",
         }),
       });
@@ -499,7 +504,17 @@ export function PanicAlertCards({
 
                 {locError && (
                   <div className="mt-4 text-left">
-                    <label className="text-xs font-medium text-foreground/60">Your city</label>
+                    <div className="rounded-xl bg-red-500/10 px-4 py-3 text-sm text-red-400">{locError}</div>
+                    <button
+                      type="button"
+                      onClick={getLocation}
+                      className="mt-2 text-sm font-medium text-accent hover:underline"
+                    >
+                      Retry location
+                    </button>
+                    <label className="mt-3 block text-xs font-medium text-foreground/60">
+                      Your city (optional context — not a substitute for location)
+                    </label>
                     <input
                       type="text"
                       value={city}
@@ -507,7 +522,6 @@ export function PanicAlertCards({
                       placeholder="e.g. Goa, Manali"
                       className="mt-1 w-full rounded-xl border border-foreground/15 bg-transparent px-4 py-2.5 text-sm outline-none transition-colors focus:border-accent focus:ring-1 focus:ring-accent/30"
                     />
-                    <p className="mt-1 text-xs text-foreground/40">{locError}</p>
                   </div>
                 )}
                 {!locError && !location && (
@@ -527,7 +541,7 @@ export function PanicAlertCards({
                   <button
                     type="button"
                     onClick={handleSend}
-                    disabled={sending || !category}
+                    disabled={sending || !category || !location}
                     className={`rounded-full px-6 py-2.5 text-sm font-semibold text-white transition-colors disabled:opacity-50 ${theme.button}`}
                   >
                     {sending ? "Sending…" : openKind === "RED" ? "Yes, Send Alert Now" : "Send Amber Alert"}

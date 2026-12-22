@@ -1,5 +1,47 @@
 # Changelog
 
+## 2026-12-23 — "SOS sent successfully" lied: fake (0,0) coordinate, SSE PII leak, Redis-blocked dispatch (ADR-110)
+
+Branch `app-release-fixes`. The owner reported sending a test SOS (from a free-trial Rider and a
+free-trial Service Provider account) that showed "sent successfully" but triggered no
+notification. Re-reading this branch's own code directly (not trusting a pasted audit written
+against a different branch) confirmed three real, independent bugs on that exact path:
+
+1. **No fallback coordinate, ever.** Web (`PanicAlertCards.tsx`) and mobile
+   (`send_sos_sheet.dart`) both let a failed GPS capture be "covered" by a typed city, sending
+   `latitude/longitude: 0` — a real point in the Gulf of Guinea that the nearby-recipient radius
+   search matches nobody against, while the UI still reported success. `Send` is now disabled on
+   both clients until a real GPS fix exists; the city field is optional context only, never a
+   coordinate substitute. No migration — `latitude`/`longitude` stay required in
+   `sosAlertCreateSchema`.
+2. **The SOS broadcast leaked full PII to every signed-in user, not just admins.**
+   `GET /api/sse`'s `global` channel is drained into *every* authenticated connection (the Chat
+   screen's `useSSE()` already opens one for normal use) with zero role/membership check, and
+   `POST /api/sos/alerts` pushes the alert onto it **unredacted** — phone, email, exact GPS. Added
+   `SOSService.redactAlertForRealtimeViewer()` (wraps the existing ADR-045
+   `isPrivilegedViewer`/`redactAlertForViewer`); the SSE route now redacts every `sos_alert` event
+   per-connection before emitting it — full detail only for the reporter, the assigned helper, or
+   an admin.
+3. **An unguarded Redis call, run before the real dispatch, could silently cancel it.**
+   `RealtimeService.publishGlobal(...)` was awaited with no `.catch` and ran **before**
+   `SOSDispatchService.fanOut(...)` (the call that actually pages nearby riders/Service
+   Providers/emergency contacts) — a transient Redis failure there threw out of the whole handler
+   before `fanOut` ever ran, even though the alert row was already committed. Reordered so
+   `fanOut` always runs first, and wrapped the broadcast in its own `.catch` so it can only ever
+   fail silently, never block or pre-empt real dispatch.
+
+New tests: `send_sos_sheet_test.dart` (Send disabled without a GPS fix; sends the real coordinates
+once captured), `apps/web/app/api/sos/alerts/route.test.ts` (dispatch runs before the broadcast;
+dispatch survives a broadcast failure), `apps/web/app/api/sse/route.test.ts` (redacted for an
+unrelated viewer; full detail for the reporter/admin), `packages/services/src/sos.service.test.ts`
+(the new facade method's four cases). `pnpm -w run test` 767/767 (758 prior + 9 new); `tsc
+--noEmit` clean on `apps/web`/`packages/services`; `next build` green. Mobile: `flutter analyze`
+clean; `flutter test` 1206/1206 (1204 prior + 2 new). See ADR-110 for full detail. Nothing
+exercised on a real device, a deployed backend, or a live Redis instance — only unit/widget-level
+mocks. Also removed a 684MB JVM heap-dump file (`apps/mobile/android/java_pid17276.hprof`) and
+three empty debug-log files that had been accidentally committed in this branch's prior commit —
+added `*.hprof` to `apps/mobile/android/.gitignore` to prevent recurrence.
+
 ## 2026-12-22 — Rider "Be Findable" banner subtitle now matches Partner's wording
 
 Branch `app-release-fixes`, not committed, not deployed. Owner-requested text-only tweak: the

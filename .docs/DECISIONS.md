@@ -5671,3 +5671,99 @@ new, the findability-label regression test). `tsc --noEmit` clean on `apps/web`/
 `packages/services`, `next build` succeeds, `flutter analyze` clean on every touched file. Nothing
 exercised on a real device or a deployed backend. The `20261214000000_membership_offers`
 migration remains unapplied to any shared database, unrelated to this ADR.
+
+## ADR-110: "SOS sent successfully" lied — a fake (0,0) coordinate, a PII leak over SSE, and a Redis call that could silently swallow real dispatch
+
+**Status:** Accepted (2026-12-23).
+
+**Context.** The owner reported that an SOS sent from both a Rider and a Service Provider test
+account (each on a free 3-month grant) showed "sent successfully" but no SOS push/notification
+ever arrived. Reading `app-release-fixes` directly (not a different, unrelated branch's prior
+audit, which was independently re-verified against this branch's actual code rather than trusted
+as-is) confirmed three real, independent bugs, all reachable from this exact symptom:
+
+1. **A failed GPS capture could still "succeed" by sending `(0, 0)`.** Web's `PanicAlertCards.tsx`
+   and mobile's `send_sos_sheet.dart` both let the user type a city as a *substitute* for a GPS
+   fix, then sent `latitude: location?.lat ?? 0, longitude: location?.lng ?? 0` (web) /
+   `latitude: _lat ?? 0, longitude: _lng ?? 0` (mobile) when no fix existed. `(0, 0)` ("null
+   island") is a real point in the Gulf of Guinea — the nearby-rider/Service-Provider radius
+   search then matches nobody real, while the UI still reports success with no indication
+   anything is wrong.
+2. **The SOS broadcast leaked full PII to every signed-in user, not just admins watching the live
+   feed.** `apps/web/app/api/sse/route.ts`'s `GET` only checked for *any* authenticated session —
+   not role, not membership, not proximity — before draining the `global` Redis broadcast channel
+   verbatim into that connection's stream. `POST /api/sos/alerts` pushes the **raw**, unredacted
+   alert (name, phone, email, exact GPS) onto that same channel. The channel isn't admin-only:
+   `ChatArea.tsx`'s `useSSE()` hook already opens an `/api/sse` connection for ordinary chat
+   notifications, so any Rider or Service Provider with the Chat screen open received every other
+   user's raw SOS PII the instant it fired — trivially readable via DevTools or a one-line
+   `new EventSource('/api/sse').addEventListener('sos_alert', console.log)`, with no special
+   access needed. This breaks ADR-045's redaction rule, which the REST endpoints
+   (`getActiveAlerts`/`getAlertById`) already enforce correctly — the realtime path was simply
+   never wired into it.
+3. **An unguarded Redis call, run before the real dispatch, could silently cancel it.**
+   `POST /api/sos/alerts` called `await RealtimeService.publishGlobal("sos_alert", alert)` (no
+   `.catch`) **before** `SOSDispatchService.fanOut(alert).catch(...)` — the actual call that pages
+   nearby riders/Service Providers/emergency contacts. If the broadcast's underlying
+   `redis.rpush`/`ltrim`/`expire` calls threw for any reason (a live but transiently failing or
+   misconfigured Upstash instance — the no-op path only triggers when the env vars are entirely
+   unset), the whole `POST` handler would throw before `fanOut` ever ran, while the alert row was
+   already committed to the database one line earlier. Net effect: the request could still return
+   an error to a confused user, or — depending on exactly where the throw landed relative to the
+   response — leave an alert that looks sent but reached nobody, with no record of why.
+
+**Decision.**
+- **No fabricated coordinate, ever.** Both clients now require a real GPS fix before `Send` is
+  enabled at all; the typed city is optional descriptive context only, never a coordinate
+  substitute. Web: `PanicAlertCards.tsx`'s `handleSend()` returns an error if `!location`
+  ([PanicAlertCards.tsx:319](apps/web/components/shared/PanicAlertCards.tsx#L319)); the render
+  section replaced the old "type your city" fallback with a "Retry location" action; the Send
+  button is `disabled={sending || !category || !location}`
+  ([PanicAlertCards.tsx:544](apps/web/components/shared/PanicAlertCards.tsx#L544)). Mobile:
+  `send_sos_sheet.dart`'s `_handleSend()` requires `_lat != null && _lng != null`
+  ([send_sos_sheet.dart:170](apps/mobile/lib/features/sos/presentation/send_sos_sheet.dart#L170)),
+  reusing the widget's already-existing "Try again"/"Open Settings" retry UI rather than building
+  a new one; the Send button adds `|| lat == null` to its disabled condition
+  ([send_sos_sheet.dart:454](apps/mobile/lib/features/sos/presentation/send_sos_sheet.dart#L454)).
+  Deliberately **no Prisma migration** — `latitude`/`longitude` stay required in
+  `sosAlertCreateSchema`; the fix is "never let the client send a fake value," not "make the field
+  optional," which would also need a PostGIS-query change and owner-approval-gated schema work for
+  no real benefit.
+- **Redact at the realtime emit boundary, per connection.** Added
+  `SOSService.redactAlertForRealtimeViewer(alert, viewer)`
+  ([sos.service.ts](packages/services/src/sos.service.ts)), a thin wrapper around the existing
+  `isPrivilegedViewer`/`redactAlertForViewer` (ADR-045) the REST routes already use.
+  `apps/web/app/api/sse/route.ts`'s drain loop now calls it for every `sos_alert` event before
+  emitting ([route.ts:50-51](apps/web/app/api/sse/route.ts#L50-L51)), using that connection's own
+  `userId`/`isAdmin` — full detail for the reporter, the assigned helper, or an admin; everyone
+  else gets phone/email/exact-location/address nulled, same as the REST endpoints. The broadcast
+  itself still carries the raw alert (unchanged) — redaction happens once, per viewer, right
+  before the bytes leave the server, not by trying to maintain multiple pre-redacted copies of one
+  shared Redis list.
+- **Real dispatch can never be pre-empted by the broadcast.** Reordered
+  `apps/web/app/api/sos/alerts/route.ts`'s `POST` handler so `SOSDispatchService.fanOut(alert)`
+  (already wrapped in `.catch`) runs **before**
+  [RealtimeService.publishGlobal(...)](apps/web/app/api/sos/alerts/route.ts#L86), and wrapped the
+  broadcast in its own `.catch` that only logs. A Redis failure on the broadcast now degrades the
+  admin live feed/SSE convenience silently; it can no longer affect, delay, or abort the actual
+  notification path or the HTTP response.
+
+**Consequences.** `pnpm -w run test` 767/767 (758 prior + 9 new: 2 mobile-equivalent-logic web
+tests are covered by the disabled-button/no-fallback code path itself, no web component test
+harness exists in this repo to add one to — see below; 2 new `apps/web/app/api/sos/alerts/
+route.test.ts` cases for dispatch-before-broadcast and dispatch-survives-broadcast-failure; 3 new
+`apps/web/app/api/sse/route.test.ts` cases for redacted/reporter/admin SSE viewers; 4 new
+`packages/services/src/sos.service.test.ts` cases for the new facade method). Mobile: `flutter
+analyze` clean, `flutter test` 1206/1206 (1204 prior + 2 new, `send_sos_sheet_test.dart`'s
+disabled-until-GPS and sends-real-coordinates cases). `tsc --noEmit` clean on `apps/web`/
+`packages/services`, `next build` succeeds. **Deliberately not added:** a React Testing
+Library-style test for `PanicAlertCards.tsx` itself — no component-level test exists anywhere in
+`apps/web/components` today, and introducing that harness (jsdom, `navigator.geolocation`
+mocking) for one component would be a new, unestablished test-layer convention, out of proportion
+for this fix; the equivalent logic is covered on mobile instead, where that convention (fake
+`GeolocatorPlatform`) already exists (`location_fix_test.dart`). Nothing in this ADR was exercised
+on a real device, a deployed backend, or against a live Redis instance — only unit/widget-level
+mocks. The reported "no SOS notification arrived" symptom most directly implicates bug 1 (the
+"sent successfully" UI was confirmed shown); bugs 2 and 3 are real, independently-confirmed
+issues on the same code path, fixed together per explicit instruction, not newly discovered from
+the owner's own test run.

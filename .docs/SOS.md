@@ -93,17 +93,39 @@ sequenceDiagram
   end
   API->>SOS: createAlert (severity server-derived from type)
   SOS-->>API: raw, unredacted alert
-  API->>RT: publishGlobal sos_alert
   par
     API->>Fan: fanOut(alert) — emergency contacts + optional emergency-services number
     API->>Esc: seedEscalation(alert) — tier-1 nearby riders (community-first if any share a group)<br/>+ eligible Service Providers at the same starting radius, Amber alerts only (ADR-047/064)
   end
+  API->>RT: publishGlobal sos_alert (best-effort, .catch'd)
   API-->>UI: { alert, dispatch, profileWarning }
 ```
 
 `dispatch`/`profileWarning` report what actually happened — real per-channel `sent/attempted`
 counts and a distinct "nobody reached" state, never a fixed "sent via SMS/WhatsApp/email"
 sentence (ADR-030).
+
+**ADR-110 (2026-12-23) reordered this diagram and fixed two more bugs on this same path, all
+found from the symptom "SOS shows 'sent successfully' but nobody is notified":**
+1. `publishGlobal` used to run **before** `fanOut`/`seedEscalation`, awaited with no `.catch` — a
+   transient Redis failure there threw out of the whole handler before the real dispatch ever
+   ran, even though `createAlert` had already committed the row one step earlier. It now runs
+   last, wrapped in its own `.catch`, and can never again block or pre-empt the real dispatch.
+2. `publishGlobal`'s payload is the **raw**, unredacted alert, and the SSE route (`GET
+   /api/sse`) used to drain the `global` channel into *every* authenticated connection verbatim
+   — not just admins watching the live feed. `ChatArea.tsx`'s `useSSE()` hook already opens one
+   of these connections for ordinary chat notifications, so any logged-in Rider/Service Provider
+   received every other user's full SOS PII (name, phone, email, exact GPS) the moment it fired.
+   `GET /api/sse` now calls `SOSService.redactAlertForRealtimeViewer(alert, viewer)` (a thin
+   wrapper around the existing ADR-045 `isPrivilegedViewer`/`redactAlertForViewer`) per
+   connection before emitting a `sos_alert` event — full detail only for the reporter, the
+   assigned helper, or an admin.
+3. Separately (client-side, not shown in this diagram): both web and mobile used to let a failed
+   GPS capture fall back to `latitude: 0, longitude: 0` if the Rider typed a city instead — a
+   real point in the Gulf of Guinea that the nearby-recipient radius search would never match,
+   while the UI still reported success. `Send` is now disabled client-side until a real GPS fix
+   exists; the city field is optional context only. No schema/migration change —
+   `latitude`/`longitude` stay required on this same `JSON type, lat, lng, city` payload above.
 
 ---
 

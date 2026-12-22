@@ -300,7 +300,15 @@ is believed to be silently rejected by MSG91 for that specific recipient group (
 `phoneNumber`, not `phone`, is the authoritative field for SMS recipient lookup (a real bug fixed
 in ADR-080); location strings sent in SMS are built with a bounded `describeShortLocation` helper
 specifically to avoid MSG91 DLT Pause Code 211 content-mismatch rejections (ADR-087) — don't
-revert to an unbounded location string in any new SMS template.
+revert to an unbounded location string in any new SMS template. **(ADR-110, 2026-12-23)** both
+clients now require a real GPS fix before `Send` is reachable at all — a failed capture can no
+longer be silently substituted with `(0, 0)` or a typed city, which previously still reported
+"sent successfully" while matching no real nearby recipient; the `sos_alert` realtime broadcast
+(admin live feed + `/api/sse`) is now redacted per-connection (ADR-045) before it reaches a
+non-privileged viewer — it was previously sent raw to every authenticated SSE connection, not
+just admins; and the real notification dispatch (`SOSDispatchService.fanOut`) now always runs
+before, and independently of, the best-effort realtime broadcast, so a transient Redis failure on
+the latter can never again silently prevent the former.
 
 **Integration dependencies**: MSG91 Flow API (`v5/flow`, `MSG91_SOS_FLOW_TEMPLATE_ID`) for the
 current live SOS SMS path (ADR-088); the older `sendsms`/`DLT_TE_ID` v2 path still exists in code
@@ -309,8 +317,8 @@ for any map rendering involved in dispatch review.
 
 **Related ADRs**: 016, 018 (SOS half of the duplicate number — see `.docs/DECISIONS.md`), 020,
 028-030, 033, 036, 038, 042, 044, 045, 047, 048, 052, 059-061, 063, 064, 066, 077, 079, 080, 083-
-088, 090, 096, 108, 109. For the full route table, PII-redaction table, and provider table, see
-`.docs/SOS.md`, which this section intentionally does not duplicate in full.
+088, 090, 096, 108, 109, 110. For the full route table, PII-redaction table, and provider table,
+see `.docs/SOS.md`, which this section intentionally does not duplicate in full.
 
 ---
 

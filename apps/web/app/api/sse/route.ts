@@ -1,5 +1,6 @@
 import { getServerSession } from "@/lib/get-session";
-import { RealtimeService } from "@bikie/services";
+import { RealtimeService, SOSService } from "@bikie/services";
+import type { SOSAlertDTO } from "@bikie/types";
 
 const DRAIN_INTERVAL_MS = 2000;
 const HEARTBEAT_INTERVAL_MS = 30000;
@@ -41,7 +42,15 @@ export async function GET() {
           adminEvents = admin.events;
         }
         for (const { event, data } of [...inboxEvents, ...global.events, ...adminEvents]) {
-          emit(event, data);
+          // ADR-045 — the `global` broadcast channel is fanned out to every authenticated
+          // connection (any Rider/Service Provider with the Chat screen open included, not just
+          // admins watching the SOS feed), so a raw `sos_alert` payload must be redacted
+          // per-viewer here, the same rule the REST endpoints already enforce.
+          const payload =
+            event === "sos_alert"
+              ? SOSService.redactAlertForRealtimeViewer(data as SOSAlertDTO, { userId, isAdmin })
+              : data;
+          emit(event, payload);
         }
       }, DRAIN_INTERVAL_MS);
 
