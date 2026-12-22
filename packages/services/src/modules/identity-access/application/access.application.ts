@@ -116,6 +116,17 @@ export function createAccessApplication(ports: IdentityAccessPorts) {
      * full `evaluatePartnerCapability`: category/availability/capacity matching for the "accept"
      * action is layered separately by `SOSSessionService.offerHelp`'s `requireAvailableAndCapacity`
      * option, not this baseline gate.
+     *
+     * ADR-108 (2026-12-22): the Rider branch no longer checks membership at all — *responding* to
+     * an SOS (view an alert, offer help, decline, withdraw an offer, participate in the assistance
+     * session) is free for any logged-in, non-restricted Rider. This was a deliberate fix for a
+     * gap ADR-107 opened: Be Findable/SOS dispatch (`findNearbyAroundPoint`) never filtered Riders
+     * by membership, so a membership-less Rider could already be paged for an alert — this just
+     * lets them actually act on it instead of being refused afterward. *Sending* an alert
+     * (`POST /api/sos/alerts`) is unaffected — it calls `evaluateMembership`/`requireMembership()`
+     * directly, a separate gate this function never touches. Service Provider handling below is
+     * unchanged: still requires an approved, non-suspended profile and an active Partner
+     * membership, exactly as before.
      */
     async evaluateSosAccess(session: SessionSnapshot | null | undefined): Promise<AccessDecision> {
       const sessionDecision = evaluateSession(session);
@@ -130,8 +141,7 @@ export function createAccessApplication(ports: IdentityAccessPorts) {
         );
         return activePartnerMembership ? ALLOWED : denied("MEMBERSHIP_REQUIRED");
       }
-      const active = await ports.membership.hasActiveMembership(session!.userId);
-      return active ? ALLOWED : denied("MEMBERSHIP_REQUIRED");
+      return ALLOWED;
     },
   };
 }

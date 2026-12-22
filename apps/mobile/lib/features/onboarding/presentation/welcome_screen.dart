@@ -13,9 +13,10 @@ const _splashBottom = Color(0xEB1A1960); // rgba(26,25,96,.92)
 const _amber = Color(0xFFFFAA00);
 
 /// `/welcome` — mirrors the web page of the same name (`apps/web/app/welcome/page.tsx`): pick
-/// Rider or Service Provider, then always continue to `/login` (per ADR-014, not a dedicated
-/// signup step — `/login` already offers a "no account? sign up" fallback once a phone number
-/// turns out not to exist).
+/// Rider or Service Provider, then continue to `/signup` (ADR-106, superseding ADR-014's
+/// `/welcome` → `/login` routing — a fresh install's default path is creating an account, not
+/// signing into one; the "Already have an account? Log in" link below remains the way back for
+/// a returning user).
 class WelcomeScreen extends ConsumerWidget {
   const WelcomeScreen({super.key});
 
@@ -76,7 +77,7 @@ class WelcomeScreen extends ConsumerWidget {
                           ctaLabel: 'Join as Rider',
                           onTap: () {
                             ref.read(selectedRoleProvider.notifier).state = 'RIDER';
-                            context.go('/login');
+                            context.go('/signup');
                           },
                         ),
                         const SizedBox(height: 14),
@@ -89,7 +90,7 @@ class WelcomeScreen extends ConsumerWidget {
                           ctaLabel: 'Join as Service Provider',
                           onTap: () {
                             ref.read(selectedRoleProvider.notifier).state = 'SERVICE_PROVIDER';
-                            context.go('/login');
+                            context.go('/signup');
                           },
                         ),
                         const SizedBox(height: 20),

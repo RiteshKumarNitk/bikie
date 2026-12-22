@@ -3,19 +3,21 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/location/location_fix.dart';
 import '../../../../core/network/api_exception.dart';
-import '../../../membership/domain/membership_providers.dart';
 import '../../../nearby_riders/domain/nearby_riders_providers.dart';
 import '../../../nearby_riders/domain/rider_findability_service.dart';
 import '../../../nearby_riders/domain/rider_location_permission.dart';
-import '../../../../core/router/guarded_navigation.dart';
 
 /// The "🟢 FINDABLE / ⚫ NOT FINDABLE" toggle — Rider's exact counterpart to
 /// `PartnerAvailabilityBanner`: same persistent-in-`AppShell` placement (every Rider tab, not just
-/// Home), same locked-state-when-no-membership pattern, same row layout/switch/spinner. The two
-/// states `PartnerAvailabilityBanner` doesn't have — "needs location permission" and the
-/// loading-before-first-fetch guard — are Rider-specific (SOS discoverability depends on a live
-/// GPS fix in a way Service Provider availability never did) and are folded into this same banner
-/// rather than a second, separate toggle anywhere else.
+/// Home), same row layout/switch/spinner. The two states `PartnerAvailabilityBanner` doesn't
+/// have — "needs location permission" and the loading-before-first-fetch guard — are
+/// Rider-specific (SOS discoverability depends on a live GPS fix in a way Service Provider
+/// availability never did) and are folded into this same banner rather than a second, separate
+/// toggle anywhere else.
+///
+/// ADR-107: Be Findable is no longer gated behind an active membership — it's available to any
+/// signed-in Rider. ADR-108 later extended this to SOS participation itself: a Rider can now
+/// view/respond to an SOS alert for free too — only *sending* one still requires membership.
 class RiderFindabilityBanner extends ConsumerStatefulWidget {
   const RiderFindabilityBanner({super.key});
 
@@ -72,46 +74,6 @@ class _RiderFindabilityBannerState extends ConsumerState<RiderFindabilityBanner>
 
   @override
   Widget build(BuildContext context) {
-    final membershipAsync = ref.watch(activeMembershipProvider);
-    // Fail open while loading/on error rather than flashing a locked state that then flips —
-    // mirrors PartnerAvailabilityBanner exactly; the backend's own membership gate on
-    // PUT /api/rider-location/consent is the actual enforcement regardless of what this shows.
-    final membershipActive = membershipAsync.maybeWhen(data: (m) => m != null, orElse: () => true);
-
-    if (!membershipActive) {
-      return Material(
-        color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.05),
-        child: InkWell(
-          onTap: () => context.pushGuarded('/membership'),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            child: Row(
-              children: [
-                const Text('🔒', style: TextStyle(fontSize: 14)),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'NOT FINDABLE',
-                        style: Theme.of(context).textTheme.labelMedium?.copyWith(fontWeight: FontWeight.bold),
-                      ),
-                      Text(
-                        'Activate ₹149/year membership to be findable',
-                        style: Theme.of(context).textTheme.labelSmall,
-                      ),
-                    ],
-                  ),
-                ),
-                const Icon(Icons.chevron_right, size: 18),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
-
     final sharingAsync = ref.watch(sharingEnabledProvider);
     final enabled = sharingAsync.valueOrNull ?? false;
     // Never render a resolved on/off state from the loading/false default — mirrors
@@ -142,7 +104,12 @@ class _RiderFindabilityBannerState extends ConsumerState<RiderFindabilityBanner>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    isLoading ? 'CHECKING…' : (needsPermission ? 'FINDABLE' : (enabled ? 'FINDABLE' : 'NOT FINDABLE')),
+                    isLoading
+                        // needsPermission means the saved preference is on but the OS permission
+                        // isn't — the Rider is NOT actually discoverable, so the label must say so
+                        // even though the error color/"Fix" affordance below already hint at it.
+                        ? 'CHECKING…'
+                        : (needsPermission ? 'NOT FINDABLE' : (enabled ? 'FINDABLE' : 'NOT FINDABLE')),
                     style: Theme.of(context).textTheme.labelMedium?.copyWith(fontWeight: FontWeight.bold, color: color),
                   ),
                   Text(
@@ -150,9 +117,12 @@ class _RiderFindabilityBannerState extends ConsumerState<RiderFindabilityBanner>
                         ? 'Checking your saved setting…'
                         : (needsPermission
                             ? 'Location permission is off — tap Fix to restore it.'
+                            // Matches PartnerAvailabilityBanner's wording for its equivalent
+                            // ON/OFF subtitle ("Receiving nearby assistance requests" / "You
+                            // won't receive SOS requests") — same toggle, same phrasing.
                             : (enabled
-                                ? 'Nearby Riders are alerted if you send an SOS, and you if they do.'
-                                : "You won't be alerted or alert others for nearby SOS.")),
+                                ? 'Receiving nearby assistance requests'
+                                : "You won't receive nearby SOS requests")),
                     style: Theme.of(context).textTheme.labelSmall,
                   ),
                 ],

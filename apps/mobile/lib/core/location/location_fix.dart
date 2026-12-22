@@ -88,6 +88,24 @@ Future<LocationFixResult> getLocationFix({bool requestPermission = true}) async 
   }
 }
 
+/// Re-checks services/permission state *without* requesting permission or fetching a position —
+/// for classifying why a [getLocationFix] call already returned a null/failed result, so the UI
+/// can show the real reason on an explicit retry tap. Never throws, mirrors [getLocationFix]'s
+/// own "any other platform error → unavailable" contract.
+Future<LocationFailure> classifyLocationFailure() async {
+  try {
+    if (!await Geolocator.isLocationServiceEnabled()) return LocationFailure.servicesOff;
+    final permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.deniedForever) return LocationFailure.blocked;
+    if (permission == LocationPermission.denied || permission == LocationPermission.unableToDetermine) {
+      return LocationFailure.denied;
+    }
+    return LocationFailure.timeout;
+  } catch (_) {
+    return LocationFailure.unavailable;
+  }
+}
+
 /// Opens the right Settings screen for [failure]. iOS has no public deep link to the device-wide
 /// Location Services switch, so there both cases open BIKIE's own page in the Settings app.
 Future<void> openLocationSettingsFor(LocationFailure failure) async {

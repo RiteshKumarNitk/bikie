@@ -76,15 +76,6 @@ class SosScreen extends ConsumerWidget {
               onAction: () => _shareLocation(context, ref),
             );
           }
-          if (error is ApiException && error.isMembershipRequired) {
-            return EmptyState(
-              icon: Icons.workspace_premium_outlined,
-              title: 'Membership required',
-              message: error.message,
-              actionLabel: 'View membership plans',
-              onAction: () => context.pushGuarded('/membership'),
-            );
-          }
           return EmptyState(
             icon: Icons.error_outline,
             title: "Couldn't load SOS alerts",

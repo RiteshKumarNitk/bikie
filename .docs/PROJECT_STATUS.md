@@ -65,6 +65,51 @@ what had actually shipped — that file's content is now merged into this matrix
 
 (Newest first — see `.docs/CHANGELOG.md` for full detail on each.)
 
+0. Closed two gaps the item below (ADR-108) opened, plus one unrelated label bug (ADR-109,
+   2026-12-22), on `app-release-fixes`, **not committed, not deployed**: (1) a Service Provider
+   with an active membership could list, open-by-ID, or offer help on a RED/EMERGENCY alert
+   through the general `/api/sos/alerts`/`[id]`/`offer` routes, violating ADR-064 — fixed with a
+   severity+ownership check in `sos.application.ts`/`session.application.ts` (Riders/admins/the
+   alert's own reporter unaffected); (2) a free Rider assigned as the SOS helper couldn't
+   `resolve` an alert, and a reporter whose membership lapsed mid-SOS couldn't `cancel`/`resolve`/
+   review-or-accept-or-reject offers on their own already-sent alert — both were route-gate bugs
+   (`requireMembership()`), not service bugs (the ownership checks inside `resolveAlert`/
+   `cancelAlert`/`listOffers`/`acceptOffer`/`rejectOffer` were already correct); fixed by swapping
+   those five routes to `requireSosAccess()`, same pattern ADR-108 already used elsewhere; (3)
+   `rider_findability_banner.dart`'s "FINDABLE" label incorrectly showed when location permission
+   was off (preference on, OS permission revoked) — ported as a single hunk from the pending,
+   unrelated `master` stash (`stash@{0}`, left intact). Backend: `pnpm -w run test` 758/758 (752
+   prior + 6 new), `tsc`/`next build` clean. Mobile: `flutter analyze` clean, `flutter test`
+   1204/1204 (1203 prior + 1 new). Nothing exercised on a device or deployed backend.
+
+0. Riders can view/respond to SOS for free; sending stays paid (ADR-108, 2026-12-22), on
+   `app-release-fixes`, **not committed, not deployed**. Closes the gap the item below opened:
+   `evaluateSosAccess()`'s Rider branch no longer checks membership at all — any logged-in,
+   non-restricted Rider can view an alert, browse nearby ones (`GET /api/sos/alerts` moved from
+   `requireMembership()` to `requireSosAccess()`), offer help, decline, withdraw an offer, and
+   participate in the session/chat/status updates, all for free. `POST /api/sos/alerts` (sending)
+   and every reporter-side action on your own alert are unaffected and still require membership.
+   Service Provider participation is unaffected either way. Also removed two now-stale
+   membership-upsell UIs on this path: a dead branch in mobile's `sos_screen.dart`, and
+   `apps/web/app/(main)/dashboard/sos/page.tsx`'s full-page `isMember` block (replaced with
+   `PanicAlertCards`'s own built-in gate for the New Alert tab only, mirroring
+   `PanicButtonSection.tsx`'s existing pattern). New tests in `identity-access.test.ts` cover: free
+   Rider allowed, restricted account denied, Service Provider without membership still denied,
+   and a free Rider can respond but still cannot send. All tests pass, `next build`/`tsc` clean,
+   nothing exercised on a device/real backend.
+
+0. Four mobile/backend fixes on `app-release-fixes` (ADR-106/107, 2026-12-22), **not committed,
+   not deployed**: `/welcome` now defaults to Sign-up (was Login); Be Findable
+   (`/api/rider-location/consent`, the ping route, `/sos-opt-out`) no longer requires a Rider
+   membership, only login — `requireRiderSession()` replaces `requireMembership()`, still blocks
+   Service Provider accounts; a new one-time Rider-only "turn on Be Findable" prompt
+   (`BeFindablePromptGate`); the Service Provider "Use current location" button now shows the real
+   failure reason + "Open Settings" on an explicit tap. All tests pass (mobile + backend), `next
+   build` succeeds, nothing exercised on a device/real backend. **Opened a gap, fixed by the item
+   above**: SOS dispatch (`findNearbyAroundPoint`) never filtered Riders by membership, which was
+   harmless while `consent` itself required membership; once it didn't, a membership-less Rider
+   could be paged for an SOS alert and then refused when trying to view/respond to it.
+
 0. Membership offers & campaigns M1 (ADR-103, FEATURES §15) and admin bike categories / bike +
    booking oversight, on `app-release-fixes`, **not committed to master, not deployed, migration
    `20261214000000_membership_offers` not applied anywhere shared**. Before going live: set
@@ -201,6 +246,10 @@ what had actually shipped — that file's content is now merged into this matrix
 
 ## Latest test results
 
+- 2026-12-22 (ADR-109, `app-release-fixes`): `vitest` 758/758 (752 prior + 6 new); `tsc --noEmit`
+  clean on `apps/web`, `@bikie/services`; `next build` green. Mobile: `flutter analyze` 0
+  issues on touched files; `flutter test` 1204/1204 (1203 prior + 1 new). Nothing exercised on a
+  device or deployed backend.
 - Backend: `vitest` 610/611 (1 pre-existing, date-dependent failure, not a regression); `tsc
   --noEmit` clean across `apps/web`, `@bikie/services`, `@bikie/database`, `@bikie/types`,
   `@bikie/validation`, `@bikie/auth`; `next build` green; `web lint` 0 new issues.

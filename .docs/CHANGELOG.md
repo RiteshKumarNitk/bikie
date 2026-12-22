@@ -1,5 +1,219 @@
 # Changelog
 
+## 2026-12-22 — Rider "Be Findable" banner subtitle now matches Partner's wording
+
+Branch `app-release-fixes`, not committed, not deployed. Owner-requested text-only tweak: the
+Rider findability toggle's ON/OFF subtitle (`rider_findability_banner.dart`) now reads "Receiving
+nearby assistance requests" / "You won't receive nearby SOS requests" — the same phrasing
+`PartnerAvailabilityBanner` already uses for its equivalent toggle — instead of the previous
+Rider-specific wording ("Nearby Riders are alerted if you send an SOS, and you if they do." /
+"You won't be alerted or alert others for nearby SOS."). No behavior change — the label
+(FINDABLE/NOT FINDABLE), color, switch, and permission-fix flow are all unchanged. `flutter
+analyze` clean, `flutter test` 3/3 on this widget's test file.
+
+## 2026-12-22 — Close two gaps ADR-108 opened, plus an unrelated label bug (ADR-109)
+
+Branch `app-release-fixes`, not committed, not deployed.
+
+An audit of the previous entry (ADR-108) asked two targeted questions, plus one unrelated mobile
+bug report, before any code changed:
+
+1. **Can a Service Provider with an active membership list, open-by-ID, or offer help on a RED/
+   EMERGENCY alert?** ADR-064 says never — confirmed **yes, this was possible, on all three**:
+   - `GET /api/sos/alerts` — `SOSService.getActiveAlerts` had no severity filter, so a Service
+     Provider's general browse list included RED alerts (newly reachable by this account type
+     since ADR-108 moved this route onto `requireSosAccess()`).
+   - `GET /api/sos/alerts/[id]` — same gap (`getAlertById`), reachable by direct ID even before
+     ADR-108 (that route was already on `requireSosAccess()`).
+   - `POST /api/sos/alerts/[id]/offer` — `offerHelp`'s only category check,
+     `partnerMatchesAlertType`, has no RED-type entries, so it falls through to
+     `isGeneralResponder` for every RED alert type; a general-responder partner's offer was never
+     blocked anywhere in the write path.
+   - **Fix:** extended `AlertViewer` (`sos.application.ts`) with `isServiceProvider: boolean`, and
+     added `isRedAlertHiddenFromServiceProvider(alert, viewer)` — true for a Service Provider
+     viewer who is neither an admin nor the alert's own reporter, on a RED/EMERGENCY alert.
+     `getActiveAlerts` filters it out; `getAlertById` returns `null` (surfaces as the route's
+     existing `404`, not a distinct error, so existence isn't confirmed to an ineligible viewer).
+     `offerHelp` (`session.application.ts`) gained a direct `deriveSeverity(alert.type) ===
+     "EMERGENCY"` check inside its `requireAvailableAndCapacity` branch, returning `FORBIDDEN`.
+     Riders, admins, and a Service Provider's own self-reported alert are unaffected (offering on
+     your own alert was already blocked regardless, by the pre-existing `alert.userId ===
+     responderId` check). `declineAlert`/`withdrawOffer` deliberately left unchanged — out of the
+     three audited questions, and unreachable through the UI once `getAlertById` is blocked.
+2. **Can a free Rider assigned as the SOS helper use every action the app shows them, including
+   `resolve`? Can a sender whose membership expires mid-SOS still view offers, accept/reject,
+   cancel, and resolve it?** Confirmed **no, for both** — but a route-gate bug, not a service bug:
+   `SOSService.resolveAlert`/`cancelAlert` and `SOSSessionService.listOffers`/`acceptOffer`/
+   `rejectOffer` already enforce the correct reporter-or-assigned-helper-or-admin (resolve) /
+   reporter-or-admin (the other four) ownership internally, with no membership check inside any of
+   them — `resolve/route.ts`, `cancel/route.ts`, `offers/route.ts` (GET), `offers/[offerId]/
+   accept/route.ts`, and `offers/[offerId]/reject/route.ts` were simply still gated by
+   `requireMembership()`. **Fix:** swapped all five to `requireSosAccess()`, the same pattern
+   ADR-108 already used for the list/detail/offer/decline/withdraw/session routes. Grants no new
+   role capability — a helper still cannot cancel or review/accept/reject offers (only `resolve`,
+   which `resolveAlert` already allowed them). `mine`, `rating`, and `sos/partners` are unaffected.
+3. **Mobile label bug** (unrelated, found while re-reading `rider_findability_banner.dart` for
+   this work): the bold "FINDABLE" label still showed when the sharing preference was on but the
+   OS location permission had since been revoked (`needsPermission` true) — the subtitle/color
+   already correctly flagged the problem, but the label contradicted them. **Fix:** ported a
+   single hunk from the pending, unrelated `master` stash (`stash@{0}`, "Phase C mobile bug
+   fixes") — `needsPermission` now renders `'NOT FINDABLE'`. The stash itself was left intact
+   (not applied/dropped) for its other, unrelated fixes to be resumed separately later.
+- **Tests added**: `safety-location.test.ts` — a general-responder Service Provider with active
+  membership/availability cannot offer help on a RED/EMERGENCY alert (`FORBIDDEN`, zero
+  `createOffer` calls). `safety-location.e2e.test.ts` — a RED/EMERGENCY alert is hidden from a
+  Service Provider viewer via both `getActiveAlerts` and `getAlertById`, but visible to that same
+  alert's own reporter, to an admin, and to an ordinary Rider. New
+  `apps/web/app/api/sos/alerts/[id]/resolve/route.test.ts` (this repo's first route-handler-level
+  test for an SOS route, added because this specific gap lived entirely at the route-gate choice,
+  invisible to any service-layer test) — a free Rider assigned as helper can resolve; a reporter
+  whose membership has since lapsed can resolve their own alert; unauthenticated gets `401`;
+  `FORBIDDEN` from the service surfaces as `403`. `rider_findability_banner_test.dart` — sharing
+  on with permission revoked shows `'NOT FINDABLE'` and a Fix button, not `'FINDABLE'`/a Switch.
+- **Docs**: added ADR-109 (`.docs/DECISIONS.md`), with an inline superseded-note on ADR-108's
+  "Sending an alert stays membership-only" bullet for the five routes that changed. Updated
+  `.docs/FEATURES.md` §5, `.docs/API.md`'s SOS section (route table rows + intro, including the
+  previously-missing `cancel` row), and `.docs/SOS.md` (§7 route table + two new prose notes).
+  `.docs/PROJECT_STATUS.md`: new dated "Active tasks" entry and a new "Latest test results" line.
+- **Results**: `pnpm -w run test` 758/758 (752 prior + 6 new); `tsc --noEmit` clean on `apps/web`/
+  `packages/services`; `next build` succeeds. `flutter analyze` clean on every touched file;
+  `flutter test` 1204/1204 (1203 prior + 1 new). Nothing exercised on a real device or a deployed
+  backend. The `20261214000000_membership_offers` migration remains unapplied to any shared
+  database, unrelated to this entry.
+
+## 2026-12-22 — Riders view/respond to SOS for free; sending stays paid (ADR-108)
+
+Branch `app-release-fixes`, not committed, not deployed.
+
+- **Fixes the contradiction the previous entry (ADR-106/107) opened**: a membership-less Rider
+  could be paged for an SOS alert (push/SMS/WhatsApp/email, consuming one of its 10 SMS slots) via
+  `findNearbyAroundPoint`, which has never filtered by Rider membership, and then be refused with
+  `403 MEMBERSHIP_REQUIRED` when trying to actually view or act on it.
+- **`evaluateSosAccess()`'s Rider branch no longer checks membership**
+  (`packages/services/src/modules/identity-access/application/access.application.ts`) — any
+  logged-in, non-restricted Rider is allowed outright. This one shared gate covers alert detail,
+  offer, decline, withdraw-offer, and session view/status all at once — no per-route change
+  needed beyond it. Service Provider handling is completely unchanged: still requires an approved,
+  non-suspended profile and an active Partner membership.
+- **`GET /api/sos/alerts`** (browsing nearby alerts, not just the by-id detail route) swapped from
+  `requireMembership()` to `requireSosAccess()` — it was the one route on this path ADR-107 had
+  missed. `POST /api/sos/alerts` (sending) is unaffected, still `requireMembership()`. Every
+  reporter-side action on your own already-sent alert (`cancel`, `resolve`, offers list/accept/
+  reject, `mine`, post-completion `rating`, `sos/partners`) is unchanged and still
+  membership-gated — consistent, since reaching any of those already implies the caller paid to
+  send the alert.
+- **Removed two now-stale membership-upsell UIs** found while checking the whole path (notification
+  → alert detail → offer → acceptance → chat → status updates → completion): a dead
+  `isMembershipRequired` branch in mobile's `sos_screen.dart` (the Rider SOS tab could never hit
+  it again), and `apps/web/app/(main)/dashboard/sos/page.tsx`'s full-page client-side `isMember`
+  block, which gated the entire page — including browsing/responding — behind one
+  `/api/membership/active` check, duplicating and now contradicting the server gate. Replaced with
+  a real `PanicGateState` passed to `PanicAlertCards` (mirroring `PanicButtonSection.tsx`'s
+  existing pattern) so only the New Alert tab shows its own built-in "membership required" card;
+  Active Alerts always renders; the separate Nearby Help places lookup (ADR-016, unrelated, still
+  paid) keeps its own upsell, scoped to just that tab now instead of the whole page.
+- **Tests added** in `identity-access.test.ts` (`packages/services`): a membership-less Rider is
+  allowed by `evaluateSosAccess` with zero membership-lookup calls; a restricted
+  (`ACCOUNT_RESTRICTED`)/unauthenticated session is still denied before any membership question;
+  admin bypasses; a Service Provider with no active Partner membership, or no/`SUSPENDED` profile,
+  is still denied exactly as before; a Service Provider with an active membership is allowed; and
+  one test directly contrasting `evaluateSosAccess` (allowed) vs `evaluateMembership` (denied) for
+  the same membership-less Rider session, proving responding and sending stay on separate gates.
+- **Verified:** `pnpm -w run test` 752/752 (7 new); `tsc --noEmit` clean on `apps/web`; `next
+  build` succeeds. Not tested end-to-end on a device or a real deployed backend.
+- **Docs:** added ADR-108 to `.docs/DECISIONS.md` (marking ADR-107's "Not changed" bullet and
+  decision paragraph partially superseded); updated `.docs/FEATURES.md` §5 (SOS), `.docs/API.md`
+  (the SOS Emergency section header + the `/api/sos/alerts` route row + the Nearby Riders section),
+  and `.docs/SOS.md`'s "Rider dispatch has no membership filter" note to reflect the gap is closed;
+  updated `.docs/PROJECT_STATUS.md` (moved the now-resolved "Known bugs" entry here, added this
+  entry to Active tasks).
+
+## 2026-12-22 — Four mobile/backend fixes: signup-default, Be Findable un-gated, location prompt, SP location errors (ADR-106/107)
+
+Branch `app-release-fixes`, not committed, not deployed.
+
+- **Default screen (ADR-106).** `/welcome`'s two role cards now route to `/signup` instead of
+  `/login` — a fresh install previously defaulted to the login screen, with signup buried behind a
+  link inside it. "Already have an account? Log in" is unchanged. `selectedRoleProvider` is set
+  before navigation in both cases, so `signup_screen.dart` still preselects the chosen role.
+- **Be Findable membership gate removed (ADR-107).** Three routes
+  (`PUT /api/rider-location`, `/consent`, `/sos-opt-out`) swapped `requireMembership()` for a new
+  `requireRiderSession()` (`apps/web/lib/require-role.ts`) — login required, membership not, but
+  still rejects a Service Provider account (so an SP can't newly populate `rider_location` and
+  leak into Rider SOS search). `rider_findability_banner.dart`'s locked "Activate ₹149/year
+  membership" row was deleted — the toggle now always renders for a signed-in Rider. SOS
+  participation itself (`requireSosAccess()`) is untouched and remains membership-gated. Swept the
+  rest of the app for "Be Findable sold as a membership perk" copy — found none beyond the deleted
+  banner text.
+- **One-time post-signup location prompt.** New `BeFindablePromptGate`
+  (`apps/mobile/lib/core/widgets/be_findable_prompt.dart`), mirroring `NotificationPermissionGate`,
+  wired into `AppShell`. Rider-only, fires at most once per account ever (a flat
+  `AppPreferences.hasShownBeFindablePrompt` flag, not a re-prompt interval), skips entirely if
+  sharing is already on. Explains the feature with an "Enable" button; never turns sharing on
+  without that explicit tap — uses the same `RiderFindabilityService.enable()` the Home banner's
+  switch already calls.
+- **Service Provider "Use current location" button.** Added `classifyLocationFailure()`
+  (`core/location/location_fix.dart`) and wired it into `location_picker_field.dart`'s `_locate()`
+  — on an explicit tap that fails, shows the real reason (GPS off / permission denied / permission
+  blocked / timeout) via the existing `showLocationFailure()`, with an "Open Settings" action where
+  relevant. Deliberately gated to `!automatic` — applying it to the silent auto-locate-on-mount
+  path broke `partner_onboarding_location_test.dart`'s GPS-denied test (no Geolocator mock on that
+  path); gating to the tap fixed it while keeping the auto-locate path silent as before.
+- **ADRs:** added ADR-106 (signup-default) and ADR-107 (Be Findable membership-gate removal) to
+  `.docs/DECISIONS.md`; marked the relevant bullets of ADR-014 and ADR-016 superseded in place.
+- **Tests:** `flutter analyze` clean on every touched/added mobile file;
+  `partner_onboarding_location_test.dart` (13 tests) and `location_picker_field_test.dart` all
+  pass; rewrote `rider_findability_banner_test.dart` (membership-locked-state test removed, no
+  longer applicable) — 2/2 pass; new `be_findable_prompt_test.dart` — 5/5 pass; updated
+  `app_shell_back_button_test.dart` with a `sharingEnabledProvider` stub (unrelated to what that
+  file tests) — 4/4 pass, plus `app_shell_test.dart` 6/6. Backend: `tsc --noEmit` clean on
+  `apps/web`; `pnpm -w run test` 745/745 (no regressions); `next build` succeeds.
+- **Not tested:** none of this was exercised end-to-end on a device or against a real deployed
+  backend — see the per-item "what to test on your phone" list reported alongside this entry.
+- **Migration check (requested, not run).** Confirmed from `apps/web/.env`'s own
+  `BETTER_AUTH_URL`/`NEXT_PUBLIC_APP_URL` (both `http://localhost:3000`, vs. production's
+  `https://bikie.app`) that the configured Neon database is the local-dev one, not production.
+  `prisma migrate status` against it still fails with `P1001` — root-caused to this sandbox's local
+  DNS resolver refusing to resolve the Neon hostname (confirmed alive via `nslookup` against
+  8.8.8.8), not a dead database — so actual applied-vs-pending status per the live DB remains
+  unverifiable from here. File-level review of every migration under
+  `packages/database/prisma/migrations/` found only three with destructive SQL (`DROP COLUMN`),
+  all dated 2026-07/08, long predating and unrelated to this work. The newest migration,
+  `20261214000000_membership_offers` (2026-12-14), remains purely additive, as already documented
+  in the 2026-12-22 offers audit entry below — still not applied anywhere.
+
+## 2026-12-22 — Free-months (offers/M1) audit: access parity confirmed, build was broken
+
+Branch `app-release-fixes`, not committed, not deployed.
+
+- **Audit scope.** Checked every place a free membership (trial / launch offer / promo / campaign /
+  Super-Admin grant) could be treated differently from a paid one: offer claim/grant/extend/revoke
+  (`offer.repository.ts`), every membership-gated access check (`identity-access` module's
+  `evaluateMembership`/`evaluateSosAccess`/`evaluatePartnerCapability`, the Rider "Be Findable"
+  consent gate, SOS participation, bike visibility, the one-active-membership purchase/stacking
+  guard in both `MembershipService.startSubscription` and `PartnerMembershipService.startSubscription`),
+  and both mobile clients' UI (`membership_subscription_display.dart` /
+  `partner_subscription_display.dart` hiding the Auto-Renewal/Razorpay card for a free row,
+  `MembershipOffersSection`'s post-claim provider invalidation). Every one of these already reads
+  the same generic `status === 'ACTIVE' && endDate >= now()` check with no `source`/Razorpay-specific
+  filter — **no free-vs-paid access discrepancy found anywhere in the existing M1 code.**
+- **What was actually broken: the feature didn't build.** `packages/database`'s generated Prisma
+  client predated the ADR-103 migration (`Offer`/`OfferRedemption` models, the 8 new columns on
+  `user_membership`/`partner_membership`) — `tsc --noEmit` failed in `packages/database` and
+  `packages/services`, and `apps/web`'s `next build` would have failed on `/admin/offers/[id]`.
+  Separately, `qrcode` (declared in `apps/web/package.json`, present in the lockfile) was never
+  actually installed into `node_modules`, a second independent build blocker on the same admin
+  page. Fixed by running `prisma generate` (codegen only, touches no database) and `pnpm install`
+  at the workspace root — no source change, no migration change.
+- **Verified after the fix.** `tsc --noEmit` clean on `packages/database`, `packages/services`,
+  `apps/web`; `next build` succeeds (including `/admin/offers`, `/admin/offers/[id]`,
+  `/admin/free-memberships`); `pnpm -w run test` 745/745; `flutter analyze` clean on
+  `features/offers`, `features/membership`, `features/partner_membership`; `flutter test` on those
+  three feature dirs 37/37. The `20261214000000_membership_offers` migration itself is unchanged
+  and **still not applied to any shared database** — nothing here was run against a real DB.
+- **Not tested:** end-to-end on a device or against a real deployed environment (the migration
+  isn't live anywhere yet, so there is nothing live to exercise).
+
 ## 2026-12-17 — iOS push notifications working (ADR-105)
 
 Not committed, not deployed.

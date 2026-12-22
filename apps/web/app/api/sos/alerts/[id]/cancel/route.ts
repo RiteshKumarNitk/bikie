@@ -1,14 +1,18 @@
 import { NextResponse } from "next/server";
 import { SOSService } from "@bikie/services";
 import { sosAlertCancelSchema } from "@bikie/validation";
-import { requireMembership } from "@/lib/require-role";
+import { requireSosAccess } from "@/lib/require-role";
 
 /** §28 of the master product spec — the reporter (or an admin) cancels an SOS while it's being
  * dispatched. Backend-side it stops further dispatch, expires outstanding offers, ends an
  * assigned helper's active session if one exists, notifies everyone mid-response, and records
- * the SOS_CANCELLED timeline event. */
+ * the SOS_CANCELLED timeline event.
+ *
+ * `requireSosAccess`, not `requireMembership` (ADR-109) — `SOSService.cancelAlert` already
+ * enforces reporter-or-admin ownership itself, so this only needed to stop blocking a reporter
+ * whose membership lapses while their own SOS is still open. */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const { session, error } = await requireMembership();
+  const { session, error } = await requireSosAccess();
   if (error) return error;
 
   const { id } = await params;

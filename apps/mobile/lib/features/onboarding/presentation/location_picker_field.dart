@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
+import '../../../core/location/location_fix.dart';
 import '../../../core/widgets/osm_attribution.dart';
 
 /// Map location picker (ADR-036) — mirrors the web's `LocationPicker.tsx`. Uses `flutter_map` +
@@ -198,6 +199,12 @@ class _ConfirmLocationPickerState extends State<_ConfirmLocationPicker> {
       return;
     }
     setState(() => _status = _LocateStatus.unavailable);
+    // Only on an explicit tap — the silent auto-locate-on-mount must never surface a SnackBar,
+    // and calling this on that unmocked path hangs the onboarding widget tests.
+    if (!automatic && mounted) {
+      final failure = await classifyLocationFailure();
+      if (mounted) showLocationFailure(context, failure);
+    }
     // No saved location and no GPS: open near the typed city rather than all of India, but leave
     // the actual choice to the user.
     if (automatic && widget.resolveFallbackCenter != null) {

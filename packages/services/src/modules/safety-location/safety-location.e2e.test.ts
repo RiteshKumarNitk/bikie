@@ -469,24 +469,45 @@ describe("SOS end-to-end (ADR-045)", () => {
     const fake = createFakePorts({ userId: "rider-reporter", latitude: 12.9, longitude: 77.6 });
     const module = buildModule(fake.ports);
 
-    const bystanderView = await module.sos.getAlertById("alert-1", { userId: "bystander", isAdmin: false });
+    const bystanderView = await module.sos.getAlertById("alert-1", { userId: "bystander", isAdmin: false, isServiceProvider: false });
     expect(bystanderView).toMatchObject({ userPhone: null, userEmail: null, latitude: null, longitude: null });
 
-    const reporterView = await module.sos.getAlertById("alert-1", { userId: "rider-reporter", isAdmin: false });
+    const reporterView = await module.sos.getAlertById("alert-1", { userId: "rider-reporter", isAdmin: false, isServiceProvider: false });
     expect(reporterView).toMatchObject({ userEmail: "rider@example.com", latitude: 12.9, longitude: 77.6 });
 
-    const adminView = await module.sos.getAlertById("alert-1", { userId: "admin-1", isAdmin: true });
+    const adminView = await module.sos.getAlertById("alert-1", { userId: "admin-1", isAdmin: true, isServiceProvider: false });
     expect(adminView).toMatchObject({ userEmail: "rider@example.com", latitude: 12.9, longitude: 77.6 });
 
     const offer = await module.session.offerHelp("alert-1", "helper-1");
     if (!offer.ok) throw new Error("unreachable");
     await module.session.acceptOffer("alert-1", offer.offer.id, "rider-reporter", false);
 
-    const helperViewAfterAssignment = await module.sos.getAlertById("alert-1", { userId: "helper-1", isAdmin: false });
+    const helperViewAfterAssignment = await module.sos.getAlertById("alert-1", { userId: "helper-1", isAdmin: false, isServiceProvider: false });
     expect(helperViewAfterAssignment).toMatchObject({ userEmail: "rider@example.com", latitude: 12.9, longitude: 77.6 });
 
-    const stillBystander = await module.sos.getAlertById("alert-1", { userId: "someone-else", isAdmin: false });
+    const stillBystander = await module.sos.getAlertById("alert-1", { userId: "someone-else", isAdmin: false, isServiceProvider: false });
     expect(stillBystander).toMatchObject({ userPhone: null, userEmail: null, latitude: null, longitude: null });
+  });
+
+  it("ADR-064: a RED/EMERGENCY alert is hidden from a Service Provider through both the list and the detail-by-ID read — unless it's their own, or they're an admin", async () => {
+    // sampleAlert()'s default type is ACCIDENT, a RED/EMERGENCY type.
+    const fake = createFakePorts({ userId: "rider-reporter" });
+    const module = buildModule(fake.ports);
+
+    const spViewer = { userId: "sp-1", isAdmin: false, isServiceProvider: true };
+    const riderViewer = { userId: "bystander", isAdmin: false, isServiceProvider: false };
+    const adminSpViewer = { userId: "admin-1", isAdmin: true, isServiceProvider: true };
+    const selfReportingSpViewer = { userId: "rider-reporter", isAdmin: false, isServiceProvider: true };
+
+    expect(await module.sos.getActiveAlerts(undefined, spViewer)).toHaveLength(0);
+    expect(await module.sos.getActiveAlerts(undefined, riderViewer)).toHaveLength(1);
+    expect(await module.sos.getActiveAlerts(undefined, adminSpViewer)).toHaveLength(1);
+    expect(await module.sos.getActiveAlerts(undefined, selfReportingSpViewer)).toHaveLength(1);
+
+    expect(await module.sos.getAlertById("alert-1", spViewer)).toBeNull();
+    expect(await module.sos.getAlertById("alert-1", riderViewer)).not.toBeNull();
+    expect(await module.sos.getAlertById("alert-1", adminSpViewer)).not.toBeNull();
+    expect(await module.sos.getAlertById("alert-1", selfReportingSpViewer)).not.toBeNull();
   });
 
   it("SOS completion: the full offer → accept → arrive → in-progress → completed → rated lifecycle transitions correctly", async () => {

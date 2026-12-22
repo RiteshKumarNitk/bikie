@@ -1718,6 +1718,37 @@ describe("session application — offer/accept/reject", () => {
     expect(result).toEqual({ ok: false, reason: "NOT_VERIFIED" });
     expect(createOffer).not.toHaveBeenCalled();
   });
+
+  it("ADR-064: a general-responder Service Provider cannot offer help on a RED/EMERGENCY alert, even with an active membership and availability", async () => {
+    const createOffer = vi.fn();
+    const module = createSafetyLocationModule({
+      ...emptyRepos({
+        // ACCIDENT (sampleAlert's default type) has no dedicated partner-type mapping, so
+        // partnerMatchesAlertType falls through to isGeneralResponder — this is exactly the gap:
+        // without a severity check, a general responder would otherwise match and offer.
+        sosAlerts: { ...emptyRepos().sosAlerts, getAlertById: vi.fn(async () => sampleAlert({ userId: "reporter-1", type: "ACCIDENT" })) } as any,
+        sosOffers: { ...emptyRepos().sosOffers, createOffer } as any,
+        partnerDispatch: {
+          ...emptyRepos().partnerDispatch,
+          getEligibilityFields: vi.fn(async () => ({
+            providerId: "partner-general",
+            verificationStatus: "APPROVED",
+            isAvailable: true,
+            isGeneralResponder: true,
+            type: "MECHANIC",
+          })),
+          hasActivePartnerMembership: vi.fn(async () => true),
+        } as any,
+      }),
+      communications: fakeCommunications(),
+    });
+
+    const result = await module.session.offerHelp("alert-1", "general-provider", undefined, undefined, {
+      requireAvailableAndCapacity: true,
+    });
+    expect(result).toEqual({ ok: false, reason: "FORBIDDEN" });
+    expect(createOffer).not.toHaveBeenCalled();
+  });
 });
 
 describe("escalation application — tier advancement", () => {

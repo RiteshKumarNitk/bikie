@@ -256,6 +256,8 @@ Per explicit user confirmation ("I just want onboarding from this"), only the on
   "no account yet? sign up" fallback), so a role is chosen *and then* the visitor authenticates
   before seeing any dashboard content. Anonymous marketing-site browsing without picking a role
   is unaffected (the role cookie is separate from being logged in).
+  > **Superseded by ADR-106** (2026-12-22): both `/welcome` role cards now route to `/signup`,
+  > not `/login` — see ADR-106 below.
 
 ## ADR-015: Name moves from the OTP signup step to the onboarding/partner-onboarding form; Panic UI becomes modal-based and moves above the Hero
 Per a third reference doc (a full rider-registration mockup) plus explicit user instructions:
@@ -331,6 +333,9 @@ reasoning still holds and was re-confirmed against a competing stack proposal):
   `cron/sos-resolve`) flips `sharingEnabled` off after 30 minutes of no fix, so opting in doesn't
   silently assert consent at the DB level forever after the client stops reporting. Gated behind
   `requireMembership()`, matching the existing SOS "membership perk" precedent.
+  > **Superseded by ADR-107** (2026-12-22): the membership gate on findability/location-sharing
+  > (`PUT /api/rider-location`, `/consent`, `/sos-opt-out`) was removed — see ADR-107 below.
+  > Reporting/responding to an SOS alert itself remains membership-gated, unaffected.
 - **Google Places "Nearby Help"** (petrol pump/mechanic/hospital), a new tab on the existing SOS
   dashboard page (`/dashboard/sos`) rather than a new page ? reuses the same
   `navigator.geolocation` capture pattern already in `PanicAlertCards.tsx`. Calls the newer
@@ -5472,3 +5477,197 @@ physical iPhone: token registered (`push_subscription.platform = IOS`) and a tes
   SOS/ride/chat, 5 otherwise. `interruption-level: time-sensitive` is not set — needs Apple's Time
   Sensitive entitlement, not requested.
 
+## ADR-106: `/welcome` defaults a fresh install to Sign-up, not Log-in
+
+**Status:** Accepted (2026-12-22). Supersedes ADR-014's `/welcome` → `/login` bullet.
+
+**Decision.** A fresh install's two role cards (`I'm a Rider` / `Service Provider`) on
+`apps/mobile/lib/features/onboarding/presentation/welcome_screen.dart` now route to `/signup`
+instead of `/login`. Reasoning: the overwhelmingly common first action after installing the app
+is creating an account, not signing into an existing one — defaulting to `/login` meant every new
+user had to find and tap the "Sign up" link buried inside the login screen before they could even
+start onboarding. The third, separate link ("Already have an account? Log in") is unchanged and
+still routes to `/login` — a returning user's path is untouched. `selectedRoleProvider` is set
+identically before either navigation, so `signup_screen.dart` still preselects the chosen role
+exactly as `login_screen.dart` did. No web-side change — `apps/web/app/welcome/page.tsx` is a
+visually-mirrored but functionally separate flow, out of scope here; not part of this request.
+
+## ADR-107: Be Findable (Rider location sharing) is no longer gated behind a membership
+
+**Status:** Accepted (2026-12-22). Supersedes ADR-016's "Gated behind `requireMembership()`,
+matching the existing SOS 'membership perk' precedent" bullet.
+
+**Decision.** Riders no longer need an active membership to use Be Findable — location sharing
+and the "receive SOS alerts" preference are now available to any authenticated Rider. Reporting or
+responding to an SOS alert itself (`requireSosAccess()`, `evaluateSosAccess`, `/api/sos/**`) is
+unaffected and remains membership-gated — "being findable" and "participating in SOS" are
+different asks, and only the former was in scope for this change.
+> **Partially superseded by ADR-108** (2026-12-22): this ADR's own fix opened a gap — SOS
+> dispatch never filtered Riders by membership either, so once Be Findable itself needed no
+> membership, a membership-less Rider could be paged for an alert and then refused when trying to
+> respond. ADR-108 resolves it by making *responding* free too; *sending* an alert stays
+> membership-only, unchanged.
+- **Server:** `requireMembership()` was swapped for a new `requireRiderSession()`
+  (`apps/web/lib/require-role.ts`) on all three `/api/rider-location/**` routes (`route.ts` —
+  location ping; `consent/route.ts` — the sharing toggle; `sos-opt-out/route.ts` — the separate
+  "receive SOS alerts" preference, ADR-045). `requireRiderSession()` keeps the login check
+  (`requireSession()`/`evaluateSession()`) but drops the membership read entirely, while still
+  rejecting a Service Provider account via `isServiceProviderAccountType()` — removing membership
+  without that account-type check would have let a Service Provider account newly populate its own
+  `rider_location` row and leak into Rider-to-Rider SOS search, which was never the intent.
+- **Mobile:** the locked "🔒 NOT FINDABLE / Activate ₹149/year membership" branch in
+  `rider_findability_banner.dart` was deleted outright — the toggle now always renders for a
+  signed-in Rider, with no membership read in that widget at all.
+- **New one-time prompt:** since the toggle is no longer forced in front of every Rider via the
+  membership upsell, a separate one-time explainer (`apps/mobile/lib/core/widgets/be_findable_prompt.dart`,
+  `BeFindablePromptGate`, wired into `AppShell` alongside `NotificationPermissionGate`) now offers
+  Be Findable once per account, Rider-only, with an explicit "Enable" button — mirrors
+  `NotificationPermissionGate`'s shape but is a true one-time flag
+  (`AppPreferences.hasShownBeFindablePrompt`), not a re-prompt-interval timestamp, and never fires
+  if sharing is already on. It never turns sharing on by itself — only the Rider's own tap does,
+  via the same `RiderFindabilityService.enable()` the Home banner's switch already uses.
+- **Not changed:** no plan/pricing data, no Razorpay webhook/replay behavior, and — *at the time
+  this ADR shipped* — no change to `evaluateSosAccess`/`requireSosAccess()`. **Superseded by
+  ADR-108** (2026-12-22): Rider SOS participation (viewing/responding) is no longer
+  membership-based either; Service Provider participation is unaffected.
+
+## ADR-108: Riders view/respond to SOS for free — only sending stays membership-gated
+
+**Status:** Accepted (2026-12-22). Partially supersedes ADR-107's "Not changed" bullet and its
+decision paragraph above.
+
+**Decision.** ADR-107 removed the membership requirement for Be Findable (location
+sharing/dispatch eligibility) but deliberately left SOS *participation* (`evaluateSosAccess()`)
+membership-gated for Riders — reasonable at the time, but it created a live contradiction: SOS
+dispatch (`findNearbyAroundPoint`) has never filtered Riders by membership, only by
+`sharingEnabled`/`receiveSosAlerts`/freshness/radius, so once Be Findable itself needed no
+membership, a Rider with no active membership could be selected into the dispatch pool, receive a
+push/SMS/WhatsApp/email page for a nearby SOS alert (consuming one of its 10 SMS slots), and then
+be refused with `403 MEMBERSHIP_REQUIRED` the moment they tried to actually view or act on it.
+Resolved by extending the free-for-Riders principle to cover *responding*, not just *being found*:
+- **`evaluateSosAccess()`'s Rider branch no longer checks membership at all**
+  (`packages/services/src/modules/identity-access/application/access.application.ts`) — any
+  logged-in, non-restricted Rider is `ALLOWED` outright. Session/`ACCOUNT_RESTRICTED` checks are
+  unchanged and still run first. The Service Provider branch is completely untouched — still
+  requires an approved, non-suspended profile and an active Partner membership, exactly as before.
+- **Sending an alert stays membership-only, unchanged** — `POST /api/sos/alerts` calls
+  `requireMembership()`/`evaluateMembership()` directly, a separate gate this ADR never touches.
+  Every other reporter-side action on an already-sent alert (`cancel`, `resolve`, listing/
+  accepting/rejecting offers on *your own* alert, `mine`, the post-completion `rating`, and
+  `sos/partners`) also still calls `requireMembership()` directly and is unaffected — consistent,
+  since reaching any of those already implies the caller paid to send the alert in the first
+  place. <!-- Superseded by ADR-109 (2026-12-22) for `cancel`/`resolve`/offers list/accept/reject
+  specifically: those five still read `requireMembership()` as described, but that turned out to
+  wrongly deny the alert's own assigned helper (if membership-less) or its sender (if their
+  membership lapses after sending, while the SOS is still open) — ADR-109 swaps those five to
+  `requireSosAccess()`. `mine`, `rating`, and `sos/partners` are unaffected and still exactly as
+  described here. -->
+
+- **`GET /api/sos/alerts`** (the nearby-alerts *browse* list, not just the by-id detail route)
+  was swapped from `requireMembership()` to `requireSosAccess()` — browsing to find an alert to
+  respond to is part of the same free-for-Riders path as opening one directly; it was the one
+  route on this path still missed by ADR-107.
+- **Mobile:** removed a now-dead membership-upsell branch in `sos_screen.dart` (the Rider SOS
+  tab's error state) that could never fire again.
+- **Web:** `apps/web/app/(main)/dashboard/sos/page.tsx` previously blocked its *entire* page —
+  the New Alert form, the Active Alerts browse/respond list, and the separate Nearby Help places
+  lookup — behind one client-side `isMember` check hitting `/api/membership/active`, duplicating
+  (and now contradicting) the server gate. Replaced with: the Active Alerts tab always renders
+  (no membership check); the New Alert tab passes a real `PanicGateState` to `PanicAlertCards`
+  (mirroring `PanicButtonSection.tsx`'s existing pattern) so it shows its own built-in
+  "membership-required" card instead of a full-page block; the Nearby Help tab keeps its own
+  membership upsell, unchanged (ADR-016 — a different, still-paid feature, out of scope here).
+- **Not changed:** Nearby Help/Places (ADR-016) and `GET /api/riders/nearby` (the social "browse
+  nearby riders" screen) both remain membership-gated — this ADR covers SOS participation only.
+
+## ADR-109: Closing ADR-108's two residual gaps — RED alerts reaching Service Providers, and a free helper/lapsed sender unable to close out their own SOS
+
+**Status:** Accepted (2026-12-22). Partially supersedes ADR-108's "Sending an alert stays
+membership-only, unchanged" bullet (see the inline note there).
+
+**Context.** ADR-108 made SOS *participation* free for Riders by widening `requireSosAccess()`'s
+reach, including swapping `GET /api/sos/alerts` (the browse list) onto it. A follow-up audit asked
+two targeted questions about what that widening, plus pre-existing routes already on
+`requireSosAccess()`, actually allows:
+
+1. **Can a Service Provider with an active membership list, open-by-ID, or offer help on a RED/
+   EMERGENCY alert?** ADR-064 says they never should — RED alerts are excluded from Service
+   Provider dispatch (`resolveServiceProviders`) and from their own "Nearby Requests" browse list
+   (`listNearbyOpenRequests`) entirely. Confirmed **yes, this was possible** — three ways:
+   - `GET /api/sos/alerts` (`requireSosAccess()` since ADR-108) → `SOSService.getActiveAlerts`
+     had no severity filter of its own, so a Service Provider's general browse list included RED
+     alerts.
+   - `GET /api/sos/alerts/[id]` (already on `requireSosAccess()` before ADR-108) →
+     `SOSService.getAlertById` had the same gap — a RED alert's ID alone (e.g. a forwarded link)
+     was enough to open it.
+   - `POST /api/sos/alerts/[id]/offer` (already on `requireSosAccess()` before ADR-108) →
+     `SOSSessionService.offerHelp`'s `requireAvailableAndCapacity` branch has no severity check at
+     all; its only category check, `partnerMatchesAlertType`
+     (`domain/partner-mapping.ts`), has no RED-type entries in `TYPE_BY_ALERT_TYPE`
+     (ACCIDENT/MEDICAL/LIFE_THREATENING all fall through to `isGeneralResponder`), so a
+     general-responder partner's offer on a RED alert was never blocked anywhere in the write
+     path.
+2. **Can a free Rider assigned as the SOS helper use every action the app shows them, including
+   `resolve`? Can a sender whose membership lapses mid-SOS still view offers, accept/reject help,
+   cancel, and resolve it?** Confirmed **no, for both**, but only because of the *route* gate, not
+   the service: `resolve`, `cancel`, `offers` (list), `offers/[offerId]/accept`, and
+   `offers/[offerId]/reject` were all still on `requireMembership()` (a Rider-membership-only
+   read) per ADR-108's own "unaffected" bullet — while `SOSService.resolveAlert`/`cancelAlert` and
+   `SOSSessionService.listOffers`/`acceptOffer`/`rejectOffer` already enforce reporter-or-
+   assigned-helper-or-admin (resolve) / reporter-or-admin (the other four) ownership internally,
+   with no membership read inside any of them. `getSession` (session detail) and
+   `updateSessionStatus` (HELPER_ARRIVED/IN_PROGRESS/COMPLETED/CANCELLED) were already correctly
+   on `requireSosAccess()` — unaffected either way.
+
+**Decision.**
+- **RED-alert exclusion, option (a) from the earlier audit kept: block it on the server, for
+  general reads, not just dispatch.** Extended `AlertViewer`
+  (`packages/services/src/modules/safety-location/application/sos.application.ts`) with
+  `isServiceProvider: boolean`, and added `isRedAlertHiddenFromServiceProvider(alert, viewer)` —
+  true when the viewer is a Service Provider, not an admin, not the alert's own reporter, and
+  `deriveSeverity(alert.type) === "EMERGENCY"`. `getActiveAlerts` filters it out of the list;
+  `getAlertById` returns `null` (surfacing as the route's existing `404 NOT_FOUND`, not a
+  distinct error — this avoids confirming a RED alert's existence to an ineligible viewer, the
+  same posture `listNearbyOpenRequests` already has by simply never listing it). Both call sites
+  (`apps/web/app/api/sos/alerts/route.ts`, `.../[id]/route.ts`) now pass
+  `isServiceProvider: isServiceProviderAccountType(session.user)`. `offerHelp`
+  (`session.application.ts`) gained a direct `deriveSeverity(alert.type) === "EMERGENCY"` check
+  inside its `requireAvailableAndCapacity` branch, returning `FORBIDDEN` — placed after the
+  existing `alert.userId === responderId` self-offer check, so a Service Provider's own
+  self-reported alert was already unreachable there regardless (you cannot offer help on your own
+  alert, Rider or Service Provider). Riders and admins are completely unaffected by all three
+  changes. **Deliberately out of scope:** `declineAlert`/`withdrawOffer` have no equivalent
+  severity check added — the audit's three explicit questions were list/open-by-ID/offer only; a
+  Service Provider cannot reach decline/withdraw through the UI without first opening the alert
+  (now blocked), and a direct-by-ID decline call leaks no information back to the caller either
+  way. Flagged, not silently fixed, if broader defense-in-depth is wanted later.
+- **Closing-action routes swapped from `requireMembership()` to `requireSosAccess()`:**
+  `apps/web/app/api/sos/alerts/[id]/resolve/route.ts`, `.../cancel/route.ts`,
+  `.../offers/route.ts` (GET), `.../offers/[offerId]/accept/route.ts`, and
+  `.../offers/[offerId]/reject/route.ts`. No service-layer logic changed — each of the five
+  already enforces the correct ownership boundary internally (confirmed by reading
+  `sos.application.ts`/`session.application.ts` directly), so relying on `requireSosAccess()` +
+  that existing check is exactly as safe as the identical pattern ADR-108 already established for
+  the list/detail/offer/decline/withdraw/session routes. This does **not** grant any role a new
+  capability — cancel/offers-list/accept/reject remain reporter-or-admin only (a helper never had
+  these, and still doesn't); only `resolve` was ever helper-accessible, and that was already true
+  inside `resolveAlert` itself, just unreachable through the route. `rating`, `mine`, and
+  `sos/partners` are unaffected and stay on `requireMembership()` (not part of either audited
+  question).
+- **Mobile:** fixed a pre-existing, unrelated display bug found while re-reading
+  `rider_findability_banner.dart` for this work — `needsPermission` (sharing preference persisted
+  on, but the OS location permission has since been revoked) rendered the bold label as
+  `'FINDABLE'` instead of `'NOT FINDABLE'`, even though the subtitle and color already correctly
+  signaled the problem. Ported from a pending, unrelated stash (`stash@{0}` on `master`, "Phase C
+  mobile bug fixes") as a single hunk — the stash itself was left intact, not applied/dropped, for
+  its other unrelated fixes to be resumed separately later.
+
+**Consequences.** `pnpm -w run test` 758/758 (752 prior + 6 new: one `offerHelp` RED-alert-block
+unit test, one `safety-location.e2e.test.ts` list/detail RED-alert-hiding test, and a new
+`apps/web/app/api/sos/alerts/[id]/resolve/route.test.ts` with 4 cases — this repo's first
+route-handler-level test for an SOS route, added because this specific gap lived entirely at the
+route-gate choice, invisible to any service-layer test). `flutter test` 1204/1204 (1203 prior + 1
+new, the findability-label regression test). `tsc --noEmit` clean on `apps/web`/
+`packages/services`, `next build` succeeds, `flutter analyze` clean on every touched file. Nothing
+exercised on a real device or a deployed backend. The `20261214000000_membership_offers`
+migration remains unapplied to any shared database, unrelated to this ADR.

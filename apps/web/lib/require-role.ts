@@ -112,6 +112,30 @@ export async function requireMembership() {
   return { session: null, error };
 }
 
+/** ADR-107 — Rider-only, login-only gate. Be Findable (location sharing/consent) is no longer a
+ * membership perk, but it is still Rider-specific: a Service Provider account has no row in the
+ * Rider membership table and no business populating `rider_location`, so simply swapping in
+ * `requireSession()` on those routes would newly let an SP account opt into Rider-to-Rider SOS
+ * discovery. This keeps the login check only (no membership) while still rejecting the wrong
+ * account type. SOS alert/session participation itself is unaffected — that still goes through
+ * `requireSosAccess()` below. */
+export async function requireRiderSession() {
+  const session = await getServerSession();
+  const { access } = getIdentityAccessModule();
+  const snapshot = session ? toSnapshot(session) : null;
+  const decision = access.evaluateSession(snapshot);
+
+  if (!decision.allowed || !session) {
+    return { session: null, error: toResponse(decision.allowed ? "UNAUTHENTICATED" : decision.reason) };
+  }
+
+  if (isServiceProviderAccountType(snapshot)) {
+    return { session: null, error: toResponse("FORBIDDEN") };
+  }
+
+  return { session, error: null };
+}
+
 /** SOS alert/session participation gate — use this instead of `requireMembership()` on any
  * `/api/sos/**` route a Service Provider can also legitimately hit (viewing an alert, offering
  * help, viewing/withdrawing offers, active-session actions). `requireMembership()` only reads

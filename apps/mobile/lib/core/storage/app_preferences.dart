@@ -15,6 +15,7 @@ class AppPreferences {
   static const _notificationDenialsKey = 'bikie_notification_permission_denials';
   static const _notificationPromptShownAtKey = 'bikie_notification_prompt_shown_at';
   static const _bikesCityKey = 'bikie_bikes_city';
+  static const _beFindablePromptShownKey = 'bikie_be_findable_prompt_shown';
 
   bool get hasSeenIntro => _prefs.getBool(_hasSeenIntroKey) ?? false;
 
@@ -45,4 +46,11 @@ class AppPreferences {
 
   Future<void> setBikesCity(String? city) =>
       city == null ? _prefs.remove(_bikesCityKey) : _prefs.setString(_bikesCityKey, city);
+
+  /// Whether the post-signup "turn on Be Findable" explainer has already been shown once. Unlike
+  /// the notification prompt, this never repeats — a flat bool, not a re-prompt-interval
+  /// timestamp.
+  bool get hasShownBeFindablePrompt => _prefs.getBool(_beFindablePromptShownKey) ?? false;
+
+  Future<void> setHasShownBeFindablePrompt() => _prefs.setBool(_beFindablePromptShownKey, true);
 }

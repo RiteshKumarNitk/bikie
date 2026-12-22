@@ -1,11 +1,15 @@
 import { NextResponse } from "next/server";
 import { SOSSessionService } from "@bikie/services";
-import { requireMembership } from "@/lib/require-role";
+import { requireSosAccess } from "@/lib/require-role";
 
 /** Reporter (or admin) reviewing who's offered to help — phone numbers stay hidden until
- * a specific offer is accepted (session participants only, not just "offered"). */
+ * a specific offer is accepted (session participants only, not just "offered").
+ *
+ * `requireSosAccess`, not `requireMembership` (ADR-109) — `SOSSessionService.listOffers` already
+ * enforces reporter-or-admin ownership itself; this just stops blocking a reporter whose
+ * membership lapses while their own SOS is still open. */
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const { session, error } = await requireMembership();
+  const { session, error } = await requireSosAccess();
   if (error) return error;
 
   const { id } = await params;
