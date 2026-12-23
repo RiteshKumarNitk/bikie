@@ -17,6 +17,8 @@ dist/
 .env
 .env.local
 .env.*.local
+.env.*
+!.env.example
 
 # prisma
 packages/database/src/generated/
