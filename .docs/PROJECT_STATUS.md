@@ -7,7 +7,7 @@ updated, as part of every non-trivial change (see `AGENTS.md`'s future-feature w
 ## Current branch / latest commit
 
 - Branch: `master`.
-- Mobile app version: `12.0.6+18` (`apps/mobile/pubspec.yaml`) — versioning convention:
+- Mobile app version: `12.0.7+19` (`apps/mobile/pubspec.yaml`) — versioning convention:
   `versionName` increments `12.0.1`, `12.0.2`, `12.0.3`, ... per release, build number (`+N`)
   increments alongside it; never a fixed version string.
 - Web: `apps/web`'s `next build` is green; backend `vitest` was last reported **610/611**
@@ -64,6 +64,16 @@ what had actually shipped — that file's content is now merged into this matrix
 ## Active tasks / most recent work
 
 (Newest first — see `.docs/CHANGELOG.md` for full detail on each.)
+
+0. Notification permission is offered every launch until answered, and a Rider's first-launch
+   prompts take turns (ADR-113, 2026-12-23), **committed and pushed to `app-release-fixes` (not
+   merged into `master`); included in a local release APK `12.0.7+19` for owner device testing**.
+   On the `12.0.6+18` build the location dialog appeared but the notification prompt did not:
+   a persisted 3-day "last shown" wait survived the update (and can survive a reinstall via
+   Android Auto Backup). That wait is gone while the dialog can still be shown; the 7-day wait
+   once blocked stays. Order now: notifications, then Be Findable, then location. Mobile only.
+   Most likely cause from the code, not confirmed on the device. `flutter test` 1215/1215,
+   `flutter analyze` clean. Not verified on a device.
 
 0. Location permission is now asked at least once after install/login (ADR-112, 2026-12-23), on
    `app-release-fixes`, **committed and pushed to `app-release-fixes` (not merged into `master`); included in a local release APK `12.0.6+18` built for

@@ -175,16 +175,25 @@ void main() {
       expect(find.text('Turn on notifications'), findsNothing);
     });
 
-    testWidgets('"Not now" is respected for a few days', (tester) async {
+    testWidgets('while the dialog can still be shown, offered on the next launch even if shown yesterday',
+        (tester) async {
+      // ADR-113: an update over an earlier build (or an Auto Backup restore) keeps the old
+      // "last shown" date — it must never stop a fresh ask.
       await pumpGate(tester, NotificationPermissionState.canRequest,
+          lastShown: DateTime.now().subtract(const Duration(days: 1)));
+      expect(find.text('Turn on notifications'), findsOneWidget);
+    });
+
+    testWidgets('once only Settings can help, the Settings explanation waits a week', (tester) async {
+      await pumpGate(tester, NotificationPermissionState.blocked,
           lastShown: DateTime.now().subtract(const Duration(days: 1)));
       expect(find.text('Turn on notifications'), findsNothing);
     });
 
-    testWidgets('offered again after the re-prompt interval', (tester) async {
-      await pumpGate(tester, NotificationPermissionState.canRequest,
-          lastShown: DateTime.now().subtract(const Duration(days: 4)));
-      expect(find.text('Turn on notifications'), findsOneWidget);
+    testWidgets('…and is offered again after that week', (tester) async {
+      await pumpGate(tester, NotificationPermissionState.blocked,
+          lastShown: DateTime.now().subtract(const Duration(days: 8)));
+      expect(find.text('Open settings'), findsOneWidget);
     });
 
     testWidgets('only once per launch, even if the shell is rebuilt', (tester) async {

@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile/core/storage/app_preferences.dart';
+import 'package:mobile/core/push/notification_permission.dart';
+import 'package:mobile/core/push/push_registration_service.dart';
 import 'package:mobile/core/widgets/be_findable_prompt.dart';
+import 'package:mobile/core/widgets/notification_permission_prompt.dart';
 import 'package:mobile/core/providers.dart';
 import 'package:mobile/features/auth/data/auth_repository.dart';
 import 'package:mobile/features/auth/data/user_model.dart';
@@ -11,7 +14,6 @@ import 'package:mobile/features/auth/domain/auth_state.dart';
 import 'package:mobile/features/nearby_riders/domain/nearby_riders_providers.dart';
 import 'package:mobile/features/nearby_riders/domain/rider_findability_service.dart';
 import 'package:mobile/features/nearby_riders/domain/rider_location_permission.dart';
-import 'package:mobile/core/push/push_registration_service.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -46,6 +48,17 @@ class _FakePermission implements RiderLocationPermissionService {
   Future<void> openSystemSettings() async {}
 }
 
+class _FakeNotificationPermission implements NotificationPermissionService {
+  @override
+  Future<NotificationPermissionState> check() async => NotificationPermissionState.canRequest;
+
+  @override
+  Future<NotificationPermissionState> request() async => NotificationPermissionState.granted;
+
+  @override
+  Future<void> openSystemSettings() async {}
+}
+
 UserModel _user(String accountType) => UserModel.fromJson({
       'id': 'u1',
       'name': 'Test User',
@@ -63,6 +76,7 @@ void main() {
 
   setUp(() async {
     resetBeFindablePromptForTest();
+    resetNotificationPromptForTest();
     findability = _MockFindability();
     authRepository = _MockAuthRepository();
     push = _MockPush();
@@ -209,5 +223,47 @@ void main() {
 
       expect(permission.requests, 0);
     });
+  });
+
+  testWidgets('one prompt at a time: notifications first, then Be Findable, then location (ADR-113)',
+      (tester) async {
+    permission = _FakePermission(RiderLocationPermissionState.canRequest);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appPreferencesProvider.overrideWithValue(prefs),
+          notificationPermissionServiceProvider.overrideWithValue(_FakeNotificationPermission()),
+          pushRegistrationServiceProvider.overrideWithValue(push),
+          riderLocationPermissionServiceProvider.overrideWithValue(permission),
+          riderFindabilityServiceProvider.overrideWithValue(findability),
+          sharingEnabledProvider.overrideWith((ref) async => false),
+          authControllerProvider.overrideWith(
+            (ref) => AuthController(authRepository, push, findability)..state = AuthState.authenticated(_user('RIDER')),
+          ),
+        ],
+        child: const MaterialApp(
+          home: NotificationPermissionGate(
+            child: BeFindablePromptGate(child: Scaffold(body: Text('home'))),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Turn on notifications'), findsOneWidget);
+    expect(find.text('Turn on Be Findable'), findsNothing);
+    expect(permission.requests, 0);
+
+    await tester.tap(find.text('Allow notifications'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Turn on notifications'), findsNothing);
+    expect(find.text('Turn on Be Findable'), findsOneWidget);
+    expect(permission.requests, 0);
+
+    await tester.tap(find.text('Not now'));
+    await tester.pumpAndSettle();
+
+    expect(permission.requests, 1);
   });
 }

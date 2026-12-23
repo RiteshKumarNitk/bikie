@@ -1,5 +1,24 @@
 # Changelog
 
+## 2026-12-23 — Notification permission prompt no longer skipped after an update (ADR-113)
+
+Branch `app-release-fixes`, committed and pushed, not merged into `master`. Mobile only. Mobile
+version bumped to `12.0.7+19`; a local release APK was built for device testing.
+
+- **Bug:** on the `12.0.6+18` test build the location dialog appeared but the notification
+  prompt did not. `NotificationPermissionGate` skipped the sheet for 3 days after showing it
+  once, using a date saved in SharedPreferences. That date survives an update over an earlier
+  build, and Android Auto Backup can restore it after a reinstall. Most likely cause from the
+  code; not confirmed on the device.
+- **Fix:** while Android can still show the dialog, the sheet is offered once every launch.
+  After two denials Android stops showing it, and the "open Settings" sheet keeps its 7-day
+  wait.
+- **Order:** on a Rider's first launch the notification sheet, the Be Findable sheet and the
+  location dialog used to open at the same moment, stacked. Now they take turns:
+  notifications, then Be Findable, then location.
+- Tests: 4 new or rewritten widget tests. Full `flutter test` 1215/1215, `flutter analyze` no
+  issues. Not verified on a real device.
+
 ## 2026-12-23 — Location permission asked at least once after install/login (ADR-112)
 
 Branch `app-release-fixes`, committed and pushed, not merged into `master`. Mobile only. Mobile version bumped to `12.0.6+18`;

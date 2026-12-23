@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -7,10 +9,36 @@ import '../providers.dart';
 import '../push/notification_permission.dart';
 import 'app_toast.dart';
 
-/// How long before the explanation is offered again after "Not now". Shorter while the system
-/// dialog can still be shown; longer once only Settings can help, so it doesn't nag.
-const _repromptAfterCanRequest = Duration(days: 3);
+/// How long before the "open Settings" explanation is offered again once Android no longer shows
+/// the dialog. While the dialog *can* still be shown there is no wait at all: the explanation is
+/// offered once every launch (ADR-113), like the location ask (ADR-112). A persisted 3-day wait
+/// used to sit here too, and it meant a reinstall or an update over an earlier build — whose
+/// "last shown" date survives in SharedPreferences (Android Auto Backup restores it) — never
+/// asked at all. Android itself bounds the repeats: two denials and it stops showing the dialog.
 const _repromptAfterBlocked = Duration(days: 7);
+
+/// True from the moment the gate starts deciding until its sheet closes (or it decides not to
+/// show one). Other first-launch prompts — the Be Findable sheet and the location dialog
+/// (`BeFindablePromptGate`) — wait on [waitForNotificationPrompt] so the Rider sees one prompt
+/// at a time instead of three stacked on top of each other.
+final ValueNotifier<bool> _notificationPromptBusy = ValueNotifier<bool>(false);
+
+/// Completes once no notification prompt is being decided or shown. Returns immediately when
+/// the gate isn't running (e.g. it already finished this launch, or isn't mounted at all).
+Future<void> waitForNotificationPrompt() async {
+  if (!_notificationPromptBusy.value) return;
+  final done = Completer<void>();
+  void listener() {
+    if (!_notificationPromptBusy.value && !done.isCompleted) done.complete();
+  }
+
+  _notificationPromptBusy.addListener(listener);
+  try {
+    await done.future;
+  } finally {
+    _notificationPromptBusy.removeListener(listener);
+  }
+}
 
 /// Explains why BIKIE needs notifications *before* the Android dialog appears, then shows it
 /// (or, once Android won't show it anymore, opens Settings). Asking with context, at a calm
@@ -127,8 +155,9 @@ class _NotificationPermissionSheetState extends ConsumerState<_NotificationPermi
 /// Lives in the signed-in app shell. Checks the permission once the user is actually in the app
 /// (never during login/signup/onboarding — those screens have their own dialogs, e.g. location,
 /// and Android can't show two permission dialogs at once), offers the explanation at most once
-/// per launch and not more often than the re-prompt intervals above, and re-checks whenever the
-/// app comes back to the foreground (e.g. from Settings) so the token registers immediately.
+/// per launch (and, once only Settings can help, not more often than [_repromptAfterBlocked]),
+/// and re-checks whenever the app comes back to the foreground (e.g. from Settings) so the
+/// token registers immediately.
 class NotificationPermissionGate extends ConsumerStatefulWidget {
   const NotificationPermissionGate({super.key, required this.child});
 
@@ -142,7 +171,10 @@ class NotificationPermissionGate extends ConsumerStatefulWidget {
 bool _offeredThisLaunch = false;
 
 @visibleForTesting
-void resetNotificationPromptForTest() => _offeredThisLaunch = false;
+void resetNotificationPromptForTest() {
+  _offeredThisLaunch = false;
+  _notificationPromptBusy.value = false;
+}
 
 class _NotificationPermissionGateState extends ConsumerState<NotificationPermissionGate> with WidgetsBindingObserver {
 
@@ -166,18 +198,28 @@ class _NotificationPermissionGateState extends ConsumerState<NotificationPermiss
 
   Future<void> _maybeOffer() async {
     if (_offeredThisLaunch || !mounted) return;
-    final state = await ref.read(notificationPermissionProvider.notifier).refresh();
-    if (!mounted) return;
-    if (state != NotificationPermissionState.canRequest && state != NotificationPermissionState.blocked) return;
+    // Set before the first await, so a prompt that runs after this one in the same frame
+    // (`BeFindablePromptGate`, a child of this gate) always sees it and waits.
+    _notificationPromptBusy.value = true;
+    try {
+      final state = await ref.read(notificationPermissionProvider.notifier).refresh();
+      if (!mounted) return;
+      if (state != NotificationPermissionState.canRequest && state != NotificationPermissionState.blocked) return;
 
-    final prefs = ref.read(appPreferencesProvider);
-    final lastShown = prefs.notificationPromptShownAt;
-    final interval = state == NotificationPermissionState.blocked ? _repromptAfterBlocked : _repromptAfterCanRequest;
-    if (lastShown != null && DateTime.now().difference(lastShown) < interval) return;
+      final prefs = ref.read(appPreferencesProvider);
+      final lastShown = prefs.notificationPromptShownAt;
+      if (state == NotificationPermissionState.blocked &&
+          lastShown != null &&
+          DateTime.now().difference(lastShown) < _repromptAfterBlocked) {
+        return;
+      }
 
-    _offeredThisLaunch = true;
-    await prefs.setNotificationPromptShownAt(DateTime.now());
-    if (mounted) await showNotificationPermissionPrompt(context);
+      _offeredThisLaunch = true;
+      await prefs.setNotificationPromptShownAt(DateTime.now());
+      if (mounted) await showNotificationPermissionPrompt(context);
+    } finally {
+      _notificationPromptBusy.value = false;
+    }
   }
 
   @override

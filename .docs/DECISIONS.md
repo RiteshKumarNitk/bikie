@@ -4903,6 +4903,8 @@ than needing a third implementation to add it only for admin.
   1. Permission is requested only after an in-app explanation sheet (role-aware reasons), shown by
      `NotificationPermissionGate` inside the signed-in `AppShell` — never during login, signup or
      onboarding. At most once per launch; "Not now" suppresses it for 3 days, 7 once blocked.
+     *(The 3-day part is superseded by ADR-113: while the dialog can still be shown, the sheet is
+     offered once every launch. The 7-day wait once blocked still holds.)*
   2. States: granted / canRequest / blocked / unsupported. "Blocked" = two recorded denials on
      Android 13+ (the OS stops showing the dialog) or notifications off on Android ≤12 (no dialog
      exists); blocked offers the app's system settings page (`Geolocator.openAppSettings`, already a
@@ -5919,3 +5921,37 @@ stops showing it. The `getLocationFix()` order change affects every caller on An
 SOS screen and detail, Nearby Riders, Partners, Service Provider onboarding and requests): with
 GPS off and the permission undecided, the dialog now appears before the "Location Services are
 off" message. 7 new widget tests in `be_findable_prompt_test.dart`. Not verified on a real device.
+
+## ADR-113: Notification permission is offered every launch until decided, and first-launch prompts take turns
+
+**Status:** Accepted (2026-12-23). Supersedes ADR-093's 3-day "Not now" wait; ADR-093's 7-day
+wait once the permission is blocked still holds.
+
+**Context.** On the `12.0.6+18` test build the owner saw the location dialog (ADR-112) but no
+notification prompt. `NotificationPermissionGate` kept a persisted "last shown" date and skipped
+the sheet for 3 days after showing it once. That date lives in SharedPreferences, which survives
+an install over an earlier build, and Android Auto Backup can restore it after a reinstall
+(`android:allowBackup` is not set, so it defaults to on). The location ask is per launch and has no
+such date, which is why one appeared and the other did not. Not confirmed on the device itself
+(no phone was connected over adb); this is the most likely cause from the code. Separately, on a
+Rider's first launch the notification sheet, the Be Findable sheet and (since ADR-112) the
+location dialog all fired in the same frame and stacked on top of each other, which made it easy
+to dismiss the notification sheet without reading it.
+
+**Decision.**
+- While Android can still show the dialog (`canRequest`), the explanation sheet is offered once
+  every launch, with no persisted wait. Android bounds the repeats: after two recorded denials the
+  state becomes `blocked`, and the "open Settings" sheet then waits 7 days between offers, as
+  before.
+- `BeFindablePromptGate` waits for the notification prompt to finish (`waitForNotificationPrompt`)
+  before showing the Be Findable sheet or the location dialog. Order on a Rider's first launch:
+  notifications, then Be Findable, then location. The notification gate marks itself busy before
+  its first `await`, so the wait is reliable even though both gates start in the same frame.
+  Service Providers are not affected: their location ask stays on the Home screen.
+
+**Consequences.** A Rider or Service Provider who taps "Not now" on the notification sheet sees it
+again on the next launch until they answer the system dialog. The Be Findable sheet still uses a
+persisted once-per-install flag (unchanged), so it can also be skipped after an update or a
+backup restore; the location ask after it is per launch and is not. Tests: the two 3-day tests in
+`notification_permission_test.dart` were replaced by three that match the new rule, plus one
+ordering test in `be_findable_prompt_test.dart`. Not verified on a real device.

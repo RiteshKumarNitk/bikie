@@ -9,6 +9,7 @@ import '../../features/nearby_riders/domain/rider_location_permission.dart';
 import '../location/location_fix.dart';
 import '../providers.dart';
 import 'app_toast.dart';
+import 'notification_permission_prompt.dart';
 
 /// Explains Be Findable once, right after signup, with an explicit "Enable" button — mirrors
 /// `showNotificationPermissionPrompt` (ADR-107: this used to be sold as a membership perk inside
@@ -91,7 +92,8 @@ class _BeFindableSheetState extends ConsumerState<_BeFindableSheet> {
   }
 }
 
-/// Lives in the signed-in app shell, Rider-only. Does two things, in this order:
+/// Lives in the signed-in app shell, Rider-only. Waits for the notification prompt to close
+/// first (`waitForNotificationPrompt`), then does two things, in this order:
 ///
 /// 1. Offers the Be Findable explainer at most once per install (a flat persisted flag, not a
 ///    re-prompt interval like the notification gate), and never if sharing is already on — e.g.
@@ -139,6 +141,10 @@ class _BeFindablePromptGateState extends ConsumerState<BeFindablePromptGate> {
     if (!mounted) return;
     final accountType = ref.read(authControllerProvider).user?.accountType;
     if (isServiceProviderAccountType(accountType)) return;
+
+    // One prompt at a time: the notification sheet (ADR-113) goes first.
+    await waitForNotificationPrompt();
+    if (!mounted) return;
 
     final tappedEnable = await _maybeOfferSheet();
     if (tappedEnable || !mounted) return;

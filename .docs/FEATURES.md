@@ -479,7 +479,11 @@ diagnosable observability (ADR-079) and masked phone numbers (ADR-080).
 admin channel-toggle UI.
 **Mobile implementation**: FCM registration/handling in `apps/mobile/lib/features/notifications/*`
 (or equivalent), explained/deferrable permission request re-checked on app resume rather than a
-single blocking prompt (ADR-093).
+single blocking prompt (ADR-093). While Android can still show the dialog, the explanation sheet
+is offered once every launch until the user answers it (ADR-113 — the old 3-day wait after
+"Not now" could hide it entirely after an update or a backup restore); once blocked, the
+"open Settings" sheet waits 7 days between offers. On a Rider's first launch the prompts take
+turns: notifications first, then the Be Findable sheet, then the location dialog (§11).
 
 **API endpoints**: notifications are triggered internally by other modules, not directly exposed
 as a standalone CRUD API, aside from `GET/PATCH /api/admin/sos-settings` for the channel toggle.
@@ -493,7 +497,7 @@ emergency-contact tier, Service Provider membership).
 **Integration dependencies**: MSG91 (SMS/OTP, Flow API for SOS), FCM (push, Android + iOS via APNs key, ADR-105),
 SMTP/Resend (email), Meta/Twilio WhatsApp Business API (built, hidden).
 
-**Related ADRs**: 029, 035, 060, 077, 079, 080, 084-088, 093, 096.
+**Related ADRs**: 029, 035, 060, 077, 079, 080, 084-088, 093, 096, 113.
 
 ---
 
