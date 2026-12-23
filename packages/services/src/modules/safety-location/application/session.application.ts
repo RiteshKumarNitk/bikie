@@ -1,5 +1,6 @@
 import { estimateEtaMinutes, haversineDistanceMeters } from "../domain/eta";
 import { partnerMatchesAlertType } from "../domain/partner-mapping";
+import { deriveSeverity } from "../domain/severity";
 import { getReputationModule, type ReputationApplication } from "../../reputation/public";
 import { AlreadyAssignedError, AlreadyOfferedError, OfferNotAvailableError, type SafetyLocationPorts } from "../ports";
 
@@ -49,6 +50,15 @@ export function createSessionApplication(ports: SafetyLocationPorts, deps: Sessi
           return { ok: false as const, reason: "MEMBERSHIP_REQUIRED" as const };
         }
         if (!partner.isAvailable) return { ok: false as const, reason: "PARTNER_OFFLINE" as const };
+        // ADR-064 — Service Providers are excluded entirely from the RED/EMERGENCY tier, same as
+        // dispatch (`resolveServiceProviders`) and the "Nearby Requests" browse list
+        // (`listNearbyOpenRequests`) already exclude it. Without this, a general-responder partner
+        // could still open-and-offer on a RED alert by its ID: `partnerMatchesAlertType` has no
+        // severity awareness and falls through to `isGeneralResponder` for every RED alert type
+        // (none of ACCIDENT/MEDICAL/LIFE_THREATENING has a dedicated partner-type mapping).
+        if (deriveSeverity(alert.type) === "EMERGENCY") {
+          return { ok: false as const, reason: "FORBIDDEN" as const };
+        }
         if (!partnerMatchesAlertType(partner, alert.type)) {
           return { ok: false as const, reason: "CATEGORY_MISMATCH" as const };
         }

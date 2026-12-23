@@ -93,17 +93,39 @@ sequenceDiagram
   end
   API->>SOS: createAlert (severity server-derived from type)
   SOS-->>API: raw, unredacted alert
-  API->>RT: publishGlobal sos_alert
   par
     API->>Fan: fanOut(alert) — emergency contacts + optional emergency-services number
     API->>Esc: seedEscalation(alert) — tier-1 nearby riders (community-first if any share a group)<br/>+ eligible Service Providers at the same starting radius, Amber alerts only (ADR-047/064)
   end
+  API->>RT: publishGlobal sos_alert (best-effort, .catch'd)
   API-->>UI: { alert, dispatch, profileWarning }
 ```
 
 `dispatch`/`profileWarning` report what actually happened — real per-channel `sent/attempted`
 counts and a distinct "nobody reached" state, never a fixed "sent via SMS/WhatsApp/email"
 sentence (ADR-030).
+
+**ADR-110 (2026-12-23) reordered this diagram and fixed two more bugs on this same path, all
+found from the symptom "SOS shows 'sent successfully' but nobody is notified":**
+1. `publishGlobal` used to run **before** `fanOut`/`seedEscalation`, awaited with no `.catch` — a
+   transient Redis failure there threw out of the whole handler before the real dispatch ever
+   ran, even though `createAlert` had already committed the row one step earlier. It now runs
+   last, wrapped in its own `.catch`, and can never again block or pre-empt the real dispatch.
+2. `publishGlobal`'s payload is the **raw**, unredacted alert, and the SSE route (`GET
+   /api/sse`) used to drain the `global` channel into *every* authenticated connection verbatim
+   — not just admins watching the live feed. `ChatArea.tsx`'s `useSSE()` hook already opens one
+   of these connections for ordinary chat notifications, so any logged-in Rider/Service Provider
+   received every other user's full SOS PII (name, phone, email, exact GPS) the moment it fired.
+   `GET /api/sse` now calls `SOSService.redactAlertForRealtimeViewer(alert, viewer)` (a thin
+   wrapper around the existing ADR-045 `isPrivilegedViewer`/`redactAlertForViewer`) per
+   connection before emitting a `sos_alert` event — full detail only for the reporter, the
+   assigned helper, or an admin.
+3. Separately (client-side, not shown in this diagram): both web and mobile used to let a failed
+   GPS capture fall back to `latitude: 0, longitude: 0` if the Rider typed a city instead — a
+   real point in the Gulf of Guinea that the nearby-recipient radius search would never match,
+   while the UI still reported success. `Send` is now disabled client-side until a real GPS fix
+   exists; the city field is optional context only. No schema/migration change —
+   `latitude`/`longitude` stay required on this same `JSON type, lat, lng, city` payload above.
 
 ---
 
@@ -166,9 +188,58 @@ This same severity gate applies identically to a partner's own **"Nearby Request
 a Red alert is filtered out there too, so a Service Provider can never accept one even by browsing
 in rather than waiting for a dispatch notification.
 
+**A third path existed until ADR-109 (2026-12-22) closed it: the *general* alert list/detail/offer
+routes.** ADR-108 widened `GET /api/sos/alerts` (the general nearby-alerts browse list, not the
+Partner-specific one above) from `requireMembership()` to `requireSosAccess()`, so a Service
+Provider with an active Partner membership could browse it — but `SOSService.getActiveAlerts` had
+no severity filter of its own, so a Red alert was included. `GET /api/sos/alerts/[id]` (already on
+`requireSosAccess()` before ADR-108) had the identical gap for a Red alert's ID alone (e.g. a
+forwarded link). `POST /api/sos/alerts/[id]/offer` (also already on `requireSosAccess()`) had no
+severity check in its `requireAvailableAndCapacity` branch either — its only category check,
+`partnerMatchesAlertType`, has no RED-type entries, so it falls through to `isGeneralResponder` for
+every Red type, meaning a general-responder partner's offer was never actually blocked. **ADR-109
+closed all three**: `getActiveAlerts`/`getAlertById` now hide a Red alert that isn't the viewer's
+own from a Service Provider viewer (`isRedAlertHiddenFromServiceProvider`,
+`sos.application.ts`), and `offerHelp` now returns `403 FORBIDDEN` for a Red alert inside that same
+branch, before the category-match check ever runs.
+
 **Rider SOS opt-out (ADR-045).** A rider with `RiderLocation.receiveSosAlerts = false` never
 appears in the nearby-rider candidate pool (`findNearbyAroundPoint`'s SQL, alongside the existing
 `sharingEnabled` filter) — independent of their location-sharing status. Defaults `true`.
+
+**Rider dispatch still has no membership filter — by design, as of ADR-108 (2026-12-22).**
+`findNearbyAroundPoint` (the query above) has never checked Rider membership at all — only
+`sharingEnabled`, `receiveSosAlerts`, freshness, and radius. Until ADR-107 this was harmless in
+practice (turning `sharingEnabled` on itself required membership, so the pool was implicitly
+members-only); ADR-107 removed that gate, which briefly opened a real gap — a membership-less
+Rider could be paged for an alert via push/SMS/WhatsApp/email and then refused with
+`MEMBERSHIP_REQUIRED` when trying to actually act on it, since `requireSosAccess()` still required
+Rider membership at that point. **ADR-108 closed the gap from the other side**: `evaluateSosAccess()`'s
+Rider branch no longer checks membership either, so a Rider selected into this pool can now always
+view/offer/decline/withdraw/session-participate on what they were paged for. *Sending* an alert
+(`POST /api/sos/alerts`) is unaffected and still requires membership. Service Provider dispatch is
+unaffected either way — `findEligiblePartnersNearPoint` already requires an active Partner
+membership to be dispatch-eligible at all, and `evaluateSosAccess()`'s Service Provider branch is
+untouched.
+
+**ADR-108 left one more corner of this same gap unclosed, fixed by ADR-109 (2026-12-22): closing
+out the SOS once you're already acting on it.** If a membership-less Rider was assigned as the
+helper (offering help never required membership), they still couldn't `resolve` the alert once
+the emergency was over — that route stayed on `requireMembership()`, a Rider-membership-only read.
+Symmetrically, the alert's *sender* — who did have active membership at send time (sending is
+still paid) — could have it lapse while the SOS was still open, and then be unable to `cancel`,
+view/accept/reject offers, or `resolve` their own already-sent alert. Both were pure route-gate
+bugs, not service bugs: `SOSService.resolveAlert`/`cancelAlert` and
+`SOSSessionService.listOffers`/`acceptOffer`/`rejectOffer` already enforce reporter-or-assigned-
+helper-or-admin (resolve) / reporter-or-admin (the other four) ownership internally, with no
+membership read inside any of them. ADR-109 swapped all five routes
+(`resolve`/`cancel`/`offers` GET/`offers/[offerId]/accept`/`offers/[offerId]/reject`) from
+`requireMembership()` to `requireSosAccess()`, relying on that existing ownership check the same
+way ADR-108 already relied on it for the list/detail/offer/decline/withdraw/session routes. This
+grants no new role capability — a helper still cannot cancel or review/accept/reject offers (only
+resolve, and only because `resolveAlert` already allowed it); `mine`, `rating`, and `sos/partners`
+are unaffected and remain `requireMembership()`-only, since reaching them already implies the
+caller paid to send the alert.
 
 **Channel rule (ADR-029):** a channel is used only when the **provider is configured** *and* the
 recipient has that contact field (phone → SMS/WhatsApp, email → email). Unconfigured WhatsApp
@@ -334,14 +405,15 @@ exactly where).
 | `/api/sos/alerts` | POST | Member | Create + immediate fan-out + tier-1 escalation seed. Tier-1 Service Providers only seeded for an Amber/Assistance alert (ADR-064) — a Red/Emergency alert's tier-1 leg is riders-only. |
 | `/api/sos/alerts/history` | GET | Session | Caller's own past alerts. |
 | `/api/sos/alerts/[id]` | GET | Member | Alert + timeline. Redacted per §6 unless privileged. |
-| `/api/sos/alerts/[id]/offer` | POST | Member | "I'm Coming" / partner "ACCEPT". Callers with an APPROVED Partner application (ADR-046b — checked via `session.user.partnerStatus`, not `role`) are additionally gated: verified, available, category-matched, not at capacity — applied regardless of the caller's current UI mode. |
+| `/api/sos/alerts/[id]/offer` | POST | Member | "I'm Coming" / partner "ACCEPT". Callers with an APPROVED Partner application (ADR-046b — checked via `session.user.partnerStatus`, not `role`) are additionally gated: verified, available, **not a RED/EMERGENCY alert** (ADR-064/ADR-109), category-matched, not at capacity — applied regardless of the caller's current UI mode. |
 | `/api/sos/alerts/[id]/decline` | POST | Member | Decline without ever offering (ADR-045). |
-| `/api/sos/alerts/[id]/offers` | GET | Reporter/admin only | Offers received; responder phone withheld until `ACCEPTED`. |
-| `/api/sos/alerts/[id]/offers/[offerId]/accept` | POST | Reporter/admin | Transactional assignment. |
-| `/api/sos/alerts/[id]/offers/[offerId]/reject` | POST | Reporter/admin | Declines a specific offer without assigning. |
+| `/api/sos/alerts/[id]/offers` | GET | Reporter/admin only | Offers received; responder phone withheld until `ACCEPTED`. Gate is `requireSosAccess()` as of ADR-109 (was `requireMembership()`) — ownership itself is still enforced inside the service, unaffected. |
+| `/api/sos/alerts/[id]/offers/[offerId]/accept` | POST | Reporter/admin | Transactional assignment. Gate is `requireSosAccess()` as of ADR-109 (was `requireMembership()`). |
+| `/api/sos/alerts/[id]/offers/[offerId]/reject` | POST | Reporter/admin | Declines a specific offer without assigning. Gate is `requireSosAccess()` as of ADR-109 (was `requireMembership()`). |
 | `/api/sos/alerts/[id]/offers/[offerId]/withdraw` | POST | Offer owner | "Cannot Help." |
 | `/api/sos/alerts/[id]/respond` | POST | Member | **Deprecated alias** for `/offer` (ADR-028) — kept for older clients. |
-| `/api/sos/alerts/[id]/resolve` | POST | Reporter/helper/admin | Mark resolved. |
+| `/api/sos/alerts/[id]/cancel` | POST | Reporter/admin | §28 — cancels while dispatching. Gate is `requireSosAccess()` as of ADR-109 (was `requireMembership()`) — a reporter whose membership has since lapsed can still cancel their own already-sent alert. |
+| `/api/sos/alerts/[id]/resolve` | POST | Reporter/helper/admin | Mark resolved. Gate is `requireSosAccess()` as of ADR-109 (was `requireMembership()`) — a membership-less helper, or a reporter whose membership has since lapsed, can now actually reach this ownership check. |
 | `/api/sos/sessions/[id]` | GET | Session participants/admin | Session detail. |
 | `/api/sos/sessions/[id]/status` | POST | Helper/rider/admin | `HELPER_ARRIVED`/`ASSISTANCE_IN_PROGRESS` (helper), `COMPLETED` (rider), `CANCELLED` (either). |
 | `/api/sos/sessions/[id]/rating` | POST | Rider | Post-`COMPLETED`, once. |

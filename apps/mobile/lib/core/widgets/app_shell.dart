@@ -7,6 +7,7 @@ import '../../features/auth/domain/auth_controller.dart';
 import '../../features/auth/domain/role_provider.dart';
 import '../../features/home/presentation/widgets/rider_findability_banner.dart';
 import '../../features/partner_dashboard/presentation/widgets/partner_availability_banner.dart';
+import 'be_findable_prompt.dart';
 import 'notification_permission_prompt.dart';
 import 'rider_findability_gate.dart';
 
@@ -57,32 +58,34 @@ class AppShell extends ConsumerWidget {
     final currentIndex = indexForTab(tabs, location);
 
     return NotificationPermissionGate(
-      child: RiderFindabilityGate(
-        child: PopScope(
-          // Every tab switch uses `context.go`, which *replaces* the shell's single route rather
-          // than pushing a new one (see `onDestinationSelected` below) — so there's never
-          // anything for the system back button to pop within the shell itself; `canPop: false`
-          // makes that explicit instead of accidentally relying on the Navigator happening to be
-          // empty. Screens pushed on top of the shell (`/bikes/:slug`, `/trips/:slug`, …) are
-          // separate top-level routes outside this ShellRoute, so they already pop normally and
-          // never reach this handler at all.
-          canPop: false,
-          onPopInvokedWithResult: (didPop, result) => _handleBackPress(context, currentIndex),
-          child: Scaffold(
-            body: SafeArea(
-              top: true,
-              bottom: false,
-              child: Column(
-                children: [
-                  if (isPartner) const PartnerAvailabilityBanner() else const RiderFindabilityBanner(),
-                  Expanded(child: child),
-                ],
+      child: BeFindablePromptGate(
+        child: RiderFindabilityGate(
+          child: PopScope(
+            // Every tab switch uses `context.go`, which *replaces* the shell's single route rather
+            // than pushing a new one (see `onDestinationSelected` below) — so there's never
+            // anything for the system back button to pop within the shell itself; `canPop: false`
+            // makes that explicit instead of accidentally relying on the Navigator happening to be
+            // empty. Screens pushed on top of the shell (`/bikes/:slug`, `/trips/:slug`, …) are
+            // separate top-level routes outside this ShellRoute, so they already pop normally and
+            // never reach this handler at all.
+            canPop: false,
+            onPopInvokedWithResult: (didPop, result) => _handleBackPress(context, currentIndex),
+            child: Scaffold(
+              body: SafeArea(
+                top: true,
+                bottom: false,
+                child: Column(
+                  children: [
+                    if (isPartner) const PartnerAvailabilityBanner() else const RiderFindabilityBanner(),
+                    Expanded(child: child),
+                  ],
+                ),
               ),
-            ),
-            bottomNavigationBar: NavigationBar(
-              selectedIndex: currentIndex,
-              onDestinationSelected: (index) => context.go(tabs[index]),
-              destinations: destinations,
+              bottomNavigationBar: NavigationBar(
+                selectedIndex: currentIndex,
+                onDestinationSelected: (index) => context.go(tabs[index]),
+                destinations: destinations,
+              ),
             ),
           ),
         ),

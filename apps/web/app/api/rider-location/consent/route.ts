@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 import { RiderLocationService } from "@bikie/services";
 import { riderLocationConsentSchema } from "@bikie/validation";
-import { requireMembership } from "@/lib/require-role";
+import { requireRiderSession } from "@/lib/require-role";
 
 export async function PUT(request: Request) {
-  const { session, error } = await requireMembership();
+  const { session, error } = await requireRiderSession();
   if (error) return error;
 
   const parsed = riderLocationConsentSchema.safeParse(await request.json());
@@ -17,7 +17,7 @@ export async function PUT(request: Request) {
 }
 
 export async function GET() {
-  const { session, error } = await requireMembership();
+  const { session, error } = await requireRiderSession();
   if (error) return error;
 
   const enabled = await RiderLocationService.getSharing(session.user.id);

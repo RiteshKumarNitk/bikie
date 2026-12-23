@@ -163,8 +163,12 @@ class _SendSosSheetState extends ConsumerState<SendSosSheet> {
     final kind = _openKind;
     final category = _category;
     if (kind == null || category == null) return;
-    if (_lat == null && _cityController.text.trim().isEmpty) {
-      setState(() => _sendError = 'Share your location or enter your city.');
+    // A real GPS fix is required — there is no safe fallback coordinate. Sending with a
+    // fabricated (0, 0) used to silently pass validation while the nearby-rider/Service
+    // Provider radius search would then never match anyone real, yet the UI still reported
+    // "sent successfully". The typed city is optional context only, never a coordinate substitute.
+    if (_lat == null || _lng == null) {
+      setState(() => _sendError = 'We need your location to send an SOS. Please retry location access.');
       return;
     }
     setState(() {
@@ -175,8 +179,8 @@ class _SendSosSheetState extends ConsumerState<SendSosSheet> {
       final result = await ref.read(sosRepositoryProvider).create(
             type: category.type,
             description: '${kind == _AlertKind.red ? 'Red Alert' : 'Amber Alert'} — ${category.label}',
-            latitude: _lat ?? 0,
-            longitude: _lng ?? 0,
+            latitude: _lat!,
+            longitude: _lng!,
             city: _cityController.text.trim().isNotEmpty ? _cityController.text.trim() : 'Unknown',
           );
       ref.invalidate(activeSosAlertsProvider);
@@ -447,7 +451,7 @@ class _ConfirmView extends StatelessWidget {
           SizedBox(
             width: double.infinity,
             child: FilledButton(
-              onPressed: sending || category == null ? null : onSend,
+              onPressed: sending || category == null || lat == null ? null : onSend,
               style: FilledButton.styleFrom(backgroundColor: theme.color, minimumSize: const Size.fromHeight(52)),
               child: sending
                   ? const SizedBox(

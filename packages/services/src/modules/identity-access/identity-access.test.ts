@@ -171,6 +171,75 @@ describe("access application", () => {
   });
 });
 
+describe("SOS alert/session participation gate (ADR-108: Riders respond for free, sending stays paid)", () => {
+  it("allows a Rider with no active membership to respond — no membership lookup at all", async () => {
+    const hasActiveMembership = vi.fn(async () => false);
+    const { access } = createIdentityAccessModule(fakePorts({ membership: { hasActiveMembership } }));
+
+    await expect(access.evaluateSosAccess(session())).resolves.toEqual({ allowed: true });
+    expect(hasActiveMembership).not.toHaveBeenCalled();
+  });
+
+  it("still denies a restricted Rider account before any membership question is even asked", async () => {
+    const { access } = createIdentityAccessModule(fakePorts());
+    await expect(access.evaluateSosAccess(session({ accountStatus: "BANNED" }))).resolves.toEqual({
+      allowed: false,
+      reason: "ACCOUNT_RESTRICTED",
+    });
+    await expect(access.evaluateSosAccess(null)).resolves.toEqual({
+      allowed: false,
+      reason: "UNAUTHENTICATED",
+    });
+  });
+
+  it("lets ADMIN bypass without any membership lookup", async () => {
+    const { access } = createIdentityAccessModule(fakePorts());
+    await expect(access.evaluateSosAccess(session({ role: "ADMIN" }))).resolves.toEqual({ allowed: true });
+  });
+
+  it("still denies a Service Provider with no active Partner membership — unaffected by the Rider change", async () => {
+    const { access } = createIdentityAccessModule(
+      fakePorts({ partnerMembership: { hasActivePartnerMembership: vi.fn(async () => false) } }),
+    );
+    await expect(
+      access.evaluateSosAccess(session({ accountType: "SERVICE_PROVIDER", partnerStatus: "APPROVED" })),
+    ).resolves.toEqual({ allowed: false, reason: "MEMBERSHIP_REQUIRED" });
+  });
+
+  it("still denies a Service Provider with no profile/SUSPENDED, before the membership check", async () => {
+    const { access } = createIdentityAccessModule(
+      fakePorts({ partnerMembership: { hasActivePartnerMembership: vi.fn(async () => true) } }),
+    );
+    await expect(
+      access.evaluateSosAccess(session({ accountType: "SERVICE_PROVIDER", partnerStatus: null })),
+    ).resolves.toEqual({ allowed: false, reason: "PARTNER_NOT_APPROVED" });
+    await expect(
+      access.evaluateSosAccess(session({ accountType: "SERVICE_PROVIDER", partnerStatus: "SUSPENDED" })),
+    ).resolves.toEqual({ allowed: false, reason: "PARTNER_NOT_APPROVED" });
+  });
+
+  it("allows a Service Provider with an active Partner membership", async () => {
+    const { access } = createIdentityAccessModule(
+      fakePorts({ partnerMembership: { hasActivePartnerMembership: vi.fn(async () => true) } }),
+    );
+    await expect(
+      access.evaluateSosAccess(session({ accountType: "SERVICE_PROVIDER", partnerStatus: "APPROVED" })),
+    ).resolves.toEqual({ allowed: true });
+  });
+
+  it("a membership-less Rider can respond to SOS but still cannot send one — the two gates stay separate", async () => {
+    const hasActiveMembership = vi.fn(async () => false);
+    const { access } = createIdentityAccessModule(fakePorts({ membership: { hasActiveMembership } }));
+    const freeRider = session();
+
+    await expect(access.evaluateSosAccess(freeRider)).resolves.toEqual({ allowed: true });
+    await expect(access.evaluateMembership(freeRider)).resolves.toEqual({
+      allowed: false,
+      reason: "MEMBERSHIP_REQUIRED",
+    });
+  });
+});
+
 describe("Service Provider capability, decoupled from verification (ADR-049)", () => {
   it("denies with no session or a restricted account, before checking anything partner-related", async () => {
     const { access } = createIdentityAccessModule(fakePorts());

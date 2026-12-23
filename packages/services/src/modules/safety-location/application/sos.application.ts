@@ -7,8 +7,31 @@ const INITIAL_RADIUS_METERS = 5000;
 
 /** ADR-045 — the caller's identity, used to decide how much of each alert they get to see.
  * Required (not optional) on every read below — redaction must never silently default to
- * "show everything" just because a caller forgot to pass it. */
-export type AlertViewer = { userId: string; isAdmin: boolean };
+ * "show everything" just because a caller forgot to pass it.
+ *
+ * `isServiceProvider` additionally backs the ADR-064 RED-tier exclusion (see
+ * `isRedAlertHiddenFromServiceProvider` below) — Service Providers never get dispatched a RED/
+ * EMERGENCY alert (`resolveServiceProviders`) or see one in their own "Nearby Requests" browse
+ * list (`listNearbyOpenRequests`), so the general alert list/detail reads must not let them in
+ * through a third door (browsing `/api/sos/alerts` directly, or a forwarded alert ID). */
+export type AlertViewer = { userId: string; isAdmin: boolean; isServiceProvider: boolean };
+
+/** ADR-064 — a Service Provider (not this alert's own reporter, not an admin) never gets to see
+ * a RED/EMERGENCY alert through the general list/detail reads, exactly as they're already
+ * excluded from its dispatch and from their own "Nearby Requests" browse list. Returning "hidden"
+ * rather than a distinct error code lets both call sites degrade to their existing NOT_FOUND
+ * handling, so this doesn't confirm the alert's existence to an ineligible viewer either. */
+function isRedAlertHiddenFromServiceProvider(
+  alert: { userId: string; type: string },
+  viewer: AlertViewer,
+): boolean {
+  return (
+    viewer.isServiceProvider &&
+    !viewer.isAdmin &&
+    alert.userId !== viewer.userId &&
+    deriveSeverity(alert.type) === "EMERGENCY"
+  );
+}
 
 export function createSosApplication(ports: SafetyLocationPorts) {
   return {
@@ -40,7 +63,9 @@ export function createSosApplication(ports: SafetyLocationPorts) {
 
     async getActiveAlerts(location: SosLocationFilter | undefined, viewer: AlertViewer): Promise<SOSAlertDTO[]> {
       const alerts = await ports.sosAlerts.getActiveAlerts(location);
-      return alerts.map((alert) => redactAlertForViewer(alert, isPrivilegedViewer(alert, viewer)));
+      return alerts
+        .filter((alert) => !isRedAlertHiddenFromServiceProvider(alert, viewer))
+        .map((alert) => redactAlertForViewer(alert, isPrivilegedViewer(alert, viewer)));
     },
 
     /** A rider's own currently-open alerts — for surfacing "your active SOS alert" on Home,
@@ -55,6 +80,7 @@ export function createSosApplication(ports: SafetyLocationPorts) {
     async getAlertById(alertId: string, viewer: AlertViewer): Promise<SOSAlertDTO | null> {
       const alert = await ports.sosAlerts.getAlertById(alertId);
       if (!alert) return null;
+      if (isRedAlertHiddenFromServiceProvider(alert, viewer)) return null;
       return redactAlertForViewer(alert, isPrivilegedViewer(alert, viewer));
     },
 

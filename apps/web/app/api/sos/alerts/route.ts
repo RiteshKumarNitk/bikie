@@ -1,15 +1,18 @@
 import { NextResponse } from "next/server";
-import { SOSService, SOSDispatchService, RealtimeService } from "@bikie/services";
+import { SOSService, SOSDispatchService, RealtimeService, isServiceProviderAccountType } from "@bikie/services";
 import { sosAlertCreateSchema, sosActiveAlertsQuerySchema } from "@bikie/validation";
-import { requireMembership } from "@/lib/require-role";
+import { requireMembership, requireSosAccess } from "@/lib/require-role";
 import { enforceRateLimit } from "@/lib/rate-limit";
 
 // ADR-042: GPS radius around the viewer, not a same-city text match — matches the radius used
 // for GET /api/partners/nearby.
 const ALERT_VISIBILITY_RADIUS_METERS = 25_000;
 
+/** ADR-108 — browsing nearby alerts to respond to is part of the same free-for-Riders path as
+ * viewing/offering on one directly; `requireSosAccess()`, not `requireMembership()`. Creating an
+ * alert below (`POST`) is unaffected and stays on `requireMembership()` — sending stays paid. */
 export async function GET(request: Request) {
-  const { session, error } = await requireMembership();
+  const { session, error } = await requireSosAccess();
   if (error) return error;
 
   const url = new URL(request.url);
@@ -35,10 +38,13 @@ export async function GET(request: Request) {
     ? { latitude: lat, longitude: lng, radiusMeters: ALERT_VISIBILITY_RADIUS_METERS }
     : undefined;
   // ADR-045 — each returned alert is redacted (phone/email/exact location nulled) unless this
-  // viewer is its reporter, its assigned helper, or an admin.
+  // viewer is its reporter, its assigned helper, or an admin. ADR-064 — a RED/EMERGENCY alert is
+  // additionally hidden from a Service Provider (other than their own) viewer entirely, same as
+  // it's already excluded from dispatch and from their own "Nearby Requests" browse list.
   const alerts = await SOSService.getActiveAlerts(location, {
     userId: session.user.id,
     isAdmin: session.user.role === "ADMIN",
+    isServiceProvider: isServiceProviderAccountType(session.user),
   });
   return NextResponse.json({ alerts });
 }
@@ -64,15 +70,21 @@ export async function POST(request: Request) {
   const alert = await SOSService.createAlert(session.user.id, parsed.data);
   const profileWarning = await SOSService.getProfileWarning(session.user.id);
 
-  // Broadcast to all connected clients (admin live feed + SSE subscribers)
-  await RealtimeService.publishGlobal("sos_alert", alert);
-
   // Fan-out: SMS + WhatsApp + email (+ in-app/push) to nearby riders, same-city service
   // providers, the reporter's emergency contacts, and optional emergency-services numbers.
-  // Degrades to [SMS|WHATSAPP|EMAIL][DEV] console logs when live credentials are unset.
+  // Degrades to [SMS|WHATSAPP|EMAIL][DEV] console logs when live credentials are unset. Runs
+  // before the realtime broadcast below and is never allowed to depend on it succeeding — this
+  // is the actual notification path; the broadcast is just a live-feed convenience.
   const dispatch = await SOSDispatchService.fanOut(alert).catch((err) => {
     console.error("[SOS][DISPATCH] failed", err);
     return null;
+  });
+
+  // Broadcast to all connected clients (admin live feed + SSE subscribers). Best-effort only —
+  // a Redis failure here must never abort the response or block the real dispatch above, which
+  // has already run by this point regardless of what happens next.
+  await RealtimeService.publishGlobal("sos_alert", alert).catch((err) => {
+    console.error("[SOS][BROADCAST] failed", err);
   });
 
   return NextResponse.json({

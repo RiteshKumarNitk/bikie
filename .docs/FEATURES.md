@@ -49,7 +49,10 @@ switching type is an explicit, approved request flow, not a self-service toggle 
 
 **Workflow**: sign up (email/phone + OTP via MSG91, or email/password on web) → accept legal
 terms → land on role-specific home (Rider: SOS-only home, ADR-090; Service Provider: dashboard
-with Requests/Fleet/Availability tabs; Admin: web-only dashboard).
+with Requests/Fleet/Availability tabs; Admin: web-only dashboard). A fresh mobile install opens on
+`/welcome` (pick Rider or Service Provider), then defaults to `/signup`, not `/login` (ADR-106,
+2026-12-22, superseding ADR-014's `/welcome` → `/login` routing) — the "Already have an account?
+Log in" link remains for a returning user.
 
 **Web implementation**: `apps/web/app/(auth)/*`, Better Auth config in `packages/auth`.
 **Mobile implementation**: `apps/mobile/lib/features/auth/*`, token storage via secure storage,
@@ -71,11 +74,13 @@ phone-signup placeholder email (`phone-…@bikie.local`) and a name that is just
 
 **Edge cases**: unrecognized/legacy account-type values now fail loudly instead of silently
 becoming Rider (ADR-082); store-review bypass must never activate without the operator explicitly
-setting its env vars.
+setting its env vars. The post-login `?next=` redirect is validated against a same-origin,
+path-only allowlist (`safeNextPath()`) before use — it used to go straight to
+`window.location.href` unchecked, a confirmed open redirect (ADR-111).
 
 **Integration dependencies**: MSG91 (OTP SMS), SMTP/Resend (email link where used).
 
-**Related ADRs**: 007, 013-015, 017, 019, 046-051, 053, 055, 072, 082, 089, 091, 097.
+**Related ADRs**: 007, 013-015, 017, 019, 046-051, 053, 055, 072, 082, 089, 091, 097, 106, 111.
 
 ---
 
@@ -172,11 +177,15 @@ detail screen rather than one shared enum/switch — a known, previously-identif
 machine, not yet refactored (not scheduled for this pass; see `.docs/PROJECT_STATUS.md`'s pending
 items if picking this up).
 `approveParticipantAtomically`'s conditional-update guard is what actually prevents a
-double-approval race — see the atomic-update pattern in `.docs/ARCHITECTURE.md`.
+double-approval race — see the atomic-update pattern in `.docs/ARCHITECTURE.md`. Web's
+"My Rides" page (`dashboard/trips/page.tsx`) destructured `searchParams` the pre-Next-16
+synchronous way, so its tab links (Upcoming/Organizing/Joined/...) never actually switched the
+displayed list — always `"UPCOMING"` regardless of which tab was clicked. Fixed to `await
+searchParams` like every sibling dashboard page already does (ADR-111).
 
 **Integration dependencies**: none beyond the core DB.
 
-**Related ADRs**: 010, 011, 018, 037, 062, 065, 067, 068.
+**Related ADRs**: 010, 011, 018, 037, 062, 065, 067, 068, 111.
 
 ---
 
@@ -230,6 +239,21 @@ offer help; the helper and Rider progress a session together; Admin can globally
 push/SMS channels (ADR-096). **Service Providers are excluded entirely from the RED severity
 tier** (ADR-064) — RED is Rider-to-emergency-contacts/admin only.
 
+**Business rules — access (ADR-108, 2026-12-22; ADR-109, 2026-12-22)**: *sending* an alert
+(`POST /api/sos/alerts`) requires an active Rider membership. *Viewing or responding to* one —
+alert detail, browsing nearby alerts, offering help, declining, withdrawing an offer, the
+assistance session and its chat, status updates, **and now also cancelling or resolving your own
+alert and reviewing/accepting/rejecting offers on it** — does **not**; any logged-in, non-
+restricted Rider can do all of that for free (`evaluateSosAccess()`). This closes a gap ADR-107
+opened: SOS dispatch (`findNearbyAroundPoint`) never filtered Riders by membership, so a
+membership-less Rider could already be paged for an alert — this lets them actually act on it,
+and close it out, instead of being refused midway. `rating` (post-completion), `mine`, and
+`sos/partners` are unaffected and stay membership-only, since reaching them already implies the
+caller sent the alert. Service Provider participation is unaffected and still requires an
+approved profile + active Partner membership — and, per ADR-064/ADR-109, a Service Provider
+(other than on an alert they reported themselves) still cannot list, open-by-ID, or offer help on
+a RED/EMERGENCY alert through these same routes, closing a gap the ADR-108 widening opened.
+
 **Business rules — severity**: two tiers, RED (most severe, no Service Provider dispatch, SMS to
 emergency contacts/admins) and AMBER (dispatched to nearby Service Providers and riders, capped
 at the nearest 10 recipients per alert, sent strictly sequentially — not batched — per
@@ -282,7 +306,15 @@ is believed to be silently rejected by MSG91 for that specific recipient group (
 `phoneNumber`, not `phone`, is the authoritative field for SMS recipient lookup (a real bug fixed
 in ADR-080); location strings sent in SMS are built with a bounded `describeShortLocation` helper
 specifically to avoid MSG91 DLT Pause Code 211 content-mismatch rejections (ADR-087) — don't
-revert to an unbounded location string in any new SMS template.
+revert to an unbounded location string in any new SMS template. **(ADR-110, 2026-12-23)** both
+clients now require a real GPS fix before `Send` is reachable at all — a failed capture can no
+longer be silently substituted with `(0, 0)` or a typed city, which previously still reported
+"sent successfully" while matching no real nearby recipient; the `sos_alert` realtime broadcast
+(admin live feed + `/api/sse`) is now redacted per-connection (ADR-045) before it reaches a
+non-privileged viewer — it was previously sent raw to every authenticated SSE connection, not
+just admins; and the real notification dispatch (`SOSDispatchService.fanOut`) now always runs
+before, and independently of, the best-effort realtime broadcast, so a transient Redis failure on
+the latter can never again silently prevent the former.
 
 **Integration dependencies**: MSG91 Flow API (`v5/flow`, `MSG91_SOS_FLOW_TEMPLATE_ID`) for the
 current live SOS SMS path (ADR-088); the older `sendsms`/`DLT_TE_ID` v2 path still exists in code
@@ -291,8 +323,8 @@ for any map rendering involved in dispatch review.
 
 **Related ADRs**: 016, 018 (SOS half of the duplicate number — see `.docs/DECISIONS.md`), 020,
 028-030, 033, 036, 038, 042, 044, 045, 047, 048, 052, 059-061, 063, 064, 066, 077, 079, 080, 083-
-088, 090, 096. For the full route table, PII-redaction table, and provider table, see
-`.docs/SOS.md`, which this section intentionally does not duplicate in full.
+088, 090, 096, 108, 109, 110. For the full route table, PII-redaction table, and provider table,
+see `.docs/SOS.md`, which this section intentionally does not duplicate in full.
 
 ---
 
@@ -309,7 +341,12 @@ Service Provider registrations.
 feeds directly into SOS geo-matching and marketplace bike visibility; a stale session cache was a
 recurring bug class here — any new write to `partnerStatus`/`accountType` must also refresh the
 cached session, or the user's effective role can appear wrong until next login (ADR-055/078/082,
-three separate instances of the same gap).
+three separate instances of the same gap). The "Use current location" button in that picker
+(`location_picker_field.dart`'s `_locate()`) now shows the real failure reason (services off,
+permission denied/blocked, or timeout) plus an "Open Settings" action where relevant, via
+`classifyLocationFailure()`/`showLocationFailure()` (`core/location/location_fix.dart`) — but only
+on the explicit button tap, never on the silent auto-locate-on-open (2026-12-22; gating to the
+tap was required to avoid breaking the unmocked auto-locate path's widget tests).
 
 **Workflow**: sign up as Service Provider → submit verification details → Admin approves →
 Service Provider sets map location, availability, and fleet → becomes dispatchable for SOS and
@@ -406,12 +443,16 @@ single highest-priority open item in the whole project as of this writing); a Ri
 `PaymentTransaction` ledger exists yet for failed/pending/cancelled attempts — only
 `PAID`/`REFUNDED` are visible in admin reporting today (open backlog item); a Service-Provider-
 specific confirmation SMS template does not exist (the monthly plan currently sends none — no
-reusable template fits without a DLT content mismatch).
+reusable template fits without a DLT content mismatch). `nextReceiptNo()`'s sequence is now the
+highest existing `receiptNo` suffix for the year + 1, not a row `count` + 1 — deleting a user
+whose invoice wasn't the most recent of the year used to leave a numbering gap that made every
+subsequent invoice (for any user) collide deterministically across all 6 retries and throw
+(ADR-111).
 
 **Integration dependencies**: Razorpay (Subscriptions + webhooks), MSG91 (Rider annual
 confirmation SMS only, via its own gated template).
 
-**Related ADRs**: 043, 051, 056, 058, 069, 070, 073-076, 078, 089, 091, 094, 095, 097, 098.
+**Related ADRs**: 043, 051, 056, 058, 069, 070, 073-076, 078, 089, 091, 094, 095, 097, 098, 111.
 
 ---
 
@@ -481,13 +522,18 @@ account-type-requests, sos-settings).
 
 **DB dependencies**: `AuditLog`, `ModerationAction`, plus every primary entity it administers.
 
-**Edge cases**: none beyond what's noted per-feature above; this section is a navigational index
-into admin capability, not a separate business-rule surface of its own.
+**Edge cases**: a ban/mute/suspend/restore now calls `refreshCachedUserSessions(targetUserId)`
+right after the `ModerationService` write, same as every other `accountStatus`-adjacent write in
+this codebase — previously these four routes alone never did, so a moderated user's already-cached
+session could keep passing the moderation check until that cache entry's own TTL expired on its
+own (sessions last 365 days, ADR-111). Beyond that, none beyond what's noted per-feature above;
+this section is a navigational index into admin capability, not a separate business-rule surface
+of its own.
 
 **Integration dependencies**: none beyond what the underlying features already use.
 
 **Related ADRs**: 074, 076, 090 (mobile Home change, context only), 091 (legal document
-management, §12).
+management, §12), 111.
 
 ---
 
@@ -533,7 +579,14 @@ dispatch (§5) queries for nearby recipients.
 off — a silent-catch bug around this toggle was previously found and fixed (see
 `.docs/CHANGELOG.md`); rider findability/background tracking logic is split across three mobile
 files — a previously-identified implicit-state-machine / logic-duplication risk area, not yet
-consolidated.
+consolidated. **As of ADR-107 (2026-12-22), Be Findable is no longer gated behind an active Rider
+membership** — any authenticated Rider can turn it on, both server-side (`requireRiderSession()`,
+replacing `requireMembership()` on `PUT /api/rider-location`, `/consent`, `/sos-opt-out`) and in
+the mobile banner (the old locked/membership-upsell row was removed). SOS *participation* itself
+(reporting/responding to an alert) is unaffected and remains membership-gated. A one-time,
+Rider-only post-signup prompt (`BeFindablePromptGate`) now explains the feature and offers an
+"Enable" button, since the feature is no longer forced in front of every Rider via the membership
+upsell banner.
 
 **Workflow**: Rider enables findability → mobile app begins background location updates → other
 riders/Service Providers can see nearby Riders on a map → the same location feed backs SOS
@@ -558,7 +611,7 @@ any future change here, not just rely on unit tests.
 **Integration dependencies**: Leaflet/OSM for any map rendering of nearby riders — explicitly no
 Google Maps or Mapbox anywhere in the app (ADR-036).
 
-**Related ADRs**: 016, 036, 038.
+**Related ADRs**: 016, 036, 038, 107.
 
 ---
 
@@ -782,7 +835,11 @@ blocked.
 
 > **Status at a glance**: implemented on `app-release-fixes` (web admin, API, mobile Rider + SP
 > membership screens); unit-tested and migration tested on a local Postgres. **Not deployed; the
-> `20261214000000_membership_offers` migration is not applied to any shared database.**
+> `20261214000000_membership_offers` migration is not applied to any shared database.** A 2026-12-22
+> audit (see `.docs/CHANGELOG.md`) confirmed free memberships get identical access to paid ones
+> everywhere a membership is checked — the only real defect found was that the checked-in generated
+> Prisma client and `node_modules` were stale/incomplete for this feature (`tsc`/`next build` failed
+> until `prisma generate` + `pnpm install` were re-run); no source change was needed.
 
 **Purpose**: grow Rider and Service Provider sign-ups with free memberships: free trials, launch
 offers (first N users), promo codes, camps/campaigns with a QR code, and free memberships given by

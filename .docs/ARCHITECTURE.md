@@ -171,7 +171,13 @@ written in the same statement (`SERVICE_PROVIDER → PARTNER`, `RIDER → RENTER
 by the single write path `userRepository.setAccountType`, so the pair can never disagree in the DB.
 
 Dashboard routes are gated in `proxy.ts` (Next 16's renamed `middleware.ts`, Node runtime) plus a
-server-side session check in each dashboard's layout.
+server-side session check in each dashboard's layout. `proxy.ts`'s `matcher` is a negative-
+lookahead exclusion list — anything NOT matching one of its named prefixes runs the gate function,
+which redirects any session-less request to `/welcome`. The home page (`/`), `robots.txt`,
+`sitemap.xml`, and `/faq` were missing from that list entirely until ADR-111, so a logged-out
+visitor or crawler hitting any of them was unconditionally redirected to `/welcome` instead of
+served — broken SEO crawlability and broken first-visit access to the marketing site. `$` in the
+matcher regex (added for the root path) matches only when nothing follows the leading `/`.
 
 **Session values are a cached snapshot.** When `UPSTASH_REDIS_REST_URL`/`_TOKEN` are set, Better
 Auth's `secondaryStorage` holds the whole `{ session, user }` document and `getSession` never
@@ -180,9 +186,12 @@ Prisma repositories rather than Better Auth's own `updateUser`, **any such write
 by `refreshCachedUserSessions(userId)`** from `@bikie/auth` at the API route layer (or
 `invalidateCachedUserSessions` for a delete), or the session keeps routing by stale values until
 TTL expiry (ADR-055). It is a no-op when Upstash is unset, which is why staleness is invisible in
-local dev and has repeatedly only surfaced in production (ADR-055/078/082 are all instances of
-this same gap at a different write site — grep for `partnerStatus`/`accountType` writes before
-adding a new one and refresh the cache if it's missing).
+local dev and has repeatedly only surfaced in production (ADR-055/078/082/111 are all instances of
+this same gap at a different write site — grep for `partnerStatus`/`accountType`/`accountStatus`
+writes before adding a new one and refresh the cache if it's missing). ADR-111 found the four
+`ModerationService` mutators (`banUser`/`muteUser`/`suspendUser`/`restoreUser`) had never been
+wired to this rule at all — their route handlers now call `refreshCachedUserSessions` same as
+every other `accountStatus`-adjacent write.
 
 The web app authenticates via Better Auth's HTTP-only session cookie. The Flutter app instead uses
 **bearer tokens**, enabled by the `bearer()` plugin (ADR-007). Both mechanisms are active
@@ -397,14 +406,14 @@ complete list):
 | Topic | ADRs |
 |---|---|
 | Core platform (monorepo, Prisma config, dev port, fonts, rebrand) | 001–009, 040 |
-| Auth, roles, account types, dual capability → single accountType | 007, 013–015, 017, 019, 046–051, 053, 055, 072, 082, 089, 097 |
+| Auth, roles, account types, dual capability → single accountType | 007, 013–015, 017, 019, 046–051, 053, 055, 072, 082, 089, 097, 111 |
 | SOS emergency system (the largest single thread — see `FEATURES.md` + `SOS.md` for current behavior) | 016, 018, 020, 028–030, 033, 036, 038, 042, 044, 045, 047, 048, 052, 059–061, 063, 064, 066, 077, 079, 080, 083–088, 090, 096 |
 | Rides / Community Platform v2 | 010, 011, 037, 062, 065, 067, 068 |
 | Mechanic Marketplace & Rider Community Groups backend (retrospective) | **099** |
-| Membership & payments (Razorpay) | 043, 051, 056, 058, 069, 070, 073–076, 078, 089, 091, 094, 095, 097, 098 |
+| Membership & payments (Razorpay) | 043, 051, 056, 058, 069, 070, 073–076, 078, 089, 091, 094, 095, 097, 098, 111 |
 | Mobile app (build/release, push, legal consent) | 006, 008, 016 (push), 034, 035, 057, 071, 072, 075, 090–093, **100** |
 | Infrastructure / deployment / modular monolith | 021–028, 054, 060, 081 |
-| Admin / moderation / legal / financial reporting | 074, 076, 090, 091 |
+| Admin / moderation / legal / financial reporting | 074, 076, 090, 091, 111 |
 
 Note: `DECISIONS.md` previously contained two entries both numbered **ADR-018** (one on mobile
 color tokens, one on SOS multi-channel fan-out) — a genuine identifier collision, confirmed by

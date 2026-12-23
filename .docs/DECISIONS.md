@@ -256,6 +256,8 @@ Per explicit user confirmation ("I just want onboarding from this"), only the on
   "no account yet? sign up" fallback), so a role is chosen *and then* the visitor authenticates
   before seeing any dashboard content. Anonymous marketing-site browsing without picking a role
   is unaffected (the role cookie is separate from being logged in).
+  > **Superseded by ADR-106** (2026-12-22): both `/welcome` role cards now route to `/signup`,
+  > not `/login` — see ADR-106 below.
 
 ## ADR-015: Name moves from the OTP signup step to the onboarding/partner-onboarding form; Panic UI becomes modal-based and moves above the Hero
 Per a third reference doc (a full rider-registration mockup) plus explicit user instructions:
@@ -331,6 +333,9 @@ reasoning still holds and was re-confirmed against a competing stack proposal):
   `cron/sos-resolve`) flips `sharingEnabled` off after 30 minutes of no fix, so opting in doesn't
   silently assert consent at the DB level forever after the client stops reporting. Gated behind
   `requireMembership()`, matching the existing SOS "membership perk" precedent.
+  > **Superseded by ADR-107** (2026-12-22): the membership gate on findability/location-sharing
+  > (`PUT /api/rider-location`, `/consent`, `/sos-opt-out`) was removed — see ADR-107 below.
+  > Reporting/responding to an SOS alert itself remains membership-gated, unaffected.
 - **Google Places "Nearby Help"** (petrol pump/mechanic/hospital), a new tab on the existing SOS
   dashboard page (`/dashboard/sos`) rather than a new page ? reuses the same
   `navigator.geolocation` capture pattern already in `PanicAlertCards.tsx`. Calls the newer
@@ -5472,3 +5477,398 @@ physical iPhone: token registered (`push_subscription.platform = IOS`) and a tes
   SOS/ride/chat, 5 otherwise. `interruption-level: time-sensitive` is not set — needs Apple's Time
   Sensitive entitlement, not requested.
 
+## ADR-106: `/welcome` defaults a fresh install to Sign-up, not Log-in
+
+**Status:** Accepted (2026-12-22). Supersedes ADR-014's `/welcome` → `/login` bullet.
+
+**Decision.** A fresh install's two role cards (`I'm a Rider` / `Service Provider`) on
+`apps/mobile/lib/features/onboarding/presentation/welcome_screen.dart` now route to `/signup`
+instead of `/login`. Reasoning: the overwhelmingly common first action after installing the app
+is creating an account, not signing into an existing one — defaulting to `/login` meant every new
+user had to find and tap the "Sign up" link buried inside the login screen before they could even
+start onboarding. The third, separate link ("Already have an account? Log in") is unchanged and
+still routes to `/login` — a returning user's path is untouched. `selectedRoleProvider` is set
+identically before either navigation, so `signup_screen.dart` still preselects the chosen role
+exactly as `login_screen.dart` did. No web-side change — `apps/web/app/welcome/page.tsx` is a
+visually-mirrored but functionally separate flow, out of scope here; not part of this request.
+
+## ADR-107: Be Findable (Rider location sharing) is no longer gated behind a membership
+
+**Status:** Accepted (2026-12-22). Supersedes ADR-016's "Gated behind `requireMembership()`,
+matching the existing SOS 'membership perk' precedent" bullet.
+
+**Decision.** Riders no longer need an active membership to use Be Findable — location sharing
+and the "receive SOS alerts" preference are now available to any authenticated Rider. Reporting or
+responding to an SOS alert itself (`requireSosAccess()`, `evaluateSosAccess`, `/api/sos/**`) is
+unaffected and remains membership-gated — "being findable" and "participating in SOS" are
+different asks, and only the former was in scope for this change.
+> **Partially superseded by ADR-108** (2026-12-22): this ADR's own fix opened a gap — SOS
+> dispatch never filtered Riders by membership either, so once Be Findable itself needed no
+> membership, a membership-less Rider could be paged for an alert and then refused when trying to
+> respond. ADR-108 resolves it by making *responding* free too; *sending* an alert stays
+> membership-only, unchanged.
+- **Server:** `requireMembership()` was swapped for a new `requireRiderSession()`
+  (`apps/web/lib/require-role.ts`) on all three `/api/rider-location/**` routes (`route.ts` —
+  location ping; `consent/route.ts` — the sharing toggle; `sos-opt-out/route.ts` — the separate
+  "receive SOS alerts" preference, ADR-045). `requireRiderSession()` keeps the login check
+  (`requireSession()`/`evaluateSession()`) but drops the membership read entirely, while still
+  rejecting a Service Provider account via `isServiceProviderAccountType()` — removing membership
+  without that account-type check would have let a Service Provider account newly populate its own
+  `rider_location` row and leak into Rider-to-Rider SOS search, which was never the intent.
+- **Mobile:** the locked "🔒 NOT FINDABLE / Activate ₹149/year membership" branch in
+  `rider_findability_banner.dart` was deleted outright — the toggle now always renders for a
+  signed-in Rider, with no membership read in that widget at all.
+- **New one-time prompt:** since the toggle is no longer forced in front of every Rider via the
+  membership upsell, a separate one-time explainer (`apps/mobile/lib/core/widgets/be_findable_prompt.dart`,
+  `BeFindablePromptGate`, wired into `AppShell` alongside `NotificationPermissionGate`) now offers
+  Be Findable once per account, Rider-only, with an explicit "Enable" button — mirrors
+  `NotificationPermissionGate`'s shape but is a true one-time flag
+  (`AppPreferences.hasShownBeFindablePrompt`), not a re-prompt-interval timestamp, and never fires
+  if sharing is already on. It never turns sharing on by itself — only the Rider's own tap does,
+  via the same `RiderFindabilityService.enable()` the Home banner's switch already uses.
+- **Not changed:** no plan/pricing data, no Razorpay webhook/replay behavior, and — *at the time
+  this ADR shipped* — no change to `evaluateSosAccess`/`requireSosAccess()`. **Superseded by
+  ADR-108** (2026-12-22): Rider SOS participation (viewing/responding) is no longer
+  membership-based either; Service Provider participation is unaffected.
+
+## ADR-108: Riders view/respond to SOS for free — only sending stays membership-gated
+
+**Status:** Accepted (2026-12-22). Partially supersedes ADR-107's "Not changed" bullet and its
+decision paragraph above.
+
+**Decision.** ADR-107 removed the membership requirement for Be Findable (location
+sharing/dispatch eligibility) but deliberately left SOS *participation* (`evaluateSosAccess()`)
+membership-gated for Riders — reasonable at the time, but it created a live contradiction: SOS
+dispatch (`findNearbyAroundPoint`) has never filtered Riders by membership, only by
+`sharingEnabled`/`receiveSosAlerts`/freshness/radius, so once Be Findable itself needed no
+membership, a Rider with no active membership could be selected into the dispatch pool, receive a
+push/SMS/WhatsApp/email page for a nearby SOS alert (consuming one of its 10 SMS slots), and then
+be refused with `403 MEMBERSHIP_REQUIRED` the moment they tried to actually view or act on it.
+Resolved by extending the free-for-Riders principle to cover *responding*, not just *being found*:
+- **`evaluateSosAccess()`'s Rider branch no longer checks membership at all**
+  (`packages/services/src/modules/identity-access/application/access.application.ts`) — any
+  logged-in, non-restricted Rider is `ALLOWED` outright. Session/`ACCOUNT_RESTRICTED` checks are
+  unchanged and still run first. The Service Provider branch is completely untouched — still
+  requires an approved, non-suspended profile and an active Partner membership, exactly as before.
+- **Sending an alert stays membership-only, unchanged** — `POST /api/sos/alerts` calls
+  `requireMembership()`/`evaluateMembership()` directly, a separate gate this ADR never touches.
+  Every other reporter-side action on an already-sent alert (`cancel`, `resolve`, listing/
+  accepting/rejecting offers on *your own* alert, `mine`, the post-completion `rating`, and
+  `sos/partners`) also still calls `requireMembership()` directly and is unaffected — consistent,
+  since reaching any of those already implies the caller paid to send the alert in the first
+  place. <!-- Superseded by ADR-109 (2026-12-22) for `cancel`/`resolve`/offers list/accept/reject
+  specifically: those five still read `requireMembership()` as described, but that turned out to
+  wrongly deny the alert's own assigned helper (if membership-less) or its sender (if their
+  membership lapses after sending, while the SOS is still open) — ADR-109 swaps those five to
+  `requireSosAccess()`. `mine`, `rating`, and `sos/partners` are unaffected and still exactly as
+  described here. -->
+
+- **`GET /api/sos/alerts`** (the nearby-alerts *browse* list, not just the by-id detail route)
+  was swapped from `requireMembership()` to `requireSosAccess()` — browsing to find an alert to
+  respond to is part of the same free-for-Riders path as opening one directly; it was the one
+  route on this path still missed by ADR-107.
+- **Mobile:** removed a now-dead membership-upsell branch in `sos_screen.dart` (the Rider SOS
+  tab's error state) that could never fire again.
+- **Web:** `apps/web/app/(main)/dashboard/sos/page.tsx` previously blocked its *entire* page —
+  the New Alert form, the Active Alerts browse/respond list, and the separate Nearby Help places
+  lookup — behind one client-side `isMember` check hitting `/api/membership/active`, duplicating
+  (and now contradicting) the server gate. Replaced with: the Active Alerts tab always renders
+  (no membership check); the New Alert tab passes a real `PanicGateState` to `PanicAlertCards`
+  (mirroring `PanicButtonSection.tsx`'s existing pattern) so it shows its own built-in
+  "membership-required" card instead of a full-page block; the Nearby Help tab keeps its own
+  membership upsell, unchanged (ADR-016 — a different, still-paid feature, out of scope here).
+- **Not changed:** Nearby Help/Places (ADR-016) and `GET /api/riders/nearby` (the social "browse
+  nearby riders" screen) both remain membership-gated — this ADR covers SOS participation only.
+
+## ADR-109: Closing ADR-108's two residual gaps — RED alerts reaching Service Providers, and a free helper/lapsed sender unable to close out their own SOS
+
+**Status:** Accepted (2026-12-22). Partially supersedes ADR-108's "Sending an alert stays
+membership-only, unchanged" bullet (see the inline note there).
+
+**Context.** ADR-108 made SOS *participation* free for Riders by widening `requireSosAccess()`'s
+reach, including swapping `GET /api/sos/alerts` (the browse list) onto it. A follow-up audit asked
+two targeted questions about what that widening, plus pre-existing routes already on
+`requireSosAccess()`, actually allows:
+
+1. **Can a Service Provider with an active membership list, open-by-ID, or offer help on a RED/
+   EMERGENCY alert?** ADR-064 says they never should — RED alerts are excluded from Service
+   Provider dispatch (`resolveServiceProviders`) and from their own "Nearby Requests" browse list
+   (`listNearbyOpenRequests`) entirely. Confirmed **yes, this was possible** — three ways:
+   - `GET /api/sos/alerts` (`requireSosAccess()` since ADR-108) → `SOSService.getActiveAlerts`
+     had no severity filter of its own, so a Service Provider's general browse list included RED
+     alerts.
+   - `GET /api/sos/alerts/[id]` (already on `requireSosAccess()` before ADR-108) →
+     `SOSService.getAlertById` had the same gap — a RED alert's ID alone (e.g. a forwarded link)
+     was enough to open it.
+   - `POST /api/sos/alerts/[id]/offer` (already on `requireSosAccess()` before ADR-108) →
+     `SOSSessionService.offerHelp`'s `requireAvailableAndCapacity` branch has no severity check at
+     all; its only category check, `partnerMatchesAlertType`
+     (`domain/partner-mapping.ts`), has no RED-type entries in `TYPE_BY_ALERT_TYPE`
+     (ACCIDENT/MEDICAL/LIFE_THREATENING all fall through to `isGeneralResponder`), so a
+     general-responder partner's offer on a RED alert was never blocked anywhere in the write
+     path.
+2. **Can a free Rider assigned as the SOS helper use every action the app shows them, including
+   `resolve`? Can a sender whose membership lapses mid-SOS still view offers, accept/reject help,
+   cancel, and resolve it?** Confirmed **no, for both**, but only because of the *route* gate, not
+   the service: `resolve`, `cancel`, `offers` (list), `offers/[offerId]/accept`, and
+   `offers/[offerId]/reject` were all still on `requireMembership()` (a Rider-membership-only
+   read) per ADR-108's own "unaffected" bullet — while `SOSService.resolveAlert`/`cancelAlert` and
+   `SOSSessionService.listOffers`/`acceptOffer`/`rejectOffer` already enforce reporter-or-
+   assigned-helper-or-admin (resolve) / reporter-or-admin (the other four) ownership internally,
+   with no membership read inside any of them. `getSession` (session detail) and
+   `updateSessionStatus` (HELPER_ARRIVED/IN_PROGRESS/COMPLETED/CANCELLED) were already correctly
+   on `requireSosAccess()` — unaffected either way.
+
+**Decision.**
+- **RED-alert exclusion, option (a) from the earlier audit kept: block it on the server, for
+  general reads, not just dispatch.** Extended `AlertViewer`
+  (`packages/services/src/modules/safety-location/application/sos.application.ts`) with
+  `isServiceProvider: boolean`, and added `isRedAlertHiddenFromServiceProvider(alert, viewer)` —
+  true when the viewer is a Service Provider, not an admin, not the alert's own reporter, and
+  `deriveSeverity(alert.type) === "EMERGENCY"`. `getActiveAlerts` filters it out of the list;
+  `getAlertById` returns `null` (surfacing as the route's existing `404 NOT_FOUND`, not a
+  distinct error — this avoids confirming a RED alert's existence to an ineligible viewer, the
+  same posture `listNearbyOpenRequests` already has by simply never listing it). Both call sites
+  (`apps/web/app/api/sos/alerts/route.ts`, `.../[id]/route.ts`) now pass
+  `isServiceProvider: isServiceProviderAccountType(session.user)`. `offerHelp`
+  (`session.application.ts`) gained a direct `deriveSeverity(alert.type) === "EMERGENCY"` check
+  inside its `requireAvailableAndCapacity` branch, returning `FORBIDDEN` — placed after the
+  existing `alert.userId === responderId` self-offer check, so a Service Provider's own
+  self-reported alert was already unreachable there regardless (you cannot offer help on your own
+  alert, Rider or Service Provider). Riders and admins are completely unaffected by all three
+  changes. **Deliberately out of scope:** `declineAlert`/`withdrawOffer` have no equivalent
+  severity check added — the audit's three explicit questions were list/open-by-ID/offer only; a
+  Service Provider cannot reach decline/withdraw through the UI without first opening the alert
+  (now blocked), and a direct-by-ID decline call leaks no information back to the caller either
+  way. Flagged, not silently fixed, if broader defense-in-depth is wanted later.
+- **Closing-action routes swapped from `requireMembership()` to `requireSosAccess()`:**
+  `apps/web/app/api/sos/alerts/[id]/resolve/route.ts`, `.../cancel/route.ts`,
+  `.../offers/route.ts` (GET), `.../offers/[offerId]/accept/route.ts`, and
+  `.../offers/[offerId]/reject/route.ts`. No service-layer logic changed — each of the five
+  already enforces the correct ownership boundary internally (confirmed by reading
+  `sos.application.ts`/`session.application.ts` directly), so relying on `requireSosAccess()` +
+  that existing check is exactly as safe as the identical pattern ADR-108 already established for
+  the list/detail/offer/decline/withdraw/session routes. This does **not** grant any role a new
+  capability — cancel/offers-list/accept/reject remain reporter-or-admin only (a helper never had
+  these, and still doesn't); only `resolve` was ever helper-accessible, and that was already true
+  inside `resolveAlert` itself, just unreachable through the route. `rating`, `mine`, and
+  `sos/partners` are unaffected and stay on `requireMembership()` (not part of either audited
+  question).
+- **Mobile:** fixed a pre-existing, unrelated display bug found while re-reading
+  `rider_findability_banner.dart` for this work — `needsPermission` (sharing preference persisted
+  on, but the OS location permission has since been revoked) rendered the bold label as
+  `'FINDABLE'` instead of `'NOT FINDABLE'`, even though the subtitle and color already correctly
+  signaled the problem. Ported from a pending, unrelated stash (`stash@{0}` on `master`, "Phase C
+  mobile bug fixes") as a single hunk — the stash itself was left intact, not applied/dropped, for
+  its other unrelated fixes to be resumed separately later.
+
+**Consequences.** `pnpm -w run test` 758/758 (752 prior + 6 new: one `offerHelp` RED-alert-block
+unit test, one `safety-location.e2e.test.ts` list/detail RED-alert-hiding test, and a new
+`apps/web/app/api/sos/alerts/[id]/resolve/route.test.ts` with 4 cases — this repo's first
+route-handler-level test for an SOS route, added because this specific gap lived entirely at the
+route-gate choice, invisible to any service-layer test). `flutter test` 1204/1204 (1203 prior + 1
+new, the findability-label regression test). `tsc --noEmit` clean on `apps/web`/
+`packages/services`, `next build` succeeds, `flutter analyze` clean on every touched file. Nothing
+exercised on a real device or a deployed backend. The `20261214000000_membership_offers`
+migration remains unapplied to any shared database, unrelated to this ADR.
+
+## ADR-110: "SOS sent successfully" lied — a fake (0,0) coordinate, a PII leak over SSE, and a Redis call that could silently swallow real dispatch
+
+**Status:** Accepted (2026-12-23).
+
+**Context.** The owner reported that an SOS sent from both a Rider and a Service Provider test
+account (each on a free 3-month grant) showed "sent successfully" but no SOS push/notification
+ever arrived. Reading `app-release-fixes` directly (not a different, unrelated branch's prior
+audit, which was independently re-verified against this branch's actual code rather than trusted
+as-is) confirmed three real, independent bugs, all reachable from this exact symptom:
+
+1. **A failed GPS capture could still "succeed" by sending `(0, 0)`.** Web's `PanicAlertCards.tsx`
+   and mobile's `send_sos_sheet.dart` both let the user type a city as a *substitute* for a GPS
+   fix, then sent `latitude: location?.lat ?? 0, longitude: location?.lng ?? 0` (web) /
+   `latitude: _lat ?? 0, longitude: _lng ?? 0` (mobile) when no fix existed. `(0, 0)` ("null
+   island") is a real point in the Gulf of Guinea — the nearby-rider/Service-Provider radius
+   search then matches nobody real, while the UI still reports success with no indication
+   anything is wrong.
+2. **The SOS broadcast leaked full PII to every signed-in user, not just admins watching the live
+   feed.** `apps/web/app/api/sse/route.ts`'s `GET` only checked for *any* authenticated session —
+   not role, not membership, not proximity — before draining the `global` Redis broadcast channel
+   verbatim into that connection's stream. `POST /api/sos/alerts` pushes the **raw**, unredacted
+   alert (name, phone, email, exact GPS) onto that same channel. The channel isn't admin-only:
+   `ChatArea.tsx`'s `useSSE()` hook already opens an `/api/sse` connection for ordinary chat
+   notifications, so any Rider or Service Provider with the Chat screen open received every other
+   user's raw SOS PII the instant it fired — trivially readable via DevTools or a one-line
+   `new EventSource('/api/sse').addEventListener('sos_alert', console.log)`, with no special
+   access needed. This breaks ADR-045's redaction rule, which the REST endpoints
+   (`getActiveAlerts`/`getAlertById`) already enforce correctly — the realtime path was simply
+   never wired into it.
+3. **An unguarded Redis call, run before the real dispatch, could silently cancel it.**
+   `POST /api/sos/alerts` called `await RealtimeService.publishGlobal("sos_alert", alert)` (no
+   `.catch`) **before** `SOSDispatchService.fanOut(alert).catch(...)` — the actual call that pages
+   nearby riders/Service Providers/emergency contacts. If the broadcast's underlying
+   `redis.rpush`/`ltrim`/`expire` calls threw for any reason (a live but transiently failing or
+   misconfigured Upstash instance — the no-op path only triggers when the env vars are entirely
+   unset), the whole `POST` handler would throw before `fanOut` ever ran, while the alert row was
+   already committed to the database one line earlier. Net effect: the request could still return
+   an error to a confused user, or — depending on exactly where the throw landed relative to the
+   response — leave an alert that looks sent but reached nobody, with no record of why.
+
+**Decision.**
+- **No fabricated coordinate, ever.** Both clients now require a real GPS fix before `Send` is
+  enabled at all; the typed city is optional descriptive context only, never a coordinate
+  substitute. Web: `PanicAlertCards.tsx`'s `handleSend()` returns an error if `!location`
+  ([PanicAlertCards.tsx:319](apps/web/components/shared/PanicAlertCards.tsx#L319)); the render
+  section replaced the old "type your city" fallback with a "Retry location" action; the Send
+  button is `disabled={sending || !category || !location}`
+  ([PanicAlertCards.tsx:544](apps/web/components/shared/PanicAlertCards.tsx#L544)). Mobile:
+  `send_sos_sheet.dart`'s `_handleSend()` requires `_lat != null && _lng != null`
+  ([send_sos_sheet.dart:170](apps/mobile/lib/features/sos/presentation/send_sos_sheet.dart#L170)),
+  reusing the widget's already-existing "Try again"/"Open Settings" retry UI rather than building
+  a new one; the Send button adds `|| lat == null` to its disabled condition
+  ([send_sos_sheet.dart:454](apps/mobile/lib/features/sos/presentation/send_sos_sheet.dart#L454)).
+  Deliberately **no Prisma migration** — `latitude`/`longitude` stay required in
+  `sosAlertCreateSchema`; the fix is "never let the client send a fake value," not "make the field
+  optional," which would also need a PostGIS-query change and owner-approval-gated schema work for
+  no real benefit.
+- **Redact at the realtime emit boundary, per connection.** Added
+  `SOSService.redactAlertForRealtimeViewer(alert, viewer)`
+  ([sos.service.ts](packages/services/src/sos.service.ts)), a thin wrapper around the existing
+  `isPrivilegedViewer`/`redactAlertForViewer` (ADR-045) the REST routes already use.
+  `apps/web/app/api/sse/route.ts`'s drain loop now calls it for every `sos_alert` event before
+  emitting ([route.ts:50-51](apps/web/app/api/sse/route.ts#L50-L51)), using that connection's own
+  `userId`/`isAdmin` — full detail for the reporter, the assigned helper, or an admin; everyone
+  else gets phone/email/exact-location/address nulled, same as the REST endpoints. The broadcast
+  itself still carries the raw alert (unchanged) — redaction happens once, per viewer, right
+  before the bytes leave the server, not by trying to maintain multiple pre-redacted copies of one
+  shared Redis list.
+- **Real dispatch can never be pre-empted by the broadcast.** Reordered
+  `apps/web/app/api/sos/alerts/route.ts`'s `POST` handler so `SOSDispatchService.fanOut(alert)`
+  (already wrapped in `.catch`) runs **before**
+  [RealtimeService.publishGlobal(...)](apps/web/app/api/sos/alerts/route.ts#L86), and wrapped the
+  broadcast in its own `.catch` that only logs. A Redis failure on the broadcast now degrades the
+  admin live feed/SSE convenience silently; it can no longer affect, delay, or abort the actual
+  notification path or the HTTP response.
+
+**Consequences.** `pnpm -w run test` 767/767 (758 prior + 9 new: 2 mobile-equivalent-logic web
+tests are covered by the disabled-button/no-fallback code path itself, no web component test
+harness exists in this repo to add one to — see below; 2 new `apps/web/app/api/sos/alerts/
+route.test.ts` cases for dispatch-before-broadcast and dispatch-survives-broadcast-failure; 3 new
+`apps/web/app/api/sse/route.test.ts` cases for redacted/reporter/admin SSE viewers; 4 new
+`packages/services/src/sos.service.test.ts` cases for the new facade method). Mobile: `flutter
+analyze` clean, `flutter test` 1206/1206 (1204 prior + 2 new, `send_sos_sheet_test.dart`'s
+disabled-until-GPS and sends-real-coordinates cases). `tsc --noEmit` clean on `apps/web`/
+`packages/services`, `next build` succeeds. **Deliberately not added:** a React Testing
+Library-style test for `PanicAlertCards.tsx` itself — no component-level test exists anywhere in
+`apps/web/components` today, and introducing that harness (jsdom, `navigator.geolocation`
+mocking) for one component would be a new, unestablished test-layer convention, out of proportion
+for this fix; the equivalent logic is covered on mobile instead, where that convention (fake
+`GeolocatorPlatform`) already exists (`location_fix_test.dart`). Nothing in this ADR was exercised
+on a real device, a deployed backend, or against a live Redis instance — only unit/widget-level
+mocks. The reported "no SOS notification arrived" symptom most directly implicates bug 1 (the
+"sent successfully" UI was confirmed shown); bugs 2 and 3 are real, independently-confirmed
+issues on the same code path, fixed together per explicit instruction, not newly discovered from
+the owner's own test run.
+
+## ADR-111: Five more confirmed-but-unfixed gaps — stale cached bans, a receipt-numbering
+collision, an open redirect, broken "My Rides" tabs, and public pages blocked from logged-out
+visitors/crawlers
+
+**Status:** Accepted (2026-12-23).
+
+**Context.** While pushing ADR-110's SOS fixes, five additional, independent issues raised
+earlier in the same review pass (flagged but deliberately left unfixed pending owner direction)
+were approved for fixing, starting with the session-cache one:
+
+1. **Ban/mute/suspend/restore never refreshed cached sessions.**
+   `packages/services/src/modules/trust-safety/application/moderation.application.ts`'s four
+   mutators each call `ports.moderation.setAccountStatus(...)` — a raw Prisma write, not Better
+   Auth's `updateUser` — but none called `refreshCachedUserSessions` afterward. Per the rule this
+   repo already documents for exactly this class of bug (ADR-055/078/082,
+   `.docs/ARCHITECTURE.md`'s "Session values are a cached snapshot" note), a moderated user's
+   already-cached session kept its stale `accountStatus: ACTIVE` snapshot — and `evaluateSession`'s
+   moderation fast-path reads that cached value — until the cache entry's own TTL expired on its
+   own (sessions last 365 days). A banned user could keep using the app indefinitely if their
+   session happened to already be cached.
+2. **A deleted user's cascade-deleted invoice could permanently break receipt numbering for
+   everyone.** `packages/database/src/repositories/billing.repository.ts`'s `nextReceiptNo()`
+   computed `BIKIE-<year>-<count + 1>`. `MembershipInvoice.userId` cascade-deletes on user
+   deletion (`schema.prisma`); deleting any user whose invoice wasn't the most recent of the year
+   left a numbering gap, so the next `count + 1` landed on a number that already belonged to a
+   later, still-existing invoice. Since `createInvoice`'s 6-attempt retry loop recomputes the
+   identical input every time (the failed `create` never changes `count`), every attempt collided
+   identically and the whole purchase flow threw `"could not allocate a unique receipt number
+   after 6 attempts"` — for any user's next purchase, not just the deleted one's.
+3. **Login's `?next=` redirect was a confirmed open redirect.**
+   `apps/web/app/(auth)/login/page.tsx` read `next` from the URL with no validation at all and
+   assigned it straight to `window.location.href` in five places (OTP-verify ADMIN/non-ADMIN
+   branches, email-sign-in ADMIN/non-ADMIN branches, and the post-mismatch "Continue as X"
+   handler). A crafted login link (`/login?next=https://evil.example/phish`) could silently
+   redirect a user to an attacker's site immediately after a real, successful login.
+4. **`/dashboard/trips` ("My Rides") tabs never switched.**
+   `apps/web/app/(main)/dashboard/trips/page.tsx` still destructured `searchParams` the
+   pre-Next-16 synchronous way (`{ searchParams }: { searchParams: { tab?: string } }`) instead of
+   the `Promise<...>` + `await searchParams` form every sibling dashboard page
+   (`dashboard/bookings/page.tsx`, `explore-bikes/page.tsx`) already uses correctly on this
+   codebase's Next 16.2.10. `searchParams.tab` was always `undefined`, so `activeTab` always fell
+   back to `"UPCOMING"` no matter which tab link was clicked.
+5. **Logged-out visitors and crawlers couldn't reach `/`, `/robots.txt`, `/sitemap.xml`, or
+   `/faq`.** `apps/web/proxy.ts`'s matcher's negative-lookahead exclusion list named `welcome`,
+   `login`, `signup`, the legal pages, and `c/`, but not the home page (root `/`), `robots.txt`,
+   `sitemap.xml`, or `faq` — and `proxy()` itself unconditionally redirects any session-less,
+   cookie-less request to `/welcome`. Neither Googlebot nor a first-time visitor carries the
+   `SELECTED_ROLE_COOKIE`, so every one of those genuinely public routes was redirected away
+   instead of served, breaking SEO crawlability and first-visit access to the marketing site.
+
+**Decision.**
+- **Refresh the cache at the route layer, matching the existing pattern exactly.** Added
+  `refreshCachedUserSessions(id)` (from `@bikie/auth`) to all four moderation route handlers —
+  [ban/route.ts:22](apps/web/app/api/admin/moderation/users/%5Bid%5D/ban/route.ts#L22),
+  [mute/route.ts:20](apps/web/app/api/admin/moderation/users/%5Bid%5D/mute/route.ts#L20),
+  [suspend/route.ts:20](apps/web/app/api/admin/moderation/users/%5Bid%5D/suspend/route.ts#L20),
+  [restore/route.ts:19](apps/web/app/api/admin/moderation/users/%5Bid%5D/restore/route.ts#L19) —
+  immediately after each `ModerationService` call, the same shape already used by
+  `admin/partners/[id]/route.ts` and `admin/account-type-requests/[id]/route.ts`. Not placed in
+  `packages/services` itself: `@bikie/auth` already depends on `@bikie/services` (confirmed via
+  both packages' `package.json`), so the reverse import would be a dependency cycle — this has to
+  live at the route/transport layer, same as every other caller of this function in the codebase.
+- **Mint the next receipt number from the highest surviving suffix, not a row count.**
+  [`nextReceiptNo()`](packages/database/src/repositories/billing.repository.ts#L209) now reads
+  `findFirst({ orderBy: { receiptNo: "desc" } })` and parses that row's numeric suffix instead of
+  `count()`. A gap left anywhere but the very end of the year's sequence no longer collides; a
+  genuine concurrent-write race still retries correctly, since each of `createInvoice`'s 6 attempts
+  re-reads the (by then updated) max. The existing 6-digit zero-padding keeps lexicographic
+  `receiptNo` ordering equal to numeric ordering, so `ORDER BY receiptNo DESC` reliably finds the
+  true max.
+- **Validate `next` against a same-origin, path-only allowlist.** New
+  [`safeNextPath()`](apps/web/lib/safe-next-path.ts) rejects anything that doesn't start with a
+  single `/` — specifically also rejecting `//host` and `/\host`, both of which browsers still
+  resolve as protocol-relative, off-origin navigation despite starting with what looks like a safe
+  character. All five `window.location.href = nextUrl || ...` sites in
+  `apps/web/app/(auth)/login/page.tsx` now route through it; an unsafe or absent `next` falls back
+  to the pre-existing default (`/admin`, `/dashboard`, or `/partner`), never to the raw unsafe
+  value.
+- **Await `searchParams` like every sibling page already does.**
+  [`dashboard/trips/page.tsx`](apps/web/app/(main)/dashboard/trips/page.tsx#L13) now declares
+  `searchParams: Promise<{ tab?: string }>` and does `const { tab } = await searchParams;` before
+  reading `tab`, matching `dashboard/bookings/page.tsx`'s existing correct pattern exactly.
+- **Add the four missing public routes to the proxy matcher's exclusion list.**
+  [`proxy.ts`'s `matcher`](apps/web/proxy.ts#L106) gained `$` (root/home, matched only when nothing
+  follows the leading `/`), `robots.txt`, `sitemap.xml`, and `faq`, alongside the existing
+  `welcome|login|signup|...` list. Verified by compiling the exact matcher string into a `RegExp`
+  and checking it against representative paths: `/`, `/robots.txt`, `/sitemap.xml`, `/faq`,
+  `/welcome`, `/login`, and `/c/<code>` are now excluded (public, no redirect), while
+  `/dashboard`, `/dashboard/trips`, `/partner`, and `/admin` are unaffected and remain gated.
+
+**Consequences.** `pnpm -w run test` 784/784 (all prior + 17 new: 8 across the four new
+moderation-route test files for the session-refresh behavior and its negative cases, 1 new
+billing-repository case proving a receipt gap from a deleted user's invoice no longer collides, 8
+in the new `apps/web/lib/safe-next-path.test.ts`). `tsc --noEmit` clean on `apps/web` and
+`packages/database`. No dedicated test was added for `dashboard/trips/page.tsx` or `proxy.ts`
+itself — neither is importable under this repo's `vitest.config.ts` include globs
+(`packages/**/src/**`, `apps/web/app/api/**`, `apps/web/lib/**` only; no page-component or
+middleware test convention exists anywhere in this codebase to extend), so both were verified by
+direct inspection plus, for `proxy.ts`, compiling its exact matcher string into a `RegExp` and
+checking representative paths as described above — not unit-tested in the ordinary sense. Nothing
+in this ADR was exercised against a live/deployed environment; `next build` was not re-run after
+these specific five changes (it was verified clean immediately prior, under ADR-110, before this
+work started). No Prisma migration — the receipt-numbering fix is query logic only, no schema
+change.

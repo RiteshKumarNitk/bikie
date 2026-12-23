@@ -12,6 +12,7 @@ import 'package:mobile/features/auth/data/user_model.dart';
 import 'package:mobile/features/auth/domain/auth_controller.dart';
 import 'package:mobile/features/auth/domain/auth_state.dart';
 import 'package:mobile/features/membership/domain/membership_providers.dart';
+import 'package:mobile/features/nearby_riders/domain/nearby_riders_providers.dart';
 import 'package:mobile/features/nearby_riders/domain/rider_findability_service.dart';
 import 'package:mobile/features/nearby_riders/domain/rider_location_permission.dart';
 import 'package:mocktail/mocktail.dart';
@@ -90,6 +91,11 @@ void main() {
         // null (no membership) renders its simple, non-animating locked state; unrelated to what
         // this file actually tests (the back-button flow).
         activeMembershipProvider.overrideWith((ref) async => null),
+        // BeFindablePromptGate (also persistent in AppShell) reads this once on mount to decide
+        // whether to offer its one-time explainer. Stubbed `true` ("already sharing") so the gate
+        // resolves immediately and never opens its modal — unrelated to what this file tests (the
+        // back-button flow), and a stray modal would interfere with the dialog assertions below.
+        sharingEnabledProvider.overrideWith((ref) async => true),
         authControllerProvider.overrideWith(
           (ref) => AuthController(authRepository, push, findability)..state = AuthState.authenticated(_rider),
         ),

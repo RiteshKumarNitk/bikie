@@ -3,9 +3,8 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { authClient } from "@/lib/auth-client";
-import { Skeleton } from "@bikie/ui";
 import { EmptyState } from "@/components/shared/EmptyState";
-import { PanicAlertCards } from "@/components/shared/PanicAlertCards";
+import { PanicAlertCards, type PanicGateState } from "@/components/shared/PanicAlertCards";
 import { NearbyHelpPanel } from "@/components/shared/NearbyHelpPanel";
 
 interface SOSAlert {
@@ -44,16 +43,20 @@ const alertTypes = [
   { value: "OTHER", label: "❗ Other", desc: "Other emergency" },
 ];
 
-function MembershipUpsell() {
+/** ADR-108: viewing/responding to SOS no longer needs a membership — only *sending* one does
+ * (`PanicAlertCards`'s own built-in `gateState === "membership-required"` card handles that tab),
+ * and the separate "Nearby Help" places lookup, unchanged (ADR-016). This upsell is now scoped to
+ * that one tab only, not the whole page. */
+function NearbyHelpMembershipUpsell() {
   return (
     <div className="mt-6 rounded-2xl border border-foreground/10 bg-card p-8 text-center">
       <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-red-500/10 text-2xl">
-        🆘
+        🗺️
       </div>
-      <h2 className="mt-4 text-lg font-semibold">SOS Emergency is a Membership perk</h2>
+      <h2 className="mt-4 text-lg font-semibold">Nearby Help is a Membership perk</h2>
       <p className="mx-auto mt-2 max-w-md text-sm text-foreground/50">
-        Sending, viewing, and responding to SOS alerts is available to active BIKIE members only —
-        this keeps the safety network trustworthy and limited to verified riders.
+        Finding nearby petrol pumps, mechanics, and hospitals is available to active BIKIE members
+        only.
       </p>
       <Link
         href="/membership"
@@ -91,6 +94,10 @@ export default function SOSPage() {
     );
   }
 
+  // ADR-108: membership is still relevant on this page — *sending* an alert and the separate
+  // "Nearby Help" places lookup both remain membership-gated — but it no longer blocks the whole
+  // page. Viewing/responding to alerts (the "Active Alerts" tab, PanicAlertCards' own
+  // "membership-required" gate state aside) works for any logged-in Rider.
   useEffect(() => {
     if (!session) return;
     if (session.user.role === "ADMIN") {
@@ -104,16 +111,23 @@ export default function SOSPage() {
       .finally(() => setCheckingMembership(false));
   }, [session]);
 
+  const panicGateState: PanicGateState = !session
+    ? "login-required"
+    : checkingMembership
+      ? "checking"
+      : !isMember
+        ? "membership-required"
+        : "ready";
+
   useEffect(() => {
-    // Regular members only see alerts within range of their own location (the API 400s without
-    // one, admins are exempt) — so there's nothing to fetch here until location is shared.
-    if (!isMember) return;
+    // Alerts within range of the viewer's own location (the API 400s without one, admins are
+    // exempt) — no longer gated on membership (ADR-108).
     if (session?.user.role !== "ADMIN" && !location) return;
     const query = location ? `?lat=${location.latitude}&lng=${location.longitude}` : "";
     fetch(`/api/sos/alerts${query}`)
       .then((r) => r.json())
       .then((data) => setActiveAlerts(data.alerts ?? []));
-  }, [isMember, location, session?.user.role]);
+  }, [location, session?.user.role]);
 
   function handleAlertSent(warning: string | null) {
     setAlertSent(true);
@@ -122,24 +136,6 @@ export default function SOSPage() {
   }
 
   const isMyAlert = (item: SOSAlert) => item.userId === session?.user.id;
-
-  if (checkingMembership) {
-    return (
-      <div>
-        <h1 className="text-2xl font-semibold">SOS Emergency</h1>
-        <Skeleton className="mt-6 h-48 rounded-2xl" />
-      </div>
-    );
-  }
-
-  if (!isMember) {
-    return (
-      <div>
-        <h1 className="text-2xl font-semibold">SOS Emergency</h1>
-        <MembershipUpsell />
-      </div>
-    );
-  }
 
   return (
     <div>
@@ -190,13 +186,13 @@ export default function SOSPage() {
 
       {activeTab === "new" && (
         <div className="mt-4">
-          <PanicAlertCards gateState="ready" onSent={handleAlertSent} />
+          <PanicAlertCards gateState={panicGateState} onSent={handleAlertSent} />
         </div>
       )}
 
       {activeTab === "help" && (
         <div className="mt-4">
-          <NearbyHelpPanel />
+          {isMember ? <NearbyHelpPanel /> : <NearbyHelpMembershipUpsell />}
         </div>
       )}
 
