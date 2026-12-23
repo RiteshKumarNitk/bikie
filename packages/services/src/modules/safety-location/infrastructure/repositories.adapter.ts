@@ -45,7 +45,7 @@ export function createSosAlertRepositoryAdapter(): SosAlertRepositoryPort {
     getAlertHistory: (userId) => sosRepository.getAlertHistory(userId),
     autoResolveStaleAlerts: (minutes) => sosRepository.autoResolveStaleAlerts(minutes),
     claimStaleAlertForResolve: (alertId) => sosRepository.claimStaleAlertForResolve(alertId),
-    findAlertsDueForEscalation: (before, take) => sosRepository.findAlertsDueForEscalation(before, take) as any,
+    findAlertsDueForEscalation: (before, take) => sosRepository.findAlertsDueForEscalation(before, take),
     claimAlertForEscalation: (alertId, dueBefore) => sosRepository.claimAlertForEscalation(alertId, dueBefore),
     updateEscalationState: (alertId, data) => sosRepository.updateEscalationState(alertId, data),
     findNotifiedUserIdsForAlert: (alertId) => sosRepository.findNotifiedUserIdsForAlert(alertId),

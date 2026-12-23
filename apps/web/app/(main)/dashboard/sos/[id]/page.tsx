@@ -82,6 +82,7 @@ const ERROR_LABEL: Record<string, string> = {
   OFFER_NOT_AVAILABLE: "That offer is no longer available.",
   ALERT_NOT_ACTIVE: "This alert is no longer active.",
   SESSION_NOT_COMPLETED: "The session isn't marked complete yet.",
+  SESSION_CLOSED: "This assistance session has already ended.",
   ALREADY_RATED: "You've already rated this session.",
   INVALID_RATING: "Pick a rating between 1 and 5.",
 };

@@ -5955,3 +5955,56 @@ persisted once-per-install flag (unchanged), so it can also be skipped after an 
 backup restore; the location ask after it is per launch and is not. Tests: the two 3-day tests in
 `notification_permission_test.dart` were replaced by three that match the new rule, plus one
 ordering test in `be_findable_prompt_test.dart`. Not verified on a real device.
+
+## ADR-114: Four SOS fixes — resolve closes the session, escalation messages carry the reporter, finished sessions are final, cold-start push taps aren't lost
+
+**Status:** Accepted (2026-12-23).
+
+**Context.** Four issues from the same review that produced ADR-110/111, each confirmed by reading
+the code (not reproduced on a device or in production):
+
+1. **Resolving an alert left the helper "busy" for good.** `SOSService.resolveAlert` resolved the
+   alert but never closed the helper's session. `findActiveHelperUserIds` counts any open session
+   toward a helper's capacity, so that helper was skipped by every later dispatch
+   (`escalation.application.ts`) and refused when offering help (`session.application.ts`).
+   `cancelAlert` and the auto-resolve cron already closed sessions; this path didn't.
+2. **Escalation messages after the first round said "undefined needs help".**
+   `findAlertsDueForEscalation` returned bare `SOSAlert` rows with no `user`, while
+   `tickEscalation`/`fan-out` read `userName`/`userEmail` from the DTO. An `as any` in
+   `repositories.adapter.ts` hid the mismatch from `tsc`. The radius-widening ticks — the case
+   where nobody responded quickly — sent SMS/push/email without the reporter's name or contact.
+3. **A finished session could be changed again.** `updateSessionStatus` didn't check the
+   session's current status. Cancelling an old session (a stale screen, a late tap) ran the
+   CANCELLED side effect that clears the alert's `assignedHelperId` — which by then could belong
+   to a newer helper on their way.
+4. **A push tap that launched a closed app was lost.** `bootstrapPushNotifications` runs before
+   `runApp()` and added the `getInitialMessage()` tap to a broadcast stream nobody was listening
+   to yet; broadcast streams drop such events. The app opened on Home instead of the SOS alert.
+   Local notifications drawn while the app was open and tapped after it closed were never read
+   at all (`getNotificationAppLaunchDetails`).
+
+**Decision.**
+1. `resolveAlert` now completes the alert's open session (`COMPLETED`, not `CANCELLED`: the rider
+   can still rate the helper, and CANCELLED would clear `assignedHelperId`, the record of who
+   helped). It does not record a reputation assist; that stays on the rider's own "Completed"
+   action. Separately, every open-session query (`findActiveHelperUserIds`,
+   `countActiveSessionsForHelper`, `listActiveSessionsForHelper`) now also requires the session's
+   alert to be `ACTIVE`. This frees helpers already stuck by past resolves without a data
+   migration; their old sessions stay in the table with their old status.
+2. `findAlertsDueForEscalation` includes the reporter (`ALERT_USER_INCLUDE`) and maps through the
+   same `toDTO` as `getAlertById`; the `as any` is removed so `tsc` checks the port type again.
+3. `updateSessionStatus` returns `SESSION_CLOSED` (HTTP 409) for a COMPLETED or CANCELLED session,
+   admins included. The repository's CANCELLED side effect now uses
+   `updateMany({ where: { id, assignedHelperId: session.helperId } })`, so an older session can
+   never unassign a different helper (the "claim before you act" pattern, ADR-052). Web and mobile
+   error maps show "This assistance session has already ended."
+4. The launch tap is kept in `push_bootstrap.dart` (`takeLaunchNotificationTap`) and handled once
+   by `pushTapListenerProvider` right after it subscribes. Both sources are read: FCM's
+   `getInitialMessage()` and `getNotificationAppLaunchDetails()` for local notifications.
+
+**Consequences.** Fixes 1–3 are server-side and need a production deploy (merge to `master`); fix
+4 needs a new APK. Sessions already left open by past resolves are not rewritten; they just stop
+counting as busy and drop off the helper's Active list. Tests: 7 new in `safety-location.test.ts`,
+4 new in `sos-session.repository.test.ts`, 1 new `sos.repository.test.ts`, 1 new
+`sos/sessions/[id]/status/route.test.ts`, 2 new in `notification_deep_link_test.dart`. Not
+verified on a device or against a live database.

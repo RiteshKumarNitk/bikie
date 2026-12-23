@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-14T16:25:33.215Z",
+  "generatedAt": "2026-12-23T15:35:50.555Z",
   "count": 203,
   "routes": [
     {
@@ -1289,7 +1289,7 @@
         "GET",
         "PUT"
       ],
-      "auth": "membership",
+      "auth": "session",
       "file": "apps/web/app/api/rider-location/consent/route.ts"
     },
     {
@@ -1297,7 +1297,7 @@
       "methods": [
         "PUT"
       ],
-      "auth": "membership",
+      "auth": "session",
       "file": "apps/web/app/api/rider-location/route.ts"
     },
     {
@@ -1306,7 +1306,7 @@
         "GET",
         "PUT"
       ],
-      "auth": "membership",
+      "auth": "sos-access",
       "file": "apps/web/app/api/rider-location/sos-opt-out/route.ts"
     },
     {
@@ -1339,7 +1339,7 @@
       "methods": [
         "POST"
       ],
-      "auth": "membership",
+      "auth": "sos-access",
       "file": "apps/web/app/api/sos/alerts/[id]/cancel/route.ts"
     },
     {
@@ -1347,7 +1347,7 @@
       "methods": [
         "POST"
       ],
-      "auth": "public-or-unclassified",
+      "auth": "sos-access",
       "file": "apps/web/app/api/sos/alerts/[id]/decline/route.ts"
     },
     {
@@ -1355,7 +1355,7 @@
       "methods": [
         "POST"
       ],
-      "auth": "public-or-unclassified",
+      "auth": "sos-access",
       "file": "apps/web/app/api/sos/alerts/[id]/offer/route.ts"
     },
     {
@@ -1363,7 +1363,7 @@
       "methods": [
         "POST"
       ],
-      "auth": "membership",
+      "auth": "sos-access",
       "file": "apps/web/app/api/sos/alerts/[id]/offers/[offerId]/accept/route.ts"
     },
     {
@@ -1371,7 +1371,7 @@
       "methods": [
         "POST"
       ],
-      "auth": "membership",
+      "auth": "sos-access",
       "file": "apps/web/app/api/sos/alerts/[id]/offers/[offerId]/reject/route.ts"
     },
     {
@@ -1379,7 +1379,7 @@
       "methods": [
         "POST"
       ],
-      "auth": "public-or-unclassified",
+      "auth": "sos-access",
       "file": "apps/web/app/api/sos/alerts/[id]/offers/[offerId]/withdraw/route.ts"
     },
     {
@@ -1387,7 +1387,7 @@
       "methods": [
         "GET"
       ],
-      "auth": "membership",
+      "auth": "sos-access",
       "file": "apps/web/app/api/sos/alerts/[id]/offers/route.ts"
     },
     {
@@ -1395,7 +1395,7 @@
       "methods": [
         "POST"
       ],
-      "auth": "membership",
+      "auth": "sos-access",
       "file": "apps/web/app/api/sos/alerts/[id]/resolve/route.ts"
     },
     {
@@ -1403,7 +1403,7 @@
       "methods": [
         "POST"
       ],
-      "auth": "public-or-unclassified",
+      "auth": "sos-access",
       "file": "apps/web/app/api/sos/alerts/[id]/respond/route.ts"
     },
     {
@@ -1411,7 +1411,7 @@
       "methods": [
         "GET"
       ],
-      "auth": "public-or-unclassified",
+      "auth": "sos-access",
       "file": "apps/web/app/api/sos/alerts/[id]/route.ts"
     },
     {
@@ -1460,7 +1460,7 @@
       "methods": [
         "GET"
       ],
-      "auth": "public-or-unclassified",
+      "auth": "sos-access",
       "file": "apps/web/app/api/sos/sessions/[id]/route.ts"
     },
     {
@@ -1468,7 +1468,7 @@
       "methods": [
         "POST"
       ],
-      "auth": "public-or-unclassified",
+      "auth": "sos-access",
       "file": "apps/web/app/api/sos/sessions/[id]/status/route.ts"
     },
     {

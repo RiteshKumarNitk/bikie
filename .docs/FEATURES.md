@@ -314,7 +314,14 @@ longer be silently substituted with `(0, 0)` or a typed city, which previously s
 non-privileged viewer — it was previously sent raw to every authenticated SSE connection, not
 just admins; and the real notification dispatch (`SOSDispatchService.fanOut`) now always runs
 before, and independently of, the best-effort realtime broadcast, so a transient Redis failure on
-the latter can never again silently prevent the former.
+the latter can never again silently prevent the former. **(ADR-114, 2026-12-23)** resolving an
+alert now completes the helper's open session (it used to stay open, leaving that helper "busy"
+and skipped by every later SOS), and a helper only counts as busy for sessions on a still-ACTIVE
+alert; escalation messages after the first round now carry the reporter's name and contact
+(they said "undefined needs help"); a COMPLETED or CANCELLED session can't be changed again
+(`409 SESSION_CLOSED`), and cancelling a session only unassigns the alert if that session's helper
+is still the assigned one; on mobile, tapping an SOS push that launches a closed app now opens the
+alert instead of Home.
 
 **Integration dependencies**: MSG91 Flow API (`v5/flow`, `MSG91_SOS_FLOW_TEMPLATE_ID`) for the
 current live SOS SMS path (ADR-088); the older `sendsms`/`DLT_TE_ID` v2 path still exists in code
@@ -323,7 +330,7 @@ for any map rendering involved in dispatch review.
 
 **Related ADRs**: 016, 018 (SOS half of the duplicate number — see `.docs/DECISIONS.md`), 020,
 028-030, 033, 036, 038, 042, 044, 045, 047, 048, 052, 059-061, 063, 064, 066, 077, 079, 080, 083-
-088, 090, 096, 108, 109, 110. For the full route table, PII-redaction table, and provider table,
+088, 090, 096, 108, 109, 110, 114. For the full route table, PII-redaction table, and provider table,
 see `.docs/SOS.md`, which this section intentionally does not duplicate in full.
 
 ---

@@ -21,6 +21,7 @@ const Map<String, String> kApiErrorMessages = {
   'ALREADY_RATED': 'You\'ve already rated this helper.',
   'INVALID_RATING': 'Please choose a rating from 1 to 5 stars.',
   'SESSION_NOT_COMPLETED': 'You can rate the helper once assistance is complete.',
+  'SESSION_CLOSED': 'This assistance session has already ended.',
   'INVALID_TRANSITION': 'This action isn\'t available right now. Please refresh and try again.',
   'LOCATION_REQUIRED': 'Please share your location to continue.',
   'PARTNER_OFFLINE': 'Set yourself to Available to accept requests.',

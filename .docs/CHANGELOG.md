@@ -1,8 +1,38 @@
 # Changelog
 
+## 2026-12-23 — Four SOS fixes: stuck "busy" helpers, "undefined needs help", reopened sessions, lost push taps (ADR-114)
+
+Branch `app-release-fixes`, merged into `master` on 2026-12-23 together with ADR-112 and ADR-113
+(which triggers the production deploy). Mobile version bumped to `12.0.8+20`.
+
+1. **Resolve left the helper busy.** `resolveAlert` never closed the helper's session, so the
+   helper kept counting as busy and was skipped by every later dispatch and offer. It now
+   completes the session. Open-session queries also require the alert to be ACTIVE, which
+   frees helpers already stuck by past resolves without a migration.
+2. **"undefined needs help".** Escalation ticks loaded alerts without the reporter, so every
+   message after the first round had no name or contact. `findAlertsDueForEscalation` now
+   returns the full DTO, and the `as any` that hid this from `tsc` is gone.
+3. **Finished sessions could be changed.** Cancelling an old session could unassign a newer
+   helper. Closed sessions now return `409 SESSION_CLOSED`, and the unassign only happens if
+   that session's helper is still the assigned one.
+4. **Push tap from a closed app opened Home.** The launch tap was sent before anything was
+   listening. It is now kept and handled once the app is ready, for both FCM pushes and
+   local notifications.
+
+Fixes 1-3 need a production deploy; fix 4 needs the new APK. Not verified on a device or a
+live database.
+
+Also: `scripts/generate-openapi.mjs` now recognises `requireSosAccess` (new `sos-access` label)
+and `requireRiderSession` (`session`). Routes moved off `requireMembership` by ADR-107 to 109
+were showing as `public-or-unclassified` in the inventory, though they require sign-in.
+
+Tests: `pnpm -w run test` 798/798; `tsc --noEmit` clean on `packages/database`,
+`packages/services`, `apps/web`; `next build` green; `flutter test` 1217/1217, `flutter analyze`
+no issues.
+
 ## 2026-12-23 — Notification permission prompt no longer skipped after an update (ADR-113)
 
-Branch `app-release-fixes`, committed and pushed, not merged into `master`. Mobile only. Mobile
+Branch `app-release-fixes`, merged into `master` on 2026-12-23 with ADR-114. Mobile only. Mobile
 version bumped to `12.0.7+19`; a local release APK was built for device testing.
 
 - **Bug:** on the `12.0.6+18` test build the location dialog appeared but the notification
@@ -21,7 +51,7 @@ version bumped to `12.0.7+19`; a local release APK was built for device testing.
 
 ## 2026-12-23 — Location permission asked at least once after install/login (ADR-112)
 
-Branch `app-release-fixes`, committed and pushed, not merged into `master`. Mobile only. Mobile version bumped to `12.0.6+18`;
+Branch `app-release-fixes`, merged into `master` on 2026-12-23 with ADR-114. Mobile only. Mobile version bumped to `12.0.6+18`;
 a local release APK was built for device testing.
 
 - **Riders:** the system location dialog was never shown to a Rider who tapped "Not now" on the

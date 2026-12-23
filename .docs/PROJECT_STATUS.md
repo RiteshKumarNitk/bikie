@@ -7,7 +7,7 @@ updated, as part of every non-trivial change (see `AGENTS.md`'s future-feature w
 ## Current branch / latest commit
 
 - Branch: `master`.
-- Mobile app version: `12.0.7+19` (`apps/mobile/pubspec.yaml`) — versioning convention:
+- Mobile app version: `12.0.8+20` (`apps/mobile/pubspec.yaml`) — versioning convention:
   `versionName` increments `12.0.1`, `12.0.2`, `12.0.3`, ... per release, build number (`+N`)
   increments alongside it; never a fixed version string.
 - Web: `apps/web`'s `next build` is green; backend `vitest` was last reported **610/611**
@@ -65,9 +65,21 @@ what had actually shipped — that file's content is now merged into this matrix
 
 (Newest first — see `.docs/CHANGELOG.md` for full detail on each.)
 
+0. Four SOS fixes (ADR-114, 2026-12-23), on `app-release-fixes`, **merged into `master` on
+   2026-12-23 (triggers the production deploy; deploy result not confirmed from here)**:
+   (1) resolving an alert now completes the helper's open session, and only sessions on an
+   ACTIVE alert count as busy — a helper who helped once was skipped by every later SOS;
+   (2) escalation messages after the first round carry the reporter's name and contact
+   (they said "undefined needs help"); (3) a finished session can't be changed again
+   (`409 SESSION_CLOSED`), so an old session can't unassign a newer helper; (4) tapping an
+   SOS push that launches a closed app opens the alert, not Home. (1)-(3) are server-side and
+   **need a production deploy**; (4) needs the new APK `12.0.8+20`. `pnpm -w run test`
+   798/798, `tsc` clean, `next build` green, `flutter test` 1217/1217. Not verified on a
+   device or a live database.
+
 0. Notification permission is offered every launch until answered, and a Rider's first-launch
-   prompts take turns (ADR-113, 2026-12-23), **committed and pushed to `app-release-fixes` (not
-   merged into `master`); included in a local release APK `12.0.7+19` for owner device testing**.
+   prompts take turns (ADR-113, 2026-12-23), **merged into `master` on 2026-12-23 with ADR-114;
+   mobile-only, ships in the `12.0.8+20` APK**.
    On the `12.0.6+18` build the location dialog appeared but the notification prompt did not:
    a persisted 3-day "last shown" wait survived the update (and can survive a reinstall via
    Android Auto Backup). That wait is gone while the dialog can still be shown; the 7-day wait
@@ -76,8 +88,8 @@ what had actually shipped — that file's content is now merged into this matrix
    `flutter analyze` clean. Not verified on a device.
 
 0. Location permission is now asked at least once after install/login (ADR-112, 2026-12-23), on
-   `app-release-fixes`, **committed and pushed to `app-release-fixes` (not merged into `master`); included in a local release APK `12.0.6+18` built for
-   owner device testing, not uploaded to any store**. Riders: `BeFindablePromptGate`
+   `app-release-fixes`, **merged into `master` on 2026-12-23 with ADR-114; mobile-only, ships in
+   the `12.0.8+20` APK, not uploaded to any store**. Riders: `BeFindablePromptGate`
    asks once per launch after the Be Findable sheet (skipped if Enable was tapped, if already
    granted/blocked); covers "Not now" and accounts that already had Be Findable on (reinstall,
    new phone), and resumes sharing when granted. Service Providers: Home already asked, but

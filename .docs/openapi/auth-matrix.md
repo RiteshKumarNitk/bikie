@@ -9,8 +9,9 @@ Regenerate with `pnpm openapi:generate`. Narrative API docs remain in `.docs/API
 |---|---|---|
 | `public-or-unclassified` | No session gate detected in the route file (may still be public by design) | — |
 | `public-auth` | Better Auth catch-all | Better Auth |
-| `session` | Authenticated user (cookie or bearer) | `requireSession` / Ride Room access |
+| `session` | Authenticated user (cookie or bearer) | `requireSession` / `requireRiderSession` / Ride Room access |
 | `membership` | Active membership (admins often bypass) | `requireMembership` |
+| `sos-access` | Signed-in, unrestricted Rider (no membership); a Service Provider also needs an active membership (ADR-108/109) | `requireSosAccess` |
 | `partner` | `User.role === PARTNER` | `requireRole("PARTNER")` |
 | `admin` | `User.role === ADMIN` | `requireRole("ADMIN")` |
 | `cron` | Shared secret | `Authorization: Bearer <CRON_SECRET>` |

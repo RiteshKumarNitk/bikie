@@ -2915,3 +2915,111 @@ describe("ADR-104 — immediate admin alert keeps the radius widening", () => {
     expect(notify.mock.calls.map((c) => c[0])).not.toContain("ambulance");
   });
 });
+
+describe("ADR-114 — SOS session closing", () => {
+  function openSession(status = "ASSISTANCE_IN_PROGRESS") {
+    return {
+      id: "session-1",
+      alertId: "alert-1",
+      helperId: "helper-1",
+      riderId: "reporter-1",
+      status,
+      conversationId: null,
+      startedAt: new Date(),
+      helperArrivedAt: null,
+      assistanceStartedAt: null,
+      completedAt: null,
+      cancelledAt: null,
+      cancelReason: null,
+      rating: null,
+      ratingComment: null,
+    };
+  }
+
+  function resolveModule(session: ReturnType<typeof openSession> | null) {
+    const updateSessionStatus = vi.fn(async () => ({ ...openSession("COMPLETED") }));
+    const getActiveSessionForAlert = vi.fn(async () => session);
+    const module = createSafetyLocationModule({
+      ...emptyRepos({
+        sosAlerts: {
+          ...emptyRepos().sosAlerts,
+          getAlertById: vi.fn(async () =>
+            sampleAlert({ id: "alert-1", userId: "reporter-1", assignedHelperId: "helper-1" }),
+          ),
+          resolveAlert: vi.fn(async () => undefined),
+        } as any,
+        sosSessions: { ...emptyRepos().sosSessions, getActiveSessionForAlert, updateSessionStatus } as any,
+      }),
+      communications: fakeCommunications(),
+    });
+    return { module, updateSessionStatus };
+  }
+
+  it("resolving an alert completes the helper's open session, so the helper isn't left busy", async () => {
+    const { module, updateSessionStatus } = resolveModule(openSession());
+
+    const result = await module.sos.resolveAlert("alert-1", "reporter-1", false);
+
+    expect(result).toEqual({ ok: true });
+    expect(updateSessionStatus).toHaveBeenCalledWith("session-1", "COMPLETED");
+  });
+
+  it("the assigned helper resolving it closes the session the same way", async () => {
+    const { module, updateSessionStatus } = resolveModule(openSession("HELPER_ARRIVED"));
+
+    expect(await module.sos.resolveAlert("alert-1", "helper-1", false)).toEqual({ ok: true });
+    expect(updateSessionStatus).toHaveBeenCalledWith("session-1", "COMPLETED");
+  });
+
+  it("no open session: nothing to close", async () => {
+    const { module, updateSessionStatus } = resolveModule(null);
+
+    expect(await module.sos.resolveAlert("alert-1", "reporter-1", false)).toEqual({ ok: true });
+    expect(updateSessionStatus).not.toHaveBeenCalled();
+  });
+
+  function statusModule(session: ReturnType<typeof openSession>) {
+    const updateSessionStatus = vi.fn(async () => ({ ...session, status: "CANCELLED" }));
+    const module = createSafetyLocationModule({
+      ...emptyRepos({
+        sosSessions: {
+          ...emptyRepos().sosSessions,
+          getSessionById: vi.fn(async () => session),
+          updateSessionStatus,
+        } as any,
+      }),
+      communications: fakeCommunications(),
+    });
+    return { module, updateSessionStatus };
+  }
+
+  it.each(["COMPLETED", "CANCELLED"])(
+    "a %s session can't be changed again — so an old session can't unassign a newer helper",
+    async (closed) => {
+      const { module, updateSessionStatus } = statusModule(openSession(closed));
+
+      const result = await module.session.updateSessionStatus("session-1", "CANCELLED", "reporter-1", false, "late tap");
+
+      expect(result).toEqual({ ok: false, reason: "SESSION_CLOSED" });
+      expect(updateSessionStatus).not.toHaveBeenCalled();
+    },
+  );
+
+  it("admins can't reopen or cancel a closed session either", async () => {
+    const { module, updateSessionStatus } = statusModule(openSession("COMPLETED"));
+
+    const result = await module.session.updateSessionStatus("session-1", "CANCELLED", "admin-1", true);
+
+    expect(result).toEqual({ ok: false, reason: "SESSION_CLOSED" });
+    expect(updateSessionStatus).not.toHaveBeenCalled();
+  });
+
+  it("an open session can still be cancelled", async () => {
+    const { module, updateSessionStatus } = statusModule(openSession("ACTIVE"));
+
+    const result = await module.session.updateSessionStatus("session-1", "CANCELLED", "reporter-1", false, "no longer needed");
+
+    expect(result.ok).toBe(true);
+    expect(updateSessionStatus).toHaveBeenCalledWith("session-1", "CANCELLED", "no longer needed");
+  });
+});

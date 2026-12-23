@@ -231,6 +231,15 @@ export function createSessionApplication(ports: SafetyLocationPorts, deps: Sessi
         if (riderOnly && !isRider) return { ok: false as const, reason: "FORBIDDEN" as const };
       }
 
+      // A finished session is final (ADR-114). Before, cancelling an old session — a stale screen,
+      // a late tap — still ran the CANCELLED side effect that clears the alert's assigned helper,
+      // which by then could be a *different*, current helper on their way. Admins included:
+      // there is nothing left to override on a closed session. Checked after the role rules, so
+      // an action the caller may never take is still FORBIDDEN, whatever the session's state.
+      if (session.status === "COMPLETED" || session.status === "CANCELLED") {
+        return { ok: false as const, reason: "SESSION_CLOSED" as const };
+      }
+
       const updated = await ports.sosSessions.updateSessionStatus(sessionId, status, cancelReason);
       const eventType =
         status === "HELPER_ARRIVED"

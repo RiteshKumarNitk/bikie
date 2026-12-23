@@ -267,9 +267,11 @@ export async function updateSessionStatus(
 
   // Cancelling a session re-opens the alert for a new offer instead of leaving it permanently
   // stuck with a dead assignment — the escalation ticker will pick it back up on its next tick.
+  // Only when this session's helper is still the assigned one (ADR-114): an older session must
+  // never unassign a newer helper.
   if (status === "CANCELLED") {
-    await prisma.sOSAlert.update({
-      where: { id: session.alertId },
+    await prisma.sOSAlert.updateMany({
+      where: { id: session.alertId, assignedHelperId: session.helperId },
       data: { assignedHelperId: null, nextEscalationAt: new Date() },
     });
   }
@@ -287,10 +289,19 @@ export async function submitRating(sessionId: string, rating: number, comment?: 
 /** "Open" for capacity purposes (ADR-044) — a session isn't done until COMPLETED/CANCELLED. */
 const OPEN_SESSION_STATUSES = ["ACTIVE", "HELPER_ARRIVED", "ASSISTANCE_IN_PROGRESS"] as const;
 
+/** An open session on an alert that is itself still ACTIVE. Before ADR-114, resolving an alert
+ * left its session open, so production can hold sessions whose alert is long RESOLVED — counting
+ * those would keep those helpers "busy" forever. Requiring an ACTIVE alert frees them without a
+ * data migration. */
+const OPEN_SESSION_WHERE = {
+  status: { in: [...OPEN_SESSION_STATUSES] },
+  alert: { status: "ACTIVE" as const },
+};
+
 export async function findActiveHelperUserIds(userIds: string[]): Promise<Set<string>> {
   if (userIds.length === 0) return new Set();
   const rows = await prisma.sOSSession.findMany({
-    where: { helperId: { in: userIds }, status: { in: [...OPEN_SESSION_STATUSES] } },
+    where: { helperId: { in: userIds }, ...OPEN_SESSION_WHERE },
     select: { helperId: true },
     distinct: ["helperId"],
   });
@@ -302,7 +313,7 @@ export async function countSessionsForHelperSince(helperId: string, since: Date)
 }
 
 export async function countActiveSessionsForHelper(helperId: string): Promise<number> {
-  return prisma.sOSSession.count({ where: { helperId, status: { in: [...OPEN_SESSION_STATUSES] } } });
+  return prisma.sOSSession.count({ where: { helperId, ...OPEN_SESSION_WHERE } });
 }
 
 const HISTORY_SESSION_STATUSES = ["COMPLETED", "CANCELLED"] as const;
@@ -333,7 +344,7 @@ export async function listHistorySessionsForHelper(helperId: string, take = 50) 
 
 export async function listActiveSessionsForHelper(helperId: string) {
   const sessions = await prisma.sOSSession.findMany({
-    where: { helperId, status: { in: [...OPEN_SESSION_STATUSES] } },
+    where: { helperId, ...OPEN_SESSION_WHERE },
     orderBy: { startedAt: "desc" },
     include: {
       rider: { select: { name: true } },

@@ -100,6 +100,17 @@ export function createSosApplication(ports: SafetyLocationPorts) {
       await ports.sosAlerts.resolveAlert(alertId, userId);
       await ports.sosTimeline.record({ alertId, type: "SOS_RESOLVED", actorId: userId });
 
+      // Close the helper's session too. Left open, it kept counting toward the helper's capacity
+      // (`findActiveHelperUserIds`), so a Service Provider who helped once and then saw the alert
+      // resolved was silently skipped by every later SOS and couldn't offer help again.
+      // COMPLETED, not CANCELLED: the emergency is over, the rider can still rate the helper
+      // (`submitRating` requires COMPLETED), and CANCELLED would also clear the alert's
+      // `assignedHelperId` — the record of who helped.
+      const session = await ports.sosSessions.getActiveSessionForAlert(alertId).catch(() => null);
+      if (session) {
+        await ports.sosSessions.updateSessionStatus(session.id, "COMPLETED").catch(console.error);
+      }
+
       // Notify whichever party didn't do the resolving — the one who did already knows.
       // An admin override notifies both.
       const recipients = new Set<string>();

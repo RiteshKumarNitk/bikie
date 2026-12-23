@@ -63,8 +63,16 @@ function detectAuth(src, openApiPath) {
   if (openApiPath.startsWith("/api/dev")) return "dev";
   if (openApiPath === "/api/auth/{all}" || openApiPath.startsWith("/api/auth/")) return "public-auth";
   if (/\brequireMembership\s*\(/.test(src)) return "membership";
+  // ADR-108/109: SOS responding is open to any signed-in, unrestricted Rider; a Service Provider
+  // still needs an active membership. Not plain "session", and no longer "membership".
+  if (/\brequireSosAccess\s*\(/.test(src)) return "sos-access";
   if (/\brequireRole\s*\(/.test(src)) return "role";
-  if (/\brequireSession\s*\(/.test(src) || /\bassertRideRoomAccess\s*\(/.test(src)) {
+  // ADR-107: Be Findable routes — signed-in Rider, no membership.
+  if (
+    /\brequireSession\s*\(/.test(src) ||
+    /\brequireRiderSession\s*\(/.test(src) ||
+    /\bassertRideRoomAccess\s*\(/.test(src)
+  ) {
     return "session";
   }
   if (/\bgetServerSession\s*\(/.test(src)) return "session";

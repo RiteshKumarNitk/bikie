@@ -10148,7 +10148,7 @@
           "safety-location"
         ],
         "summary": "GET /api/rider-location/consent",
-        "description": "Source: `apps/web/app/api/rider-location/consent/route.ts`. Auth class: `membership`. Current stable surface is v1 under `/api/*` (no `/api/v2` without ADR approval). Narrative docs: `.docs/API.md`.",
+        "description": "Source: `apps/web/app/api/rider-location/consent/route.ts`. Auth class: `session`. Current stable surface is v1 under `/api/*` (no `/api/v2` without ADR approval). Narrative docs: `.docs/API.md`.",
         "security": [
           {
             "SessionCookie": []
@@ -10157,7 +10157,7 @@
             "BearerAuth": []
           }
         ],
-        "x-bikie-auth": "membership",
+        "x-bikie-auth": "session",
         "x-bikie-source": "apps/web/app/api/rider-location/consent/route.ts",
         "responses": {
           "200": {
@@ -10197,7 +10197,7 @@
           "safety-location"
         ],
         "summary": "PUT /api/rider-location/consent",
-        "description": "Source: `apps/web/app/api/rider-location/consent/route.ts`. Auth class: `membership`. Current stable surface is v1 under `/api/*` (no `/api/v2` without ADR approval). Narrative docs: `.docs/API.md`.",
+        "description": "Source: `apps/web/app/api/rider-location/consent/route.ts`. Auth class: `session`. Current stable surface is v1 under `/api/*` (no `/api/v2` without ADR approval). Narrative docs: `.docs/API.md`.",
         "security": [
           {
             "SessionCookie": []
@@ -10206,7 +10206,7 @@
             "BearerAuth": []
           }
         ],
-        "x-bikie-auth": "membership",
+        "x-bikie-auth": "session",
         "x-bikie-source": "apps/web/app/api/rider-location/consent/route.ts",
         "responses": {
           "200": {
@@ -10248,7 +10248,7 @@
           "safety-location"
         ],
         "summary": "PUT /api/rider-location",
-        "description": "Source: `apps/web/app/api/rider-location/route.ts`. Auth class: `membership`. Current stable surface is v1 under `/api/*` (no `/api/v2` without ADR approval). Narrative docs: `.docs/API.md`.",
+        "description": "Source: `apps/web/app/api/rider-location/route.ts`. Auth class: `session`. Current stable surface is v1 under `/api/*` (no `/api/v2` without ADR approval). Narrative docs: `.docs/API.md`.",
         "security": [
           {
             "SessionCookie": []
@@ -10257,7 +10257,7 @@
             "BearerAuth": []
           }
         ],
-        "x-bikie-auth": "membership",
+        "x-bikie-auth": "session",
         "x-bikie-source": "apps/web/app/api/rider-location/route.ts",
         "responses": {
           "200": {
@@ -10299,7 +10299,7 @@
           "safety-location"
         ],
         "summary": "GET /api/rider-location/sos-opt-out",
-        "description": "Source: `apps/web/app/api/rider-location/sos-opt-out/route.ts`. Auth class: `membership`. Current stable surface is v1 under `/api/*` (no `/api/v2` without ADR approval). Narrative docs: `.docs/API.md`.",
+        "description": "Source: `apps/web/app/api/rider-location/sos-opt-out/route.ts`. Auth class: `sos-access`. Current stable surface is v1 under `/api/*` (no `/api/v2` without ADR approval). Narrative docs: `.docs/API.md`.",
         "security": [
           {
             "SessionCookie": []
@@ -10308,7 +10308,7 @@
             "BearerAuth": []
           }
         ],
-        "x-bikie-auth": "membership",
+        "x-bikie-auth": "sos-access",
         "x-bikie-source": "apps/web/app/api/rider-location/sos-opt-out/route.ts",
         "responses": {
           "200": {
@@ -10348,7 +10348,7 @@
           "safety-location"
         ],
         "summary": "PUT /api/rider-location/sos-opt-out",
-        "description": "Source: `apps/web/app/api/rider-location/sos-opt-out/route.ts`. Auth class: `membership`. Current stable surface is v1 under `/api/*` (no `/api/v2` without ADR approval). Narrative docs: `.docs/API.md`.",
+        "description": "Source: `apps/web/app/api/rider-location/sos-opt-out/route.ts`. Auth class: `sos-access`. Current stable surface is v1 under `/api/*` (no `/api/v2` without ADR approval). Narrative docs: `.docs/API.md`.",
         "security": [
           {
             "SessionCookie": []
@@ -10357,7 +10357,7 @@
             "BearerAuth": []
           }
         ],
-        "x-bikie-auth": "membership",
+        "x-bikie-auth": "sos-access",
         "x-bikie-source": "apps/web/app/api/rider-location/sos-opt-out/route.ts",
         "responses": {
           "200": {
@@ -10601,7 +10601,7 @@
           "sos"
         ],
         "summary": "POST /api/sos/alerts/{id}/cancel",
-        "description": "Source: `apps/web/app/api/sos/alerts/[id]/cancel/route.ts`. Auth class: `membership`. Current stable surface is v1 under `/api/*` (no `/api/v2` without ADR approval). Narrative docs: `.docs/API.md`.",
+        "description": "Source: `apps/web/app/api/sos/alerts/[id]/cancel/route.ts`. Auth class: `sos-access`. Current stable surface is v1 under `/api/*` (no `/api/v2` without ADR approval). Narrative docs: `.docs/API.md`.",
         "security": [
           {
             "SessionCookie": []
@@ -10610,7 +10610,7 @@
             "BearerAuth": []
           }
         ],
-        "x-bikie-auth": "membership",
+        "x-bikie-auth": "sos-access",
         "x-bikie-source": "apps/web/app/api/sos/alerts/[id]/cancel/route.ts",
         "responses": {
           "200": {
@@ -10652,9 +10652,16 @@
           "sos"
         ],
         "summary": "POST /api/sos/alerts/{id}/decline",
-        "description": "Source: `apps/web/app/api/sos/alerts/[id]/decline/route.ts`. Auth class: `public-or-unclassified`. Current stable surface is v1 under `/api/*` (no `/api/v2` without ADR approval). Narrative docs: `.docs/API.md`.",
-        "security": [],
-        "x-bikie-auth": "public-or-unclassified",
+        "description": "Source: `apps/web/app/api/sos/alerts/[id]/decline/route.ts`. Auth class: `sos-access`. Current stable surface is v1 under `/api/*` (no `/api/v2` without ADR approval). Narrative docs: `.docs/API.md`.",
+        "security": [
+          {
+            "SessionCookie": []
+          },
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-bikie-auth": "sos-access",
         "x-bikie-source": "apps/web/app/api/sos/alerts/[id]/decline/route.ts",
         "responses": {
           "200": {
@@ -10696,9 +10703,16 @@
           "sos"
         ],
         "summary": "POST /api/sos/alerts/{id}/offer",
-        "description": "Source: `apps/web/app/api/sos/alerts/[id]/offer/route.ts`. Auth class: `public-or-unclassified`. Current stable surface is v1 under `/api/*` (no `/api/v2` without ADR approval). Narrative docs: `.docs/API.md`.",
-        "security": [],
-        "x-bikie-auth": "public-or-unclassified",
+        "description": "Source: `apps/web/app/api/sos/alerts/[id]/offer/route.ts`. Auth class: `sos-access`. Current stable surface is v1 under `/api/*` (no `/api/v2` without ADR approval). Narrative docs: `.docs/API.md`.",
+        "security": [
+          {
+            "SessionCookie": []
+          },
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-bikie-auth": "sos-access",
         "x-bikie-source": "apps/web/app/api/sos/alerts/[id]/offer/route.ts",
         "responses": {
           "200": {
@@ -10740,7 +10754,7 @@
           "sos"
         ],
         "summary": "POST /api/sos/alerts/{id}/offers/{offerId}/accept",
-        "description": "Source: `apps/web/app/api/sos/alerts/[id]/offers/[offerId]/accept/route.ts`. Auth class: `membership`. Current stable surface is v1 under `/api/*` (no `/api/v2` without ADR approval). Narrative docs: `.docs/API.md`.",
+        "description": "Source: `apps/web/app/api/sos/alerts/[id]/offers/[offerId]/accept/route.ts`. Auth class: `sos-access`. Current stable surface is v1 under `/api/*` (no `/api/v2` without ADR approval). Narrative docs: `.docs/API.md`.",
         "security": [
           {
             "SessionCookie": []
@@ -10749,7 +10763,7 @@
             "BearerAuth": []
           }
         ],
-        "x-bikie-auth": "membership",
+        "x-bikie-auth": "sos-access",
         "x-bikie-source": "apps/web/app/api/sos/alerts/[id]/offers/[offerId]/accept/route.ts",
         "responses": {
           "200": {
@@ -10791,7 +10805,7 @@
           "sos"
         ],
         "summary": "POST /api/sos/alerts/{id}/offers/{offerId}/reject",
-        "description": "Source: `apps/web/app/api/sos/alerts/[id]/offers/[offerId]/reject/route.ts`. Auth class: `membership`. Current stable surface is v1 under `/api/*` (no `/api/v2` without ADR approval). Narrative docs: `.docs/API.md`.",
+        "description": "Source: `apps/web/app/api/sos/alerts/[id]/offers/[offerId]/reject/route.ts`. Auth class: `sos-access`. Current stable surface is v1 under `/api/*` (no `/api/v2` without ADR approval). Narrative docs: `.docs/API.md`.",
         "security": [
           {
             "SessionCookie": []
@@ -10800,7 +10814,7 @@
             "BearerAuth": []
           }
         ],
-        "x-bikie-auth": "membership",
+        "x-bikie-auth": "sos-access",
         "x-bikie-source": "apps/web/app/api/sos/alerts/[id]/offers/[offerId]/reject/route.ts",
         "responses": {
           "200": {
@@ -10842,9 +10856,16 @@
           "sos"
         ],
         "summary": "POST /api/sos/alerts/{id}/offers/{offerId}/withdraw",
-        "description": "Source: `apps/web/app/api/sos/alerts/[id]/offers/[offerId]/withdraw/route.ts`. Auth class: `public-or-unclassified`. Current stable surface is v1 under `/api/*` (no `/api/v2` without ADR approval). Narrative docs: `.docs/API.md`.",
-        "security": [],
-        "x-bikie-auth": "public-or-unclassified",
+        "description": "Source: `apps/web/app/api/sos/alerts/[id]/offers/[offerId]/withdraw/route.ts`. Auth class: `sos-access`. Current stable surface is v1 under `/api/*` (no `/api/v2` without ADR approval). Narrative docs: `.docs/API.md`.",
+        "security": [
+          {
+            "SessionCookie": []
+          },
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-bikie-auth": "sos-access",
         "x-bikie-source": "apps/web/app/api/sos/alerts/[id]/offers/[offerId]/withdraw/route.ts",
         "responses": {
           "200": {
@@ -10886,7 +10907,7 @@
           "sos"
         ],
         "summary": "GET /api/sos/alerts/{id}/offers",
-        "description": "Source: `apps/web/app/api/sos/alerts/[id]/offers/route.ts`. Auth class: `membership`. Current stable surface is v1 under `/api/*` (no `/api/v2` without ADR approval). Narrative docs: `.docs/API.md`.",
+        "description": "Source: `apps/web/app/api/sos/alerts/[id]/offers/route.ts`. Auth class: `sos-access`. Current stable surface is v1 under `/api/*` (no `/api/v2` without ADR approval). Narrative docs: `.docs/API.md`.",
         "security": [
           {
             "SessionCookie": []
@@ -10895,7 +10916,7 @@
             "BearerAuth": []
           }
         ],
-        "x-bikie-auth": "membership",
+        "x-bikie-auth": "sos-access",
         "x-bikie-source": "apps/web/app/api/sos/alerts/[id]/offers/route.ts",
         "responses": {
           "200": {
@@ -10937,7 +10958,7 @@
           "sos"
         ],
         "summary": "POST /api/sos/alerts/{id}/resolve",
-        "description": "Source: `apps/web/app/api/sos/alerts/[id]/resolve/route.ts`. Auth class: `membership`. Current stable surface is v1 under `/api/*` (no `/api/v2` without ADR approval). Narrative docs: `.docs/API.md`.",
+        "description": "Source: `apps/web/app/api/sos/alerts/[id]/resolve/route.ts`. Auth class: `sos-access`. Current stable surface is v1 under `/api/*` (no `/api/v2` without ADR approval). Narrative docs: `.docs/API.md`.",
         "security": [
           {
             "SessionCookie": []
@@ -10946,7 +10967,7 @@
             "BearerAuth": []
           }
         ],
-        "x-bikie-auth": "membership",
+        "x-bikie-auth": "sos-access",
         "x-bikie-source": "apps/web/app/api/sos/alerts/[id]/resolve/route.ts",
         "responses": {
           "200": {
@@ -10988,9 +11009,16 @@
           "sos"
         ],
         "summary": "POST /api/sos/alerts/{id}/respond",
-        "description": "Source: `apps/web/app/api/sos/alerts/[id]/respond/route.ts`. Auth class: `public-or-unclassified`. Current stable surface is v1 under `/api/*` (no `/api/v2` without ADR approval). Narrative docs: `.docs/API.md`.",
-        "security": [],
-        "x-bikie-auth": "public-or-unclassified",
+        "description": "Source: `apps/web/app/api/sos/alerts/[id]/respond/route.ts`. Auth class: `sos-access`. Current stable surface is v1 under `/api/*` (no `/api/v2` without ADR approval). Narrative docs: `.docs/API.md`.",
+        "security": [
+          {
+            "SessionCookie": []
+          },
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-bikie-auth": "sos-access",
         "x-bikie-source": "apps/web/app/api/sos/alerts/[id]/respond/route.ts",
         "responses": {
           "200": {
@@ -11032,9 +11060,16 @@
           "sos"
         ],
         "summary": "GET /api/sos/alerts/{id}",
-        "description": "Source: `apps/web/app/api/sos/alerts/[id]/route.ts`. Auth class: `public-or-unclassified`. Current stable surface is v1 under `/api/*` (no `/api/v2` without ADR approval). Narrative docs: `.docs/API.md`.",
-        "security": [],
-        "x-bikie-auth": "public-or-unclassified",
+        "description": "Source: `apps/web/app/api/sos/alerts/[id]/route.ts`. Auth class: `sos-access`. Current stable surface is v1 under `/api/*` (no `/api/v2` without ADR approval). Narrative docs: `.docs/API.md`.",
+        "security": [
+          {
+            "SessionCookie": []
+          },
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-bikie-auth": "sos-access",
         "x-bikie-source": "apps/web/app/api/sos/alerts/[id]/route.ts",
         "responses": {
           "200": {
@@ -11380,9 +11415,16 @@
           "sos"
         ],
         "summary": "GET /api/sos/sessions/{id}",
-        "description": "Source: `apps/web/app/api/sos/sessions/[id]/route.ts`. Auth class: `public-or-unclassified`. Current stable surface is v1 under `/api/*` (no `/api/v2` without ADR approval). Narrative docs: `.docs/API.md`.",
-        "security": [],
-        "x-bikie-auth": "public-or-unclassified",
+        "description": "Source: `apps/web/app/api/sos/sessions/[id]/route.ts`. Auth class: `sos-access`. Current stable surface is v1 under `/api/*` (no `/api/v2` without ADR approval). Narrative docs: `.docs/API.md`.",
+        "security": [
+          {
+            "SessionCookie": []
+          },
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-bikie-auth": "sos-access",
         "x-bikie-source": "apps/web/app/api/sos/sessions/[id]/route.ts",
         "responses": {
           "200": {
@@ -11424,9 +11466,16 @@
           "sos"
         ],
         "summary": "POST /api/sos/sessions/{id}/status",
-        "description": "Source: `apps/web/app/api/sos/sessions/[id]/status/route.ts`. Auth class: `public-or-unclassified`. Current stable surface is v1 under `/api/*` (no `/api/v2` without ADR approval). Narrative docs: `.docs/API.md`.",
-        "security": [],
-        "x-bikie-auth": "public-or-unclassified",
+        "description": "Source: `apps/web/app/api/sos/sessions/[id]/status/route.ts`. Auth class: `sos-access`. Current stable surface is v1 under `/api/*` (no `/api/v2` without ADR approval). Narrative docs: `.docs/API.md`.",
+        "security": [
+          {
+            "SessionCookie": []
+          },
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-bikie-auth": "sos-access",
         "x-bikie-source": "apps/web/app/api/sos/sessions/[id]/status/route.ts",
         "responses": {
           "200": {

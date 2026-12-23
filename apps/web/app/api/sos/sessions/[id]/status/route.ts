@@ -23,7 +23,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     parsed.data.cancelReason,
   );
   if (!result.ok) {
-    const status = result.reason === "NOT_FOUND" ? 404 : 403;
+    const status = result.reason === "NOT_FOUND" ? 404 : result.reason === "SESSION_CLOSED" ? 409 : 403;
     return NextResponse.json({ error: result.reason }, { status });
   }
   return NextResponse.json({ session: result.session });

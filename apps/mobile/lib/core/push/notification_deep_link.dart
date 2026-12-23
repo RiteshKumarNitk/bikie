@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -18,9 +20,13 @@ final pendingDeepLinkRouteProvider = StateProvider<String?>((ref) => null);
 /// `notificationTapController` for the lifetime of the app and resolves every tap into
 /// `pendingDeepLinkRouteProvider`. Riverpod dedups by provider identity, so watching it on
 /// every rebuild does not create duplicate subscriptions.
+///
+/// Also picks up the tap that launched a terminated app (`takeLaunchNotificationTap`, ADR-114),
+/// which bootstrap had to hold because nothing was listening yet when it arrived.
 final pushTapListenerProvider = Provider<void>((ref) {
   final resolver = ref.watch(notificationDeepLinkResolverProvider);
-  final subscription = notificationTapController.stream.listen((data) async {
+
+  Future<void> handleTap(Map<String, String> data) async {
     // A tapped notification is often the first thing the user does after their account
     // changed server-side (approved as a Service Provider, membership activated, …). The
     // router branches on server-authoritative accountType/partnerStatus held in AuthState,
@@ -36,8 +42,13 @@ final pushTapListenerProvider = Provider<void>((ref) {
     }
     final path = await resolver.resolve(entity: data['entity'], entityId: data['entityId']);
     ref.read(pendingDeepLinkRouteProvider.notifier).state = path;
-  });
+  }
+
+  final subscription = notificationTapController.stream.listen(handleTap);
   ref.onDispose(subscription.cancel);
+
+  final launchTap = takeLaunchNotificationTap();
+  if (launchTap != null) unawaited(handleTap(launchTap));
 });
 
 /// Resolves a notification's `{entity, entityId}` into an in-app route. Mirrors the `entity`

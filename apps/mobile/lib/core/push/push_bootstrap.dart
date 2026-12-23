@@ -4,7 +4,8 @@ import 'dart:ui' show Color;
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:flutter/foundation.dart' show TargetPlatform, debugPrint, defaultTargetPlatform, kIsWeb;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, debugPrint, defaultTargetPlatform, kIsWeb, visibleForTesting;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import 'push_channels.dart';
@@ -17,6 +18,23 @@ import 'push_channels.dart';
 /// (which does need Riverpod, for Dio) subscribes to this from the main isolate instead.
 final StreamController<Map<String, String>> notificationTapController =
     StreamController<Map<String, String>>.broadcast();
+
+/// The notification tap that launched a terminated app, if any (ADR-114). Kept here instead of
+/// being added to [notificationTapController]: bootstrap runs before `runApp()`, when nothing is
+/// listening yet, and a broadcast stream drops events with no listener — so a helper tapping an
+/// SOS push from a closed app used to land on Home instead of the alert. `pushTapListenerProvider`
+/// takes it once it has subscribed.
+Map<String, String>? _launchTap;
+
+/// Returns the launch tap once, then forgets it, so it is never handled twice.
+Map<String, String>? takeLaunchNotificationTap() {
+  final tap = _launchTap;
+  _launchTap = null;
+  return tap;
+}
+
+@visibleForTesting
+void setLaunchNotificationTapForTest(Map<String, String>? tap) => _launchTap = tap;
 
 final FlutterLocalNotificationsPlugin localNotificationsPlugin = FlutterLocalNotificationsPlugin();
 
@@ -146,10 +164,19 @@ Future<void> _bootstrapPushNotificationsInner() async {
       notificationTapController.add(_stringData(message.data));
     });
 
-    // Terminated app, launched by tapping a notification: check once at startup.
+    // Terminated app, launched by tapping a notification: check once at startup and keep it for
+    // `pushTapListenerProvider` (see [_launchTap]). Two sources: a push the OS drew itself, and
+    // one we drew as a local notification while the app was open, then tapped after it closed.
     final initialMessage = await FirebaseMessaging.instance.getInitialMessage();
     if (initialMessage != null) {
-      notificationTapController.add(_stringData(initialMessage.data));
+      _launchTap = _stringData(initialMessage.data);
+    } else {
+      final launch = await localNotificationsPlugin.getNotificationAppLaunchDetails();
+      final payload = launch?.notificationResponse?.payload;
+      if (launch?.didNotificationLaunchApp == true && payload != null && payload.isNotEmpty) {
+        final decoded = jsonDecode(payload) as Map;
+        _launchTap = decoded.map((k, v) => MapEntry(k.toString(), v?.toString() ?? ''));
+      }
     }
   } catch (error, stackTrace) {
     debugPrint('[Push] bootstrap failed, continuing without push notifications: $error\n$stackTrace');

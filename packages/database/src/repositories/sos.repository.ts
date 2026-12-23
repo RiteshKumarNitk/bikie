@@ -268,13 +268,17 @@ export async function claimStaleAlertForResolve(alertId: string): Promise<boolea
   return result.count === 1;
 }
 
-/** Cron-poll query key for GET /api/cron/sos-escalate. */
+/** Cron-poll query key for GET /api/cron/sos-escalate. Returns the same DTO as `getAlertById`
+ * (ADR-114): it used to return bare rows with no `user`, so every escalation tick after the first
+ * round built its SMS/push/email text from `userName`/`userEmail` that didn't exist — "undefined
+ * needs help", with no reporter contact — and an `as any` in the adapter hid it from tsc. */
 export async function findAlertsDueForEscalation(before: Date, take = 50) {
   const alerts = await prisma.sOSAlert.findMany({
     where: { status: "ACTIVE", assignedHelperId: null, nextEscalationAt: { lte: before } },
+    include: ALERT_USER_INCLUDE,
     take,
   });
-  return alerts;
+  return alerts.map((alert) => toDTO(alert));
 }
 
 /** Escalation-cron claim — atomically re-verifies the alert is still ACTIVE/unassigned/due
