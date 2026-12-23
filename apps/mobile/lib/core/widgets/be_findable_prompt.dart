@@ -14,8 +14,11 @@ import 'app_toast.dart';
 /// `showNotificationPermissionPrompt` (ADR-107: this used to be sold as a membership perk inside
 /// the banner's own locked state; now that the feature itself has no membership gate, a Rider who
 /// never taps the Home banner's switch would otherwise never learn it exists).
-Future<void> showBeFindablePrompt(BuildContext context) {
-  return showModalBottomSheet(
+///
+/// Completes with `true` only when the Rider tapped Enable — that path has already shown the
+/// system location dialog, so the gate below must not ask a second time.
+Future<bool?> showBeFindablePrompt(BuildContext context) {
+  return showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
@@ -39,7 +42,7 @@ class _BeFindableSheetState extends ConsumerState<_BeFindableSheet> {
     ref.invalidate(sharingEnabledProvider);
     ref.invalidate(riderLocationPermissionStateProvider);
     if (!mounted) return;
-    Navigator.of(context).pop();
+    Navigator.of(context).pop(true);
     if (permission == RiderLocationPermissionState.granted) {
       showAppToast(context, "You're findable now", variant: AppToastVariant.success);
       return;
@@ -88,10 +91,21 @@ class _BeFindableSheetState extends ConsumerState<_BeFindableSheet> {
   }
 }
 
-/// Lives in the signed-in app shell, Rider-only. Offers the explainer at most once ever per
-/// account (a flat persisted flag, not a re-prompt interval like the notification gate) and never
-/// if sharing is already on — e.g. restored from a previous install, or the Rider already used the
-/// Home banner's switch before this ever got a chance to fire.
+/// Lives in the signed-in app shell, Rider-only. Does two things, in this order:
+///
+/// 1. Offers the Be Findable explainer at most once per install (a flat persisted flag, not a
+///    re-prompt interval like the notification gate), and never if sharing is already on — e.g.
+///    restored from a previous install, or the Rider already used the Home banner's switch.
+/// 2. Then asks for the location permission itself, once per app launch, while Android/iOS still
+///    allow the dialog (ADR-112). Before this, a Rider who tapped "Not now", or whose account
+///    already had Be Findable on (a reinstall, a new phone), was never asked at all — and SOS
+///    sending needs a GPS fix (ADR-110). This never turns sharing on; it only asks for the
+///    permission. Skipped when the Rider tapped Enable, which already showed the dialog. The OS
+///    bounds how often this can appear: after a second denial Android stops showing it, and iOS
+///    after the first.
+///
+/// A Service Provider is asked by their Home screen instead (`partnerLocationBootstrapProvider`)
+/// — asking here as well would race that request.
 class BeFindablePromptGate extends ConsumerStatefulWidget {
   const BeFindablePromptGate({super.key, required this.child});
 
@@ -105,8 +119,14 @@ class BeFindablePromptGate extends ConsumerStatefulWidget {
 /// same run even before the persisted flag write below would have landed.
 bool _offeredThisLaunch = false;
 
+/// Once per app process, for the same reason — the location dialog is asked at most once a launch.
+bool _locationAskedThisLaunch = false;
+
 @visibleForTesting
-void resetBeFindablePromptForTest() => _offeredThisLaunch = false;
+void resetBeFindablePromptForTest() {
+  _offeredThisLaunch = false;
+  _locationAskedThisLaunch = false;
+}
 
 class _BeFindablePromptGateState extends ConsumerState<BeFindablePromptGate> {
   @override
@@ -116,13 +136,21 @@ class _BeFindablePromptGateState extends ConsumerState<BeFindablePromptGate> {
   }
 
   Future<void> _maybeOffer() async {
-    if (_offeredThisLaunch || !mounted) return;
-
+    if (!mounted) return;
     final accountType = ref.read(authControllerProvider).user?.accountType;
     if (isServiceProviderAccountType(accountType)) return;
 
+    final tappedEnable = await _maybeOfferSheet();
+    if (tappedEnable || !mounted) return;
+    await _askLocationPermissionOnce();
+  }
+
+  /// Returns `true` only when the Rider tapped Enable in the sheet.
+  Future<bool> _maybeOfferSheet() async {
+    if (_offeredThisLaunch) return false;
+
     final prefs = ref.read(appPreferencesProvider);
-    if (prefs.hasShownBeFindablePrompt) return;
+    if (prefs.hasShownBeFindablePrompt) return false;
 
     // Best-effort — a slow/failed read must never block or indefinitely postpone the explainer;
     // worst case it's offered once to someone who's already sharing, which is harmless (and they
@@ -133,15 +161,33 @@ class _BeFindablePromptGateState extends ConsumerState<BeFindablePromptGate> {
     } catch (_) {
       alreadySharing = false;
     }
-    if (!mounted) return;
+    if (!mounted) return false;
     if (alreadySharing) {
       await prefs.setHasShownBeFindablePrompt();
-      return;
+      return false;
     }
 
     _offeredThisLaunch = true;
     await prefs.setHasShownBeFindablePrompt();
-    if (mounted) await showBeFindablePrompt(context);
+    if (!mounted) return false;
+    return await showBeFindablePrompt(context) ?? false;
+  }
+
+  Future<void> _askLocationPermissionOnce() async {
+    if (_locationAskedThisLaunch) return;
+    _locationAskedThisLaunch = true;
+
+    final permission = ref.read(riderLocationPermissionServiceProvider);
+    if (await permission.check() != RiderLocationPermissionState.canRequest || !mounted) return;
+    final result = await permission.request();
+    if (!mounted) return;
+
+    ref.invalidate(riderLocationPermissionStateProvider);
+    // Be Findable may already be on for this account (a reinstall, a new phone) with the
+    // permission as the only thing missing — resume sharing now rather than on the next resume.
+    if (result == RiderLocationPermissionState.granted) {
+      await ref.read(riderFindabilityServiceProvider).restore();
+    }
   }
 
   @override

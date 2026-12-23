@@ -1,5 +1,23 @@
 # Changelog
 
+## 2026-12-23 — Location permission asked at least once after install/login (ADR-112)
+
+Branch `app-release-fixes`, committed and pushed, not merged into `master`. Mobile only. Mobile version bumped to `12.0.6+18`;
+a local release APK was built for device testing.
+
+- **Riders:** the system location dialog was never shown to a Rider who tapped "Not now" on the
+  Be Findable sheet, or whose account already had Be Findable on (reinstall, new phone — the Home
+  banner just showed "Location permission is off"). `BeFindablePromptGate` now asks once per app
+  launch after the sheet, while the OS still allows the dialog. Skipped when Enable was tapped
+  (already asked), when the permission is granted or blocked, and for Service Providers. When
+  granted, sharing resumes immediately for accounts that already had it on. It never turns
+  sharing on by itself.
+- **Service Providers:** Home already asked, but `getLocationFix()` returned "Location Services
+  off" before reaching the permission step, so a provider with GPS off was never asked. On
+  Android it now asks first and still reports GPS-off afterwards; iOS is unchanged.
+- Tests: 7 new widget tests in `be_findable_prompt_test.dart`. Full `flutter test` 1213/1213,
+  `flutter analyze` no issues. Not verified on a real device.
+
 ## 2026-12-23 — Five more confirmed gaps fixed: stale cached bans, receipt-numbering collision, login open redirect, broken My Rides tabs, blocked public pages (ADR-111)
 
 Branch `app-release-fixes`, merged into `master` on 2026-12-23 (which triggers the production

@@ -5868,7 +5868,54 @@ itself — neither is importable under this repo's `vitest.config.ts` include gl
 middleware test convention exists anywhere in this codebase to extend), so both were verified by
 direct inspection plus, for `proxy.ts`, compiling its exact matcher string into a `RegExp` and
 checking representative paths as described above — not unit-tested in the ordinary sense. Nothing
-in this ADR was exercised against a live/deployed environment; `next build` was not re-run after
-these specific five changes (it was verified clean immediately prior, under ADR-110, before this
-work started). No Prisma migration — the receipt-numbering fix is query logic only, no schema
-change.
+in this ADR was exercised against a live/deployed environment; `next build` was re-run after
+these five changes and succeeded (an earlier draft of this entry said it had not been re-run yet;
+corrected 2026-12-23). No Prisma migration — the receipt-numbering fix is query logic only, no
+schema change.
+
+## ADR-112: Ask for the location permission at least once after install/login — Riders and Service Providers
+
+**Status:** Accepted (2026-12-23). Changes how ADR-107's Rider prompt ends; ADR-107's rule that
+Be Findable is never turned on without a tap still holds.
+
+**Context.** The owner asked that a new install or a fresh login asks for the location permission
+at least once, for both roles. Checking the code showed three ways the system dialog was never
+shown:
+
+1. **Rider who tapped "Not now"** on the one-time Be Findable sheet (ADR-107). The sheet was the
+   only place a Rider could reach the dialog without opening SOS, Nearby Riders or Partners.
+2. **Rider whose account already had Be Findable on** — a reinstall, or a new phone.
+   `BeFindablePromptGate` skipped the sheet because sharing was on, and
+   `RiderFindabilityService.restore()` deliberately never requests. The Home banner then showed
+   "NOT FINDABLE — Location permission is off" until the Rider happened to tap Fix. This is the
+   most likely case for anyone testing with an existing account.
+3. **Service Provider with GPS off on first launch.** `partnerLocationBootstrapProvider` already
+   asks on Home, but `getLocationFix()` returned `servicesOff` before reaching the permission
+   step, so the dialog never appeared.
+
+The ask matters for more than Be Findable: since ADR-110 the SOS Send button stays disabled until
+a GPS fix exists, so a permission still undecided at the moment of an emergency costs time.
+
+**Decision.**
+- **Riders:** after the Be Findable sheet logic, `BeFindablePromptGate` asks for the location
+  permission once per app launch when the OS still allows the dialog (`canRequest`). Skipped when
+  the Rider tapped Enable (that path already showed the dialog; `showBeFindablePrompt` now returns
+  `true` for it), when the permission is granted or blocked, and for Service Providers. If granted,
+  it calls `restore()`, so an account with Be Findable already on resumes sharing immediately.
+  It never turns sharing on.
+- **Service Providers:** unchanged trigger (Home's own bootstrap — a second request from the gate
+  would race it), but `getLocationFix()` now asks for the permission on Android even while
+  Location Services are off, and still reports `servicesOff` afterwards. iOS keeps the old order,
+  since iOS shows no app prompt while Location Services are off.
+- **Once per launch, not a persisted once-per-install flag.** Android Auto Backup can restore
+  SharedPreferences on reinstall (`android:allowBackup` is not set, so it defaults to on), which
+  would silently skip a persisted "already asked" flag on exactly the reinstall case this fixes.
+  The OS itself bounds repeats: Android stops showing the dialog after a second denial, and iOS
+  after the first.
+
+**Consequences.** A Rider who taps "Not now" on the Be Findable sheet now sees the system location
+dialog right after it. A Rider who denies may see it once more on the next launch before Android
+stops showing it. The `getLocationFix()` order change affects every caller on Android (SOS send,
+SOS screen and detail, Nearby Riders, Partners, Service Provider onboarding and requests): with
+GPS off and the permission undecided, the dialog now appears before the "Location Services are
+off" message. 7 new widget tests in `be_findable_prompt_test.dart`. Not verified on a real device.

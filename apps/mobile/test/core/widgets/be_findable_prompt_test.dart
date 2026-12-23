@@ -21,6 +21,31 @@ class _MockAuthRepository extends Mock implements AuthRepository {}
 
 class _MockPush extends Mock implements PushRegistrationService {}
 
+/// Counts dialog requests; `request()` moves to [onRequest] like the real OS dialog would.
+class _FakePermission implements RiderLocationPermissionService {
+  _FakePermission(this.state, {this.onRequest = RiderLocationPermissionState.granted});
+
+  RiderLocationPermissionState state;
+  final RiderLocationPermissionState onRequest;
+  int requests = 0;
+
+  @override
+  Future<RiderLocationPermissionState> check() async => state;
+
+  @override
+  Future<RiderLocationPermissionState> request() async {
+    requests++;
+    state = onRequest;
+    return state;
+  }
+
+  @override
+  Future<RiderLocationPermissionState> requestAlways() async => state;
+
+  @override
+  Future<void> openSystemSettings() async {}
+}
+
 UserModel _user(String accountType) => UserModel.fromJson({
       'id': 'u1',
       'name': 'Test User',
@@ -34,13 +59,16 @@ void main() {
   late _MockAuthRepository authRepository;
   late _MockPush push;
   late AppPreferences prefs;
+  late _FakePermission permission;
 
   setUp(() async {
     resetBeFindablePromptForTest();
     findability = _MockFindability();
     authRepository = _MockAuthRepository();
     push = _MockPush();
+    permission = _FakePermission(RiderLocationPermissionState.granted);
     when(() => push.registerForCurrentUser()).thenAnswer((_) async {});
+    when(() => findability.restore()).thenAnswer((_) async {});
     SharedPreferences.setMockInitialValues({});
     prefs = AppPreferences(await SharedPreferences.getInstance());
   });
@@ -54,6 +82,7 @@ void main() {
       ProviderScope(
         overrides: [
           appPreferencesProvider.overrideWithValue(prefs),
+          riderLocationPermissionServiceProvider.overrideWithValue(permission),
           riderFindabilityServiceProvider.overrideWithValue(findability),
           sharingEnabledProvider.overrideWith((ref) async => sharing),
           authControllerProvider.overrideWith(
@@ -104,5 +133,81 @@ void main() {
     await pumpGate(tester, accountType: 'RIDER');
 
     expect(find.text('Turn on Be Findable'), findsNothing);
+  });
+
+  group('location permission ask (ADR-112)', () {
+    testWidgets('"Not now" still asks for the location permission once, without turning sharing on',
+        (tester) async {
+      permission = _FakePermission(RiderLocationPermissionState.canRequest);
+      await pumpGate(tester, accountType: 'RIDER');
+      expect(permission.requests, 0, reason: 'the explainer comes first');
+
+      await tester.tap(find.text('Not now'));
+      await tester.pumpAndSettle();
+
+      expect(permission.requests, 1);
+      verifyNever(() => findability.enable());
+    });
+
+    testWidgets('tapping Enable does not ask a second time', (tester) async {
+      permission = _FakePermission(RiderLocationPermissionState.canRequest);
+      when(() => findability.enable()).thenAnswer((_) async => RiderLocationPermissionState.canRequest);
+      await pumpGate(tester, accountType: 'RIDER');
+
+      await tester.tap(find.text('Enable'));
+      await tester.pumpAndSettle();
+
+      verify(() => findability.enable()).called(1);
+      expect(permission.requests, 0);
+    });
+
+    testWidgets('sharing already on but permission missing (reinstall): asks, then resumes sharing',
+        (tester) async {
+      permission = _FakePermission(RiderLocationPermissionState.canRequest);
+      await pumpGate(tester, accountType: 'RIDER', sharing: true);
+
+      expect(find.text('Turn on Be Findable'), findsNothing);
+      expect(permission.requests, 1);
+      verify(() => findability.restore()).called(1);
+    });
+
+    testWidgets('explainer already shown in an earlier launch: still asks once this launch', (tester) async {
+      await prefs.setHasShownBeFindablePrompt();
+      permission = _FakePermission(RiderLocationPermissionState.canRequest);
+      await pumpGate(tester, accountType: 'RIDER');
+
+      expect(permission.requests, 1);
+    });
+
+    testWidgets('denied: no resume, and not asked again in the same launch', (tester) async {
+      await prefs.setHasShownBeFindablePrompt();
+      permission = _FakePermission(
+        RiderLocationPermissionState.canRequest,
+        onRequest: RiderLocationPermissionState.canRequest,
+      );
+      await pumpGate(tester, accountType: 'RIDER');
+      expect(permission.requests, 1);
+      verifyNever(() => findability.restore());
+
+      // Re-login or navigation rebuilds the gate within the same app process.
+      await tester.pumpWidget(const SizedBox());
+      await pumpGate(tester, accountType: 'RIDER');
+      expect(permission.requests, 1);
+    });
+
+    testWidgets('never asks when already granted or blocked', (tester) async {
+      await prefs.setHasShownBeFindablePrompt();
+      permission = _FakePermission(RiderLocationPermissionState.blocked);
+      await pumpGate(tester, accountType: 'RIDER');
+
+      expect(permission.requests, 0);
+    });
+
+    testWidgets('never asks for a Service Provider (their Home screen asks instead)', (tester) async {
+      permission = _FakePermission(RiderLocationPermissionState.canRequest);
+      await pumpGate(tester, accountType: 'SERVICE_PROVIDER');
+
+      expect(permission.requests, 0);
+    });
   });
 }

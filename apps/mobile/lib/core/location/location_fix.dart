@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
@@ -52,15 +53,24 @@ const locationFixTimeout = Duration(seconds: 15);
 
 /// The app's single one-shot location path: services check, permission check/request, a fresh fix
 /// with a time limit, then the last known position as a fallback. Never throws.
+///
+/// On Android the permission is asked even while Location Services are off (ADR-112): Android
+/// can show that dialog either way, and returning early skipped it entirely — so a Service
+/// Provider whose GPS was off on first launch was never asked. Services-off is still the failure
+/// reported. iOS keeps the old order: it shows no app prompt while Location Services are off.
 Future<LocationFixResult> getLocationFix({bool requestPermission = true}) async {
   try {
-    if (!await Geolocator.isLocationServiceEnabled()) {
+    final servicesOn = await Geolocator.isLocationServiceEnabled();
+    if (!servicesOn && !Platform.isAndroid) {
       return const LocationFixResult.failed(LocationFailure.servicesOff);
     }
 
     var permission = await Geolocator.checkPermission();
     if (permission == LocationPermission.denied && requestPermission) {
       permission = await Geolocator.requestPermission();
+    }
+    if (!servicesOn) {
+      return const LocationFixResult.failed(LocationFailure.servicesOff);
     }
     if (permission == LocationPermission.deniedForever) {
       return const LocationFixResult.failed(LocationFailure.blocked);

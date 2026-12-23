@@ -588,6 +588,15 @@ Rider-only post-signup prompt (`BeFindablePromptGate`) now explains the feature 
 "Enable" button, since the feature is no longer forced in front of every Rider via the membership
 upsell banner.
 
+**Location permission ask (ADR-112).** After the Be Findable sheet, the same gate asks for the
+location permission itself once per app launch while the OS still allows the dialog — so a Rider
+who tapped "Not now", or whose account already had Be Findable on (reinstall, new phone), is still
+asked. Skipped when the Rider tapped Enable (already asked), when the permission is granted or
+blocked, and for Service Providers. If granted, sharing resumes immediately for an account that
+already had it on; it never turns sharing on by itself. Service Providers are asked by their Home
+screen's location bootstrap; on Android `getLocationFix()` now asks even while Location Services
+are off, so GPS being off no longer skips the dialog.
+
 **Workflow**: Rider enables findability → mobile app begins background location updates → other
 riders/Service Providers can see nearby Riders on a map → the same location feed backs SOS
 dispatch's geo-matching.
@@ -611,7 +620,7 @@ any future change here, not just rely on unit tests.
 **Integration dependencies**: Leaflet/OSM for any map rendering of nearby riders — explicitly no
 Google Maps or Mapbox anywhere in the app (ADR-036).
 
-**Related ADRs**: 016, 036, 038, 107.
+**Related ADRs**: 016, 036, 038, 107, 112.
 
 ---
 
