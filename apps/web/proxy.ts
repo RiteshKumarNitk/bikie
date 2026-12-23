@@ -97,7 +97,12 @@ export const config = {
   // function running on them in the first place) alongside the existing unauthenticated routes.
   // `/user-agreement` added alongside the other three on the dev-prod merge (ADR-091) — same gap,
   // same fix, new route. `/c/<code>` (ADR-103) is the public campaign QR landing page.
+  //
+  // `$` (home, i.e. the root path with nothing after it), `robots.txt`, `sitemap.xml`, and `faq`
+  // were missing from this list entirely — any logged-out visitor or crawler hitting `/`,
+  // `/robots.txt`, `/sitemap.xml`, or `/faq` was unconditionally redirected to `/welcome`, which
+  // broke SEO crawlability and first-visit access to the marketing site.
   matcher: [
-    "/((?!api|_next/static|_next/image|favicon.ico|welcome|login|signup|delete-account|privacy-policy|terms-and-conditions|cookie-policy|user-agreement|c/).*)",
+    "/((?!$|api|_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml|welcome|login|signup|delete-account|privacy-policy|terms-and-conditions|cookie-policy|user-agreement|faq|c/).*)",
   ],
 };

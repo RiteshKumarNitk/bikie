@@ -1,5 +1,53 @@
 # Changelog
 
+## 2026-12-23 — Five more confirmed gaps fixed: stale cached bans, receipt-numbering collision, login open redirect, broken My Rides tabs, blocked public pages (ADR-111)
+
+Branch `app-release-fixes`, pushed to `origin/app-release-fixes`, **not merged to `master`**.
+Continuing the same review pass that produced ADR-110, fixed all five previously-confirmed-but-
+deliberately-unfixed issues, starting with the session-cache one as directed:
+
+1. **Ban/mute/suspend/restore never refreshed cached sessions.** The four `ModerationService`
+   mutators write `accountStatus` via a raw Prisma call, not Better Auth's `updateUser` — exactly
+   the class of write `.docs/ARCHITECTURE.md` already documents as needing
+   `refreshCachedUserSessions` afterward (ADR-055/078/082), but these four routes never called it.
+   A moderated user's already-cached session could keep passing the moderation check until that
+   cache entry's own TTL expired on its own (365-day sessions). Added the call to all four routes
+   (`ban`/`mute`/`suspend`/`restore`), matching the existing pattern used by
+   `admin/partners/[id]/route.ts` and `admin/account-type-requests/[id]/route.ts` exactly.
+2. **A deleted user's cascade-deleted invoice could permanently break receipt numbering for
+   everyone.** `nextReceiptNo()` computed `count + 1`; deleting a user whose invoice wasn't the
+   most recent of the year left a gap that made the next `count + 1` collide with a later,
+   still-existing invoice — and since `createInvoice`'s 6-attempt retry loop recomputes the
+   identical input every time, every attempt collided identically and the whole purchase flow
+   threw, for any user's next purchase. Now reads the highest existing `receiptNo` suffix for the
+   year instead of a row count — immune to gaps anywhere but the very end of the sequence.
+3. **Login's `?next=` redirect was a confirmed open redirect.** All five places
+   `window.location.href = nextUrl || ...` ran with zero validation on `nextUrl`. New
+   `apps/web/lib/safe-next-path.ts`'s `safeNextPath()` only allows a same-origin, path-only value
+   (also rejecting `//host` and `/\host`, both still browser-navigable off-origin); an unsafe or
+   absent `next` falls back to the existing default dashboard route.
+4. **`/dashboard/trips` ("My Rides") tabs never switched.** It was the one page in this codebase
+   still destructuring `searchParams` the pre-Next-16 synchronous way; `activeTab` always fell back
+   to `"UPCOMING"`. Fixed to `await searchParams`, matching every sibling dashboard page.
+5. **Logged-out visitors and crawlers couldn't reach `/`, `/robots.txt`, `/sitemap.xml`, or
+   `/faq`.** `proxy.ts`'s matcher excluded `welcome`/`login`/`signup`/the legal pages/`c/`, but not
+   those four genuinely public routes, so any session-less, cookie-less request to them was
+   redirected to `/welcome`. Added `$` (root), `robots.txt`, `sitemap.xml`, and `faq` to the
+   exclusion list; verified by compiling the exact matcher string into a `RegExp` and checking it
+   against representative paths.
+
+New tests: four new `route.test.ts` files for the moderation routes (8 cases: refresh happens on
+success, never on a rejected request); one new `billing.repository.test.ts` case proving a
+receipt-numbering gap from a deleted user's invoice no longer collides; `apps/web/lib/
+safe-next-path.test.ts` (8 cases covering same-origin paths, absolute URLs, protocol-relative
+`//`/`/\` URLs, `javascript:`, and bare domains). No test added for `dashboard/trips/page.tsx` or
+`proxy.ts` directly — neither is importable under this repo's `vitest.config.ts` include globs and
+no page-component/middleware test convention exists here to extend; both verified by direct
+inspection (and, for `proxy.ts`, by compiling and exercising its matcher regex directly).
+`pnpm -w run test` 784/784 (767 prior + 17 new); `tsc --noEmit` clean on `apps/web`,
+`@bikie/database`; `next build` green. See ADR-111 for full detail. No Prisma migration. Nothing
+exercised on a live/deployed environment.
+
 ## 2026-12-23 — "SOS sent successfully" lied: fake (0,0) coordinate, SSE PII leak, Redis-blocked dispatch (ADR-110)
 
 Branch `app-release-fixes`. The owner reported sending a test SOS (from a free-trial Rider and a

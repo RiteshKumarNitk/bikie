@@ -65,6 +65,26 @@ what had actually shipped — that file's content is now merged into this matrix
 
 (Newest first — see `.docs/CHANGELOG.md` for full detail on each.)
 
+0. Fixed five independent, confirmed gaps found during the same review that produced ADR-110
+   (ADR-111, 2026-12-23), on `app-release-fixes`, **pushed to `origin/app-release-fixes`, not
+   merged to `master`**: (1) ban/mute/suspend/restore never called `refreshCachedUserSessions`
+   after writing `accountStatus` — a moderated user's already-cached session could keep passing
+   the moderation check until that cache entry's TTL expired on its own (365-day sessions); all
+   four moderation routes now refresh the cache, matching the pattern every other
+   `accountStatus`-adjacent write already uses; (2) `nextReceiptNo()` used a row `count + 1`,
+   which a cascade-deleted user's invoice could turn into a permanent numbering collision for
+   everyone's next purchase — now reads the highest existing suffix instead, immune to gaps; (3)
+   login's `?next=` redirect was a confirmed open redirect (straight to `window.location.href`,
+   no validation) — new `safeNextPath()` allowlists same-origin, path-only values across all five
+   call sites; (4) `/dashboard/trips`'s tabs never switched — it was the one page in this codebase
+   still destructuring `searchParams` the pre-Next-16 synchronous way; fixed to `await
+   searchParams` like every sibling page; (5) `proxy.ts`'s matcher was missing `/`, `robots.txt`,
+   `sitemap.xml`, and `/faq` from its public-route exclusion list, so logged-out visitors and
+   crawlers hitting any of them were redirected to `/welcome` instead of served — all four added.
+   `pnpm -w run test` 784/784 (767 prior + 17 new); `tsc --noEmit` clean on `apps/web`,
+   `@bikie/database`; `next build` — see Latest test results below for the final status. No
+   Prisma migration. Nothing exercised on a live/deployed environment.
+
 0. Fixed the real cause of "SOS sent successfully but nobody was notified" (ADR-110,
    2026-12-23), on `app-release-fixes`: (1) a failed GPS capture could be "covered" by a typed
    city and silently sent as `(0, 0)`, matching no real nearby recipient while still reporting
@@ -262,6 +282,9 @@ what had actually shipped — that file's content is now merged into this matrix
 
 ## Latest test results
 
+- 2026-12-23 (ADR-111, `app-release-fixes`): `vitest` 784/784 (767 prior + 17 new); `tsc --noEmit`
+  clean on `apps/web`, `@bikie/database`; `next build` green. No mobile changes in this pass.
+  Nothing exercised on a device or deployed backend.
 - 2026-12-23 (ADR-110, `app-release-fixes`): `vitest` 767/767 (758 prior + 9 new); `tsc --noEmit`
   clean on `apps/web`, `@bikie/services`; `next build` green. Mobile: `flutter analyze` 0 issues;
   `flutter test` 1206/1206 (1204 prior + 2 new). Nothing exercised on a device or deployed backend

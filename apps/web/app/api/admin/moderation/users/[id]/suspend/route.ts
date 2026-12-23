@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { ModerationService } from "@bikie/services";
 import { moderationDurationSchema } from "@bikie/validation";
+import { refreshCachedUserSessions } from "@bikie/auth";
 import { requireRole } from "@/lib/require-role";
 import { logAdminAction } from "@/lib/audit";
 
@@ -15,6 +16,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   }
 
   await ModerationService.suspendUser(id, session.user.id, parsed.data.reason, parsed.data.durationHours, parsed.data.reportId);
+  // See ban/route.ts's comment — same stale-cached-session gap applies to every accountStatus write.
+  await refreshCachedUserSessions(id);
   await logAdminAction({
     userId: session.user.id,
     action: "SUSPEND_USER",

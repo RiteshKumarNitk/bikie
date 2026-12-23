@@ -9,7 +9,11 @@ export const metadata: Metadata = { title: "My Rides" };
 
 type TabType = "UPCOMING" | "ORGANIZING" | "JOINED" | "PENDING_APPROVAL" | "COMPLETED" | "CANCELLED";
 
-export default async function DashboardTripsPage({ searchParams }: { searchParams: { tab?: string } }) {
+export default async function DashboardTripsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ tab?: string }>;
+}) {
   const { organized, joined, requested, stats } = await getJson<{
     organized: TripSummaryDTO[];
     joined: TripSummaryDTO[];
@@ -17,7 +21,8 @@ export default async function DashboardTripsPage({ searchParams }: { searchParam
     stats: RideStatsDTO;
   }>("/api/trips/mine", { auth: true });
 
-  const activeTab: TabType = (searchParams.tab?.toUpperCase() as TabType) || "UPCOMING";
+  const { tab } = await searchParams;
+  const activeTab: TabType = (tab?.toUpperCase() as TabType) || "UPCOMING";
 
   const tabs = [
     { id: "UPCOMING", label: "Upcoming" },

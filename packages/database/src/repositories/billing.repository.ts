@@ -198,12 +198,23 @@ async function paymentTypesFor(
   return result;
 }
 
-/** `BIKIE-<year>-<6-digit sequence>`. The sequence is derived from the current per-year count;
- * a concurrent collision loses the `receiptNo` unique index and is retried by `createInvoice`. */
+/** `BIKIE-<year>-<6-digit sequence>`. The sequence is derived from the highest existing suffix
+ * for the year, not a row count — `count + 1` used to collide deterministically (never recovering
+ * across all 6 of `createInvoice`'s retries) the moment a user whose invoice wasn't the most
+ * recent of the year was deleted, since the `MembershipInvoice.userId` relation cascade-deletes
+ * their invoice and leaves a numbering gap. Reading the max suffix instead means a gap anywhere
+ * but the end never collides; a genuine concurrent-write race still retries correctly, since each
+ * attempt re-reads the (by then updated) max. The 6-digit zero-padding keeps lexicographic
+ * `receiptNo` ordering equal to numeric ordering, so `ORDER BY receiptNo DESC` finds the max. */
 async function nextReceiptNo(): Promise<string> {
   const prefix = `BIKIE-${new Date().getFullYear()}-`;
-  const used = await prisma.membershipInvoice.count({ where: { receiptNo: { startsWith: prefix } } });
-  return `${prefix}${String(used + 1).padStart(6, "0")}`;
+  const last = await prisma.membershipInvoice.findFirst({
+    where: { receiptNo: { startsWith: prefix } },
+    orderBy: { receiptNo: "desc" },
+    select: { receiptNo: true },
+  });
+  const lastSeq = last ? parseInt(last.receiptNo.slice(prefix.length), 10) : 0;
+  return `${prefix}${String(lastSeq + 1).padStart(6, "0")}`;
 }
 
 async function findExistingFor(input: CreateInvoiceInput): Promise<InvoiceRow | null> {

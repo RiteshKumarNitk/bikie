@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { Button } from "@bikie/ui";
 import { authClient } from "@/lib/auth-client";
 import { SELECTED_ROLE_COOKIE, type SelectedRole } from "@/lib/role";
+import { safeNextPath } from "@/lib/safe-next-path";
 import { PhoneNumberInput, composePhoneNumber } from "@/components/auth/PhoneNumberInput";
 import { OtpChannelToggle } from "@/components/auth/OtpChannelToggle";
 import { useResendCountdown } from "@/lib/use-resend-countdown";
@@ -195,7 +196,7 @@ export default function LoginPage() {
       // Always send an authenticated ADMIN directly to the admin dashboard.
       if (currentRole === "ADMIN") {
         const urlParams = new URLSearchParams(window.location.search);
-        const nextUrl = urlParams.get("next");
+        const nextUrl = safeNextPath(urlParams.get("next"));
         window.location.href = nextUrl || "/admin";
         return;
       }
@@ -209,7 +210,7 @@ export default function LoginPage() {
 
       // Redirect to the originally requested page (if any) or the appropriate dashboard based on selected role
       const urlParams = new URLSearchParams(window.location.search);
-      const nextUrl = urlParams.get("next");
+      const nextUrl = safeNextPath(urlParams.get("next"));
       window.location.href = nextUrl || (currentType === "SERVICE_PROVIDER" ? "/partner" : "/dashboard");
     } catch (err) {
       const message = err instanceof Error ? err.message : "Invalid or expired code. Please try again.";
@@ -244,7 +245,7 @@ export default function LoginPage() {
       // Always send an authenticated ADMIN directly to the admin dashboard.
       if (currentRole === "ADMIN") {
         const urlParams = new URLSearchParams(window.location.search);
-        const nextUrl = urlParams.get("next");
+        const nextUrl = safeNextPath(urlParams.get("next"));
         window.location.href = nextUrl || "/admin";
         return;
       }
@@ -256,7 +257,7 @@ export default function LoginPage() {
       }
 
       const urlParams = new URLSearchParams(window.location.search);
-      const nextUrl = urlParams.get("next");
+      const nextUrl = safeNextPath(urlParams.get("next"));
       window.location.href = nextUrl || (currentType === "SERVICE_PROVIDER" ? "/partner" : "/dashboard");
     } catch {
       setServerError("Something went wrong. Please try again.");
@@ -503,7 +504,7 @@ export default function LoginPage() {
                     if (mismatchHasSession) {
                       // Already logged in (defensive fallback path) — just go there.
                       const urlParams = new URLSearchParams(window.location.search);
-                      const nextUrl = urlParams.get("next");
+                      const nextUrl = safeNextPath(urlParams.get("next"));
                       window.location.href =
                         nextUrl || (mismatch.currentType === "SERVICE_PROVIDER" ? "/partner" : "/dashboard");
                       return;

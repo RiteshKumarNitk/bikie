@@ -74,11 +74,13 @@ phone-signup placeholder email (`phone-…@bikie.local`) and a name that is just
 
 **Edge cases**: unrecognized/legacy account-type values now fail loudly instead of silently
 becoming Rider (ADR-082); store-review bypass must never activate without the operator explicitly
-setting its env vars.
+setting its env vars. The post-login `?next=` redirect is validated against a same-origin,
+path-only allowlist (`safeNextPath()`) before use — it used to go straight to
+`window.location.href` unchecked, a confirmed open redirect (ADR-111).
 
 **Integration dependencies**: MSG91 (OTP SMS), SMTP/Resend (email link where used).
 
-**Related ADRs**: 007, 013-015, 017, 019, 046-051, 053, 055, 072, 082, 089, 091, 097, 106.
+**Related ADRs**: 007, 013-015, 017, 019, 046-051, 053, 055, 072, 082, 089, 091, 097, 106, 111.
 
 ---
 
@@ -175,11 +177,15 @@ detail screen rather than one shared enum/switch — a known, previously-identif
 machine, not yet refactored (not scheduled for this pass; see `.docs/PROJECT_STATUS.md`'s pending
 items if picking this up).
 `approveParticipantAtomically`'s conditional-update guard is what actually prevents a
-double-approval race — see the atomic-update pattern in `.docs/ARCHITECTURE.md`.
+double-approval race — see the atomic-update pattern in `.docs/ARCHITECTURE.md`. Web's
+"My Rides" page (`dashboard/trips/page.tsx`) destructured `searchParams` the pre-Next-16
+synchronous way, so its tab links (Upcoming/Organizing/Joined/...) never actually switched the
+displayed list — always `"UPCOMING"` regardless of which tab was clicked. Fixed to `await
+searchParams` like every sibling dashboard page already does (ADR-111).
 
 **Integration dependencies**: none beyond the core DB.
 
-**Related ADRs**: 010, 011, 018, 037, 062, 065, 067, 068.
+**Related ADRs**: 010, 011, 018, 037, 062, 065, 067, 068, 111.
 
 ---
 
@@ -437,12 +443,16 @@ single highest-priority open item in the whole project as of this writing); a Ri
 `PaymentTransaction` ledger exists yet for failed/pending/cancelled attempts — only
 `PAID`/`REFUNDED` are visible in admin reporting today (open backlog item); a Service-Provider-
 specific confirmation SMS template does not exist (the monthly plan currently sends none — no
-reusable template fits without a DLT content mismatch).
+reusable template fits without a DLT content mismatch). `nextReceiptNo()`'s sequence is now the
+highest existing `receiptNo` suffix for the year + 1, not a row `count` + 1 — deleting a user
+whose invoice wasn't the most recent of the year used to leave a numbering gap that made every
+subsequent invoice (for any user) collide deterministically across all 6 retries and throw
+(ADR-111).
 
 **Integration dependencies**: Razorpay (Subscriptions + webhooks), MSG91 (Rider annual
 confirmation SMS only, via its own gated template).
 
-**Related ADRs**: 043, 051, 056, 058, 069, 070, 073-076, 078, 089, 091, 094, 095, 097, 098.
+**Related ADRs**: 043, 051, 056, 058, 069, 070, 073-076, 078, 089, 091, 094, 095, 097, 098, 111.
 
 ---
 
@@ -512,13 +522,18 @@ account-type-requests, sos-settings).
 
 **DB dependencies**: `AuditLog`, `ModerationAction`, plus every primary entity it administers.
 
-**Edge cases**: none beyond what's noted per-feature above; this section is a navigational index
-into admin capability, not a separate business-rule surface of its own.
+**Edge cases**: a ban/mute/suspend/restore now calls `refreshCachedUserSessions(targetUserId)`
+right after the `ModerationService` write, same as every other `accountStatus`-adjacent write in
+this codebase — previously these four routes alone never did, so a moderated user's already-cached
+session could keep passing the moderation check until that cache entry's own TTL expired on its
+own (sessions last 365 days, ADR-111). Beyond that, none beyond what's noted per-feature above;
+this section is a navigational index into admin capability, not a separate business-rule surface
+of its own.
 
 **Integration dependencies**: none beyond what the underlying features already use.
 
 **Related ADRs**: 074, 076, 090 (mobile Home change, context only), 091 (legal document
-management, §12).
+management, §12), 111.
 
 ---
 

@@ -5767,3 +5767,108 @@ mocks. The reported "no SOS notification arrived" symptom most directly implicat
 "sent successfully" UI was confirmed shown); bugs 2 and 3 are real, independently-confirmed
 issues on the same code path, fixed together per explicit instruction, not newly discovered from
 the owner's own test run.
+
+## ADR-111: Five more confirmed-but-unfixed gaps — stale cached bans, a receipt-numbering
+collision, an open redirect, broken "My Rides" tabs, and public pages blocked from logged-out
+visitors/crawlers
+
+**Status:** Accepted (2026-12-23).
+
+**Context.** While pushing ADR-110's SOS fixes, five additional, independent issues raised
+earlier in the same review pass (flagged but deliberately left unfixed pending owner direction)
+were approved for fixing, starting with the session-cache one:
+
+1. **Ban/mute/suspend/restore never refreshed cached sessions.**
+   `packages/services/src/modules/trust-safety/application/moderation.application.ts`'s four
+   mutators each call `ports.moderation.setAccountStatus(...)` — a raw Prisma write, not Better
+   Auth's `updateUser` — but none called `refreshCachedUserSessions` afterward. Per the rule this
+   repo already documents for exactly this class of bug (ADR-055/078/082,
+   `.docs/ARCHITECTURE.md`'s "Session values are a cached snapshot" note), a moderated user's
+   already-cached session kept its stale `accountStatus: ACTIVE` snapshot — and `evaluateSession`'s
+   moderation fast-path reads that cached value — until the cache entry's own TTL expired on its
+   own (sessions last 365 days). A banned user could keep using the app indefinitely if their
+   session happened to already be cached.
+2. **A deleted user's cascade-deleted invoice could permanently break receipt numbering for
+   everyone.** `packages/database/src/repositories/billing.repository.ts`'s `nextReceiptNo()`
+   computed `BIKIE-<year>-<count + 1>`. `MembershipInvoice.userId` cascade-deletes on user
+   deletion (`schema.prisma`); deleting any user whose invoice wasn't the most recent of the year
+   left a numbering gap, so the next `count + 1` landed on a number that already belonged to a
+   later, still-existing invoice. Since `createInvoice`'s 6-attempt retry loop recomputes the
+   identical input every time (the failed `create` never changes `count`), every attempt collided
+   identically and the whole purchase flow threw `"could not allocate a unique receipt number
+   after 6 attempts"` — for any user's next purchase, not just the deleted one's.
+3. **Login's `?next=` redirect was a confirmed open redirect.**
+   `apps/web/app/(auth)/login/page.tsx` read `next` from the URL with no validation at all and
+   assigned it straight to `window.location.href` in five places (OTP-verify ADMIN/non-ADMIN
+   branches, email-sign-in ADMIN/non-ADMIN branches, and the post-mismatch "Continue as X"
+   handler). A crafted login link (`/login?next=https://evil.example/phish`) could silently
+   redirect a user to an attacker's site immediately after a real, successful login.
+4. **`/dashboard/trips` ("My Rides") tabs never switched.**
+   `apps/web/app/(main)/dashboard/trips/page.tsx` still destructured `searchParams` the
+   pre-Next-16 synchronous way (`{ searchParams }: { searchParams: { tab?: string } }`) instead of
+   the `Promise<...>` + `await searchParams` form every sibling dashboard page
+   (`dashboard/bookings/page.tsx`, `explore-bikes/page.tsx`) already uses correctly on this
+   codebase's Next 16.2.10. `searchParams.tab` was always `undefined`, so `activeTab` always fell
+   back to `"UPCOMING"` no matter which tab link was clicked.
+5. **Logged-out visitors and crawlers couldn't reach `/`, `/robots.txt`, `/sitemap.xml`, or
+   `/faq`.** `apps/web/proxy.ts`'s matcher's negative-lookahead exclusion list named `welcome`,
+   `login`, `signup`, the legal pages, and `c/`, but not the home page (root `/`), `robots.txt`,
+   `sitemap.xml`, or `faq` — and `proxy()` itself unconditionally redirects any session-less,
+   cookie-less request to `/welcome`. Neither Googlebot nor a first-time visitor carries the
+   `SELECTED_ROLE_COOKIE`, so every one of those genuinely public routes was redirected away
+   instead of served, breaking SEO crawlability and first-visit access to the marketing site.
+
+**Decision.**
+- **Refresh the cache at the route layer, matching the existing pattern exactly.** Added
+  `refreshCachedUserSessions(id)` (from `@bikie/auth`) to all four moderation route handlers —
+  [ban/route.ts:22](apps/web/app/api/admin/moderation/users/%5Bid%5D/ban/route.ts#L22),
+  [mute/route.ts:20](apps/web/app/api/admin/moderation/users/%5Bid%5D/mute/route.ts#L20),
+  [suspend/route.ts:20](apps/web/app/api/admin/moderation/users/%5Bid%5D/suspend/route.ts#L20),
+  [restore/route.ts:19](apps/web/app/api/admin/moderation/users/%5Bid%5D/restore/route.ts#L19) —
+  immediately after each `ModerationService` call, the same shape already used by
+  `admin/partners/[id]/route.ts` and `admin/account-type-requests/[id]/route.ts`. Not placed in
+  `packages/services` itself: `@bikie/auth` already depends on `@bikie/services` (confirmed via
+  both packages' `package.json`), so the reverse import would be a dependency cycle — this has to
+  live at the route/transport layer, same as every other caller of this function in the codebase.
+- **Mint the next receipt number from the highest surviving suffix, not a row count.**
+  [`nextReceiptNo()`](packages/database/src/repositories/billing.repository.ts#L209) now reads
+  `findFirst({ orderBy: { receiptNo: "desc" } })` and parses that row's numeric suffix instead of
+  `count()`. A gap left anywhere but the very end of the year's sequence no longer collides; a
+  genuine concurrent-write race still retries correctly, since each of `createInvoice`'s 6 attempts
+  re-reads the (by then updated) max. The existing 6-digit zero-padding keeps lexicographic
+  `receiptNo` ordering equal to numeric ordering, so `ORDER BY receiptNo DESC` reliably finds the
+  true max.
+- **Validate `next` against a same-origin, path-only allowlist.** New
+  [`safeNextPath()`](apps/web/lib/safe-next-path.ts) rejects anything that doesn't start with a
+  single `/` — specifically also rejecting `//host` and `/\host`, both of which browsers still
+  resolve as protocol-relative, off-origin navigation despite starting with what looks like a safe
+  character. All five `window.location.href = nextUrl || ...` sites in
+  `apps/web/app/(auth)/login/page.tsx` now route through it; an unsafe or absent `next` falls back
+  to the pre-existing default (`/admin`, `/dashboard`, or `/partner`), never to the raw unsafe
+  value.
+- **Await `searchParams` like every sibling page already does.**
+  [`dashboard/trips/page.tsx`](apps/web/app/(main)/dashboard/trips/page.tsx#L13) now declares
+  `searchParams: Promise<{ tab?: string }>` and does `const { tab } = await searchParams;` before
+  reading `tab`, matching `dashboard/bookings/page.tsx`'s existing correct pattern exactly.
+- **Add the four missing public routes to the proxy matcher's exclusion list.**
+  [`proxy.ts`'s `matcher`](apps/web/proxy.ts#L106) gained `$` (root/home, matched only when nothing
+  follows the leading `/`), `robots.txt`, `sitemap.xml`, and `faq`, alongside the existing
+  `welcome|login|signup|...` list. Verified by compiling the exact matcher string into a `RegExp`
+  and checking it against representative paths: `/`, `/robots.txt`, `/sitemap.xml`, `/faq`,
+  `/welcome`, `/login`, and `/c/<code>` are now excluded (public, no redirect), while
+  `/dashboard`, `/dashboard/trips`, `/partner`, and `/admin` are unaffected and remain gated.
+
+**Consequences.** `pnpm -w run test` 784/784 (all prior + 17 new: 8 across the four new
+moderation-route test files for the session-refresh behavior and its negative cases, 1 new
+billing-repository case proving a receipt gap from a deleted user's invoice no longer collides, 8
+in the new `apps/web/lib/safe-next-path.test.ts`). `tsc --noEmit` clean on `apps/web` and
+`packages/database`. No dedicated test was added for `dashboard/trips/page.tsx` or `proxy.ts`
+itself — neither is importable under this repo's `vitest.config.ts` include globs
+(`packages/**/src/**`, `apps/web/app/api/**`, `apps/web/lib/**` only; no page-component or
+middleware test convention exists anywhere in this codebase to extend), so both were verified by
+direct inspection plus, for `proxy.ts`, compiling its exact matcher string into a `RegExp` and
+checking representative paths as described above — not unit-tested in the ordinary sense. Nothing
+in this ADR was exercised against a live/deployed environment; `next build` was not re-run after
+these specific five changes (it was verified clean immediately prior, under ADR-110, before this
+work started). No Prisma migration — the receipt-numbering fix is query logic only, no schema
+change.

@@ -102,8 +102,9 @@ afterEach(() => vi.clearAllMocks());
 
 describe("billing.repository.createInvoice — ADR-070", () => {
   it("mints a new receipt as BIKIE-<year>-<6 digits> and writes the full snapshot", async () => {
-    inv.findFirst.mockResolvedValueOnce(null); // no existing
-    inv.count.mockResolvedValueOnce(5); // 5 used this year → next is 000006
+    inv.findFirst
+      .mockResolvedValueOnce(null) // no existing (idempotency pre-check)
+      .mockResolvedValueOnce({ receiptNo: `BIKIE-${new Date().getFullYear()}-000005` }); // highest so far → next is 000006
     inv.create.mockImplementationOnce(async ({ data }: { data: Record<string, unknown> }) => row({ receiptNo: data.receiptNo }));
 
     const result = await createInvoice(baseInput);
@@ -138,13 +139,29 @@ describe("billing.repository.createInvoice — ADR-070", () => {
   it("recovers from a P2002 race by returning the invoice the winner created", async () => {
     inv.findFirst
       .mockResolvedValueOnce(null) // pre-check: none
+      .mockResolvedValueOnce(null) // nextReceiptNo's max lookup: none yet
       .mockResolvedValueOnce(row()); // post-P2002: winner's row
-    inv.count.mockResolvedValueOnce(0);
     inv.create.mockRejectedValueOnce(Object.assign(new Error("dup"), { code: "P2002" }));
 
     const result = await createInvoice(baseInput);
 
     expect(result.id).toBe("inv-1");
+  });
+
+  it("a gap left by a deleted invoice never collides — the next number is always max + 1, not count + 1", async () => {
+    // Invoices 000001 and 000100 exist; everything in between (including what was the highest
+    // mid-range receipt) was deleted along with its user. A count-based sequence would recompute
+    // 000002 here (after seeing only 2 rows) and collide with nothing useful by luck alone; a
+    // slightly larger gap would collide deterministically on every one of the 6 retries. Reading
+    // the max suffix instead always lands past the real highest number, gap or no gap.
+    inv.findFirst
+      .mockResolvedValueOnce(null) // no existing
+      .mockResolvedValueOnce({ receiptNo: `BIKIE-${new Date().getFullYear()}-000100` }); // highest surviving receipt
+    inv.create.mockImplementationOnce(async ({ data }: { data: Record<string, unknown> }) => row({ receiptNo: data.receiptNo }));
+
+    const result = await createInvoice(baseInput);
+
+    expect(result.receiptNo).toBe(`BIKIE-${new Date().getFullYear()}-000101`);
   });
 
   it("snapshot is immutable — reads return the stored amount even if the plan later changes", async () => {
