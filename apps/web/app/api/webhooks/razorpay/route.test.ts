@@ -9,8 +9,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const { verifyWebhookSignature } = vi.hoisted(() => ({ verifyWebhookSignature: vi.fn(() => true) }));
-const { claimWebhookEvent, partnerRecordRecurringCharge, partnerRecordSubscriptionStatusChange } = vi.hoisted(() => ({
+const { claimWebhookEvent, releaseWebhookEvent, partnerRecordRecurringCharge, partnerRecordSubscriptionStatusChange } = vi.hoisted(() => ({
   claimWebhookEvent: vi.fn(async () => true),
+  releaseWebhookEvent: vi.fn(async () => undefined),
   partnerRecordRecurringCharge: vi.fn(),
   partnerRecordSubscriptionStatusChange: vi.fn(),
 }));
@@ -24,6 +25,7 @@ vi.mock("@bikie/services", () => ({
   RazorpayService: { verifyWebhookSignature },
   PartnerMembershipService: {
     claimWebhookEvent,
+    releaseWebhookEvent,
     recordRecurringCharge: partnerRecordRecurringCharge,
     recordSubscriptionStatusChange: partnerRecordSubscriptionStatusChange,
   },
@@ -127,12 +129,50 @@ describe("POST /api/webhooks/razorpay — transport", () => {
     expect(riderRecordRecurringCharge).not.toHaveBeenCalled();
   });
 
-  it("still 200s (never a 5xx back to Razorpay) when processing itself throws", async () => {
+  // ADR-115: the old behavior answered 200 here, so Razorpay's retry hit the dedup gate and the
+  // paid renewal was lost for good.
+  it("releases the claim and 500s when processing throws, so Razorpay re-delivers the event", async () => {
+    claimWebhookEvent.mockResolvedValue(true);
     resolveAccountType.mockResolvedValueOnce("SERVICE_PROVIDER");
     partnerRecordRecurringCharge.mockRejectedValueOnce(new Error("db down"));
 
     const res = await POST(webhookRequest(subscriptionPayload()));
+    expect(res.status).toBe(500);
+    expect(releaseWebhookEvent).toHaveBeenCalledWith("evt_1");
+  });
+
+  it("re-processes the same event on Razorpay's retry after a failure", async () => {
+    claimWebhookEvent.mockResolvedValue(true);
+    resolveAccountType.mockResolvedValue("SERVICE_PROVIDER");
+    partnerRecordRecurringCharge.mockRejectedValueOnce(new Error("db down")).mockResolvedValueOnce({});
+
+    const first = await POST(webhookRequest(subscriptionPayload()));
+    const retry = await POST(webhookRequest(subscriptionPayload()));
+
+    expect(first.status).toBe(500);
+    expect(retry.status).toBe(200);
+    expect(partnerRecordRecurringCharge).toHaveBeenCalledTimes(2);
+    expect(releaseWebhookEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it("still 500s (and doesn't throw) when releasing the claim also fails", async () => {
+    claimWebhookEvent.mockResolvedValue(true);
+    resolveAccountType.mockResolvedValueOnce("RIDER");
+    riderRecordRecurringCharge.mockRejectedValueOnce(new Error("db down"));
+    releaseWebhookEvent.mockRejectedValueOnce(new Error("db still down"));
+
+    const res = await POST(webhookRequest(subscriptionPayload()));
+    expect(res.status).toBe(500);
+  });
+
+  it("never releases the claim on a successful delivery", async () => {
+    claimWebhookEvent.mockResolvedValue(true);
+    resolveAccountType.mockResolvedValueOnce("SERVICE_PROVIDER");
+    partnerRecordRecurringCharge.mockResolvedValueOnce({});
+
+    const res = await POST(webhookRequest(subscriptionPayload()));
     expect(res.status).toBe(200);
+    expect(releaseWebhookEvent).not.toHaveBeenCalled();
   });
 });
 

@@ -18,3 +18,13 @@ export async function tryClaimEvent(razorpayEventId: string, eventType: string):
     throw err;
   }
 }
+
+/**
+ * ADR-115: undoes `tryClaimEvent` when processing the event failed, so Razorpay's own retry of
+ * the same event id can claim it again and re-run it. Without this, a failed event stayed
+ * "already processed" forever and a paid renewal could be lost. `deleteMany` (not `delete`) so an
+ * already-missing row is a no-op, never an error.
+ */
+export async function releaseEvent(razorpayEventId: string): Promise<void> {
+  await prisma.razorpayWebhookEvent.deleteMany({ where: { razorpayEventId } });
+}

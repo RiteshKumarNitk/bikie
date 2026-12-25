@@ -4969,6 +4969,9 @@ than needing a third implementation to add it only for admin.
      RAW body — required for signature verification over the literal bytes sent — verifies, claims
      the event id, dispatches by `event` type, always 200s once understood so Razorpay doesn't
      retry forever).
+     <!-- Superseded in part by ADR-115 (2026-12-25): a processing failure now releases the claim
+     and answers 500 so Razorpay re-delivers the event; "always 200" still holds for every event
+     that was understood and handled. -->
   5. **UI (additive, one-time flow untouched)**: web `/partner/membership` and the Flutter
      `PartnerMembershipScreen` both get a "Start Monthly Subscription" action alongside the
      existing one-time button (renamed "Subscribe" → "Pay once" on web only, to disambiguate now
@@ -6008,3 +6011,62 @@ counting as busy and drop off the helper's Active list. Tests: 7 new in `safety-
 4 new in `sos-session.repository.test.ts`, 1 new `sos.repository.test.ts`, 1 new
 `sos/sessions/[id]/status/route.test.ts`, 2 new in `notification_deep_link_test.dart`. Not
 verified on a device or against a live database.
+
+## ADR-115: A failed Razorpay webhook is retried instead of lost; a lapsed, previously-paid Service Provider can subscribe again
+
+**Status.** Accepted, 2026-12-25. Supersedes ADR-094's "always 200s once understood" for the
+processing-failure case only.
+
+**Context.** Two confirmed payment gaps from the audit:
+1. `POST /api/webhooks/razorpay` claims the event id (`RazorpayWebhookEvent` row) before
+   processing it, then answered 200 even when processing threw. Razorpay's retry of that event
+   hit the dedup gate and did nothing, so a paid renewal that failed once (database blip, deploy
+   restart) never extended the membership. Service Providers had a manual admin "reconcile"
+   recovery; Riders had none.
+2. `PartnerMembershipService.startSubscription` refused any open subscription whose live Razorpay
+   `paid_count` was above 0 with `SUBSCRIPTION_ALREADY_EXISTS`. A Service Provider who had paid
+   before, whose AutoPay then failed every renewal retry (`halted`), and whose membership had
+   lapsed, could not start a new subscription. The same refusal hit a subscription Razorpay had
+   already ended (`cancelled`/`completed`/`expired`) when the webhook that said so never arrived:
+   the local row still looked open, and cancelling it again failed, so the user was stuck.
+
+**Decision.**
+1. On a processing failure the route now calls `PartnerMembershipService.releaseWebhookEvent`
+   (new `razorpayWebhookRepository.releaseEvent`, a `deleteMany` on the event id) and answers
+   **500**, so Razorpay delivers the event again and it is processed from scratch. Re-running is
+   safe: `recordSubscriptionCharge` sets `endDate` to Razorpay's `current_end` (absolute, not
+   additive) and `createRecurringInvoice` is idempotent on `razorpayPaymentId`. If releasing also
+   fails, the route still answers 500 and logs `SUBSCRIPTION_WEBHOOK_RELEASE_FAILED` with the
+   subscription id, so an operator can recover it with the admin reconcile action. A bad
+   signature or body still gets 400; an understood event that needs no work still gets 200.
+2. `startSubscription` (Service Provider only), after `getActiveMembership` has already confirmed
+   there is no active membership, now treats a previously-paid open subscription by its live
+   Razorpay status:
+   - `cancelled`/`completed`/`expired`: it can never charge again. Our row's
+     `subscriptionStatus` is synced to the live status and a fresh subscription starts. No cancel
+     call is made.
+   - `halted`: it is cancelled immediately (`cancelAtCycleEnd: false`) and our row marked
+     cancelled before a fresh subscription starts, because a halted subscription can resume at
+     its next cycle and charge twice. If the cancel call fails, it stops with
+     `SUBSCRIPTION_CREATE_FAILED` and creates nothing.
+   - `active`/`pending`/`authenticated`: still `SUBSCRIPTION_ALREADY_EXISTS`. Razorpay may still
+     be charging it (a `pending` retry can succeed at any moment), or has charged and our row
+     hasn't caught up; replacing it could double-charge.
+3. The Rider `MembershipService.startSubscription` is **not** changed: the Rider AutoPay
+   subscription path is frozen until Razorpay Support explains `auth_attempts: 0`. No Rider
+   subscription has ever completed a charge, so no Rider can currently reach the paid-and-halted
+   state this fixes.
+
+**Consequences.**
+- A webhook whose processing fails for a lasting reason (a code bug) is now retried by Razorpay
+  for its retry window instead of being dropped silently. Watch the logs for repeated
+  `SUBSCRIPTION_WEBHOOK_FAILED` lines for the same event id.
+- A retried status-only event can arrive after a newer event and overwrite `subscriptionStatus`
+  with an older value. It never touches `status`/`endDate`, so access is unaffected.
+- A Service Provider whose renewal is `pending` (Razorpay still retrying the charge) still sees
+  "cancel it first". That case is unchanged.
+- No grace period was added at renewal: access still ends exactly at `endDate`, even if the
+  renewal charge lands a little later. That is a separate product decision, still open.
+- No schema change or migration. Tests: 4 new/changed in `webhooks/razorpay/route.test.ts`, 10
+  new in `partner-membership.service.test.ts`. Not verified against Razorpay or a live database;
+  no real payment or webhook replay was made.

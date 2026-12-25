@@ -65,8 +65,20 @@ what had actually shipped — that file's content is now merged into this matrix
 
 (Newest first — see `.docs/CHANGELOG.md` for full detail on each.)
 
+0. Two payment fixes (ADR-115, 2026-12-25), on `app-release-fixes`, **merged into `master` on
+   2026-12-25 (triggers the production deploy)**:
+   (1) a Razorpay webhook whose processing fails now releases its dedup claim and answers 500,
+   so Razorpay re-delivers it (it used to answer 200 and the event was lost, so a paid renewal
+   could fail to extend a membership); (2) a Service Provider with no active membership whose old
+   subscription had charged before can subscribe again when Razorpay reports it `halted`
+   (cancelled first) or already ended. Server-side only. No
+   migration. The Rider subscription path is untouched (frozen). Not verified against Razorpay
+   or a live database.
+
 0. Four SOS fixes (ADR-114, 2026-12-23), on `app-release-fixes`, **merged into `master` on
-   2026-12-23 (triggers the production deploy; deploy result not confirmed from here)**:
+   2026-12-23 and live in production**: the deploy workflow reported failure at "Execute
+   Deployment on VPS", but the new build is serving (`/api/openapi` shows the `sos-access`
+   auth label that only this commit added, checked 2026-12-23):
    (1) resolving an alert now completes the helper's open session, and only sessions on an
    ACTIVE alert count as busy — a helper who helped once was skipped by every later SOS;
    (2) escalation messages after the first round carry the reporter's name and contact
@@ -303,6 +315,12 @@ what had actually shipped — that file's content is now merged into this matrix
   riders/Service Providers were fixed by the "BIKIE_SR"/Flow-API work; this narrower gap was
   explicitly not fixed alongside it, since reusing the wrong template would be worse than the
   current silent failure).
+- **Every production deploy has reported "failure"** at the "Execute Deployment on VPS" step
+  (runs `51228237144` and `51380010774`) while the new build was in fact serving. The likely cause,
+  unconfirmed until someone reads the run log, is the health check giving up (30 attempts) while
+  the container is still starting. Until fixed, a real failed deploy looks the same as a good one.
+- No grace period at membership renewal: access ends exactly at `endDate`, even if the renewal
+  charge lands later (ADR-115 notes this as a separate, open product decision).
 - Local release-build/device testing is blocked on this dev machine by a Flutter/Gradle version
   mismatch (Flutter 3.50 wants Gradle ≥ 9.3.1; the project is pinned to 8.14) — not changed
   without approval, since it's a project-wide toolchain decision, not a one-file fix.

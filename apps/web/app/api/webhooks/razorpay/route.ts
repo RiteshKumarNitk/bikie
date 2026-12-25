@@ -53,7 +53,8 @@ function toDate(unixSeconds: number | null | undefined): Date | null {
  * 200.
  *
  * Every branch returns 200 once the event is understood (even "nothing to do" ones) so Razorpay
- * doesn't retry forever; only a bad signature or a malformed body get a non-200.
+ * doesn't retry forever. A bad signature or a malformed body gets a 400. A processing failure
+ * releases the claim and gets a 500, so Razorpay delivers the event again (ADR-115).
  */
 export async function POST(request: Request) {
   const rawBody = await request.text();
@@ -148,12 +149,22 @@ export async function POST(request: Request) {
       console.log(`SUBSCRIPTION_WEBHOOK_IGNORED razorpayEventId=${eventId} eventType=${eventType} reason=UNHANDLED_EVENT_TYPE`);
     }
   } catch (err) {
-    // The event is already claimed (dedup row inserted) — a processing failure here is logged,
-    // not retried by re-delivering, since Razorpay's own retry would hit the dedup gate above and
-    // no-op. Never throw back to Razorpay as a 5xx for a transient internal error; the SOS/
-    // eligibility impact of a missed extension is bounded (the provider simply doesn't regain
-    // eligibility until the operator investigates the error log).
+    // ADR-115 (supersedes ADR-094's "always 200"): the event was claimed before processing, so
+    // answering 200 here made Razorpay's retry hit the dedup gate and no-op. A paid renewal that
+    // failed once (DB blip, deploy restart) was then lost for good. Release the claim and answer
+    // 500 so Razorpay re-delivers it; every handler above is idempotent on the payment id.
     console.error(`SUBSCRIPTION_WEBHOOK_FAILED razorpayEventId=${eventId} eventType=${eventType} error=${String(err).slice(0, 300)}`);
+    try {
+      await PartnerMembershipService.releaseWebhookEvent(eventId);
+    } catch (releaseErr) {
+      // Razorpay's retry will now be treated as a duplicate. Log it so an operator can recover it
+      // with the admin "reconcile" action.
+      console.error(
+        `SUBSCRIPTION_WEBHOOK_RELEASE_FAILED razorpayEventId=${eventId} eventType=${eventType} ` +
+          `razorpaySubscriptionId=${subscription.id} error=${String(releaseErr).slice(0, 300)}`,
+      );
+    }
+    return NextResponse.json({ error: "PROCESSING_FAILED" }, { status: 500 });
   }
 
   return NextResponse.json({ ok: true });

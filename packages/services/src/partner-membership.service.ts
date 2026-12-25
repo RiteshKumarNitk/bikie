@@ -11,6 +11,9 @@ import { MSG91_SMS_TEMPLATE_ENV, SMSService } from "./sms.service";
  * that's still in flight in a UPI app is never cancelled out from under the Service Provider. */
 const SUBSCRIPTION_RETRY_GRACE_PERIOD_MS = 5 * 60 * 1000;
 
+/** Razorpay Subscription statuses that can never charge again. */
+const PAID_TERMINAL_STATUSES = new Set(["cancelled", "completed", "expired"]);
+
 /** ADR-069 — mirrors `MembershipService`'s `PurchaseMembershipResult`. */
 export type PurchasePartnerMembershipResult =
   | { ok: true; membership: PartnerMembershipDTO }
@@ -150,6 +153,13 @@ export const PartnerMembershipService = {
     return claimed;
   },
 
+  /** ADR-115: releases a claimed event whose processing failed, so Razorpay's retry can run it
+   * again. Every handler it re-runs is idempotent on `razorpayPaymentId`/status, so a retry after
+   * a partial failure never double-extends a membership or duplicates an invoice. */
+  async releaseWebhookEvent(razorpayEventId: string): Promise<void> {
+    await razorpayWebhookRepository.releaseEvent(razorpayEventId);
+  },
+
   /**
    * Starts a ₹99/month Razorpay Subscription for the authenticated Service Provider. Creates the
    * Razorpay Subscription object and a placeholder `PartnerMembership` row (so the webhook has
@@ -191,47 +201,76 @@ export const PartnerMembershipService = {
       }
 
       if (live.paidCount > 0) {
-        // Razorpay's own record of at least one successful charge — a real, paying subscription,
-        // even if our local row hasn't caught up yet. Never silently replace this; the SP must
-        // cancel it explicitly (the existing Cancel Auto-Renewal flow) before starting another.
-        return { ok: false, reason: "SUBSCRIPTION_ALREADY_EXISTS" };
-      }
-
-      // Same rule as the Rider's `MembershipService.startSubscription`: a subscription started
-      // only moments ago is never cancelled out from under the Service Provider. If Razorpay still
-      // reports "created" (AutoPay not approved yet — e.g. the in-app Checkout was closed and
-      // reopened) the SAME subscription is reused: same id and payment link, never a second
-      // subscription. Any other recent state (approval in progress) blocks with a clear message.
-      const ageMs = Date.now() - new Date(openSubscription.startDate).getTime();
-      if (ageMs < SUBSCRIPTION_RETRY_GRACE_PERIOD_MS) {
-        if (live.status === "created") {
+        // ADR-115: a subscription that has charged before only blocks a new one while it can
+        // still pay for the membership. By this point `getActiveMembership` above has already
+        // confirmed the Service Provider has NO active membership, so:
+        //  - terminal on Razorpay's side (cancelled/completed/expired, e.g. the webhook that said
+        //    so never arrived): it can never charge again. Sync our row and start fresh.
+        //  - "halted" (every renewal retry failed): no money is moving now, but it can resume at
+        //    the next cycle, so it MUST be cancelled before a new one starts, or the Service
+        //    Provider could be charged twice. If that cancel fails, stop.
+        //  - anything else ("active", "pending", "authenticated"): Razorpay may still be charging
+        //    it, or has charged and our row hasn't caught up. Never replace it.
+        if (PAID_TERMINAL_STATUSES.has(live.status)) {
+          await partnerMembershipRepository.updateSubscriptionStatus(openSubscription.id, live.status);
           console.log(
-            `SUBSCRIPTION_REUSED userId=${userId} membershipId=${openSubscription.id} ` +
-              `razorpaySubscriptionId=${openSubscription.razorpaySubscriptionId}`,
+            `SUBSCRIPTION_LAPSED_RESTART userId=${userId} previousMembershipId=${openSubscription.id} ` +
+              `previousRazorpaySubscriptionId=${openSubscription.razorpaySubscriptionId} liveStatus=${live.status}`,
           );
-          return {
-            ok: true,
-            membership: openSubscription,
-            subscription: { id: openSubscription.razorpaySubscriptionId, status: live.status, shortUrl: live.shortUrl },
-            reused: true,
-          };
+        } else if (live.status === "halted") {
+          const cancelled = await RazorpayService.cancelSubscription(openSubscription.razorpaySubscriptionId, false);
+          if (!cancelled) {
+            console.error(
+              `SUBSCRIPTION_HALTED_CANCEL_FAILED userId=${userId} razorpaySubscriptionId=${openSubscription.razorpaySubscriptionId}`,
+            );
+            return { ok: false, reason: "SUBSCRIPTION_CREATE_FAILED" };
+          }
+          await partnerMembershipRepository.updateSubscriptionStatus(openSubscription.id, cancelled.status, {
+            cancelledAt: new Date(),
+          });
+          console.log(
+            `SUBSCRIPTION_HALTED_RESTART userId=${userId} previousMembershipId=${openSubscription.id} ` +
+              `previousRazorpaySubscriptionId=${openSubscription.razorpaySubscriptionId} cancelResult=${cancelled.status}`,
+          );
+        } else {
+          return { ok: false, reason: "SUBSCRIPTION_ALREADY_EXISTS" };
         }
-        return { ok: false, reason: "SUBSCRIPTION_AUTHORIZATION_IN_PROGRESS" };
-      }
+      } else {
+        // Same rule as the Rider's `MembershipService.startSubscription`: a subscription started
+        // only moments ago is never cancelled out from under the Service Provider. If Razorpay still
+        // reports "created" (AutoPay not approved yet — e.g. the in-app Checkout was closed and
+        // reopened) the SAME subscription is reused: same id and payment link, never a second
+        // subscription. Any other recent state (approval in progress) blocks with a clear message.
+        const ageMs = Date.now() - new Date(openSubscription.startDate).getTime();
+        if (ageMs < SUBSCRIPTION_RETRY_GRACE_PERIOD_MS) {
+          if (live.status === "created") {
+            console.log(
+              `SUBSCRIPTION_REUSED userId=${userId} membershipId=${openSubscription.id} ` +
+                `razorpaySubscriptionId=${openSubscription.razorpaySubscriptionId}`,
+            );
+            return {
+              ok: true,
+              membership: openSubscription,
+              subscription: { id: openSubscription.razorpaySubscriptionId, status: live.status, shortUrl: live.shortUrl },
+              reused: true,
+            };
+          }
+          return { ok: false, reason: "SUBSCRIPTION_AUTHORIZATION_IN_PROGRESS" };
+        }
 
-      const TERMINAL_SUBSCRIPTION_STATUSES = new Set(["cancelled", "completed", "expired"]);
-      if (!TERMINAL_SUBSCRIPTION_STATUSES.has(live.status)) {
-        // Never charged (`paidCount === 0`) and not yet terminal on Razorpay's side either — a
-        // genuinely stale, abandoned authorization attempt. Cancel it (best-effort — an orphaned,
-        // unauthorized subscription never charges anything even if this call itself fails) before
-        // starting a fresh one. If it's already terminal on Razorpay's side, there's nothing left
-        // to cancel — fall straight through.
-        const cancelled = await RazorpayService.cancelSubscription(openSubscription.razorpaySubscriptionId, false);
-        console.log(
-          `SUBSCRIPTION_STALE_RETRY userId=${userId} previousMembershipId=${openSubscription.id} ` +
-            `previousRazorpaySubscriptionId=${openSubscription.razorpaySubscriptionId} liveStatus=${live.status} ` +
-            `cancelResult=${cancelled ? cancelled.status : "CANCEL_CALL_FAILED"}`,
-        );
+        if (!PAID_TERMINAL_STATUSES.has(live.status)) {
+          // Never charged (`paidCount === 0`) and not yet terminal on Razorpay's side either — a
+          // genuinely stale, abandoned authorization attempt. Cancel it (best-effort — an orphaned,
+          // unauthorized subscription never charges anything even if this call itself fails) before
+          // starting a fresh one. If it's already terminal on Razorpay's side, there's nothing left
+          // to cancel — fall straight through.
+          const cancelled = await RazorpayService.cancelSubscription(openSubscription.razorpaySubscriptionId, false);
+          console.log(
+            `SUBSCRIPTION_STALE_RETRY userId=${userId} previousMembershipId=${openSubscription.id} ` +
+              `previousRazorpaySubscriptionId=${openSubscription.razorpaySubscriptionId} liveStatus=${live.status} ` +
+              `cancelResult=${cancelled ? cancelled.status : "CANCEL_CALL_FAILED"}`,
+          );
+        }
       }
     }
 

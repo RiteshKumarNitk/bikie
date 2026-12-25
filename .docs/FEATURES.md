@@ -456,10 +456,19 @@ whose invoice wasn't the most recent of the year used to leave a numbering gap t
 subsequent invoice (for any user) collide deterministically across all 6 retries and throw
 (ADR-111).
 
+If processing a Razorpay webhook fails, the handler releases the event's dedup claim and answers
+500, so Razorpay delivers it again; before, it answered 200 and a failed paid renewal was lost
+(ADR-115). A Service Provider with no active membership whose old subscription had charged before
+can now subscribe again when Razorpay reports that subscription `halted` (it is cancelled first;
+if that cancel fails, nothing new is created) or already `cancelled`/`completed`/`expired`. A
+previously-paid subscription that is `active`, `pending` or `authenticated` still blocks a new
+one. The Rider subscription path is unchanged (frozen until Razorpay Support replies). There is no
+grace period at renewal: access ends at `endDate` even if the renewal charge arrives later.
+
 **Integration dependencies**: Razorpay (Subscriptions + webhooks), MSG91 (Rider annual
 confirmation SMS only, via its own gated template).
 
-**Related ADRs**: 043, 051, 056, 058, 069, 070, 073-076, 078, 089, 091, 094, 095, 097, 098, 111.
+**Related ADRs**: 043, 051, 056, 058, 069, 070, 073-076, 078, 089, 091, 094, 095, 097, 098, 111, 115.
 
 ---
 

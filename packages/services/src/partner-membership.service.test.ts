@@ -20,6 +20,7 @@ vi.mock("@bikie/database", () => ({
   },
   razorpayWebhookRepository: {
     tryClaimEvent: vi.fn(async () => true),
+    releaseEvent: vi.fn(async () => undefined),
   },
   userRepository: {
     findById: vi.fn(async () => ({ id: "user-1", name: "Ravi Kumar", phoneNumber: "+919000000000" })),
@@ -371,6 +372,92 @@ describe("PartnerMembershipService.startSubscription (recurring)", () => {
     expect(razorpay.createSubscription).not.toHaveBeenCalled();
   });
 
+  // ADR-115: a Service Provider who paid before, then lapsed, could never subscribe again.
+  describe("a previously-paid subscription after the membership lapsed (ADR-115)", () => {
+    function withNewSubscription() {
+      razorpay.createSubscription.mockResolvedValueOnce({ id: "sub_new456", status: "created", shortUrl: "https://rzp.io/i/new456" });
+      const created = subscriptionMembershipOn(paidPlan, { id: "pm-2", razorpaySubscriptionId: "sub_new456" });
+      repo.createSubscriptionMembership.mockResolvedValueOnce(created);
+      vi.stubEnv("RAZORPAY_SP_MEMBERSHIP_PLAN_ID", "plan_xyz789");
+      return created;
+    }
+
+    it("HALTED: cancels the old subscription immediately, marks our row cancelled, then starts a fresh one", async () => {
+      repo.findPlanById.mockResolvedValueOnce(paidPlan);
+      repo.findOpenSubscriptionForUser.mockResolvedValueOnce(subscriptionMembershipOn(paidPlan, { subscriptionStatus: "halted" }));
+      razorpay.fetchSubscription.mockResolvedValueOnce({ status: "halted", paidCount: 3 });
+      razorpay.cancelSubscription.mockResolvedValueOnce({ id: "sub_abc123", status: "cancelled", shortUrl: "" });
+      const created = withNewSubscription();
+
+      const result = await PartnerMembershipService.startSubscription("user-1", "sp-plan");
+
+      expect(razorpay.cancelSubscription).toHaveBeenCalledWith("sub_abc123", false);
+      expect(repo.updateSubscriptionStatus).toHaveBeenCalledWith("pm-1", "cancelled", { cancelledAt: expect.any(Date) });
+      expect(result).toEqual({
+        ok: true,
+        membership: created,
+        subscription: { id: "sub_new456", status: "created", shortUrl: "https://rzp.io/i/new456" },
+        reused: false,
+      });
+    });
+
+    it("HALTED: if the cancel fails, stops without creating a second subscription (it could resume and double-charge)", async () => {
+      repo.findPlanById.mockResolvedValueOnce(paidPlan);
+      repo.findOpenSubscriptionForUser.mockResolvedValueOnce(subscriptionMembershipOn(paidPlan, { subscriptionStatus: "halted" }));
+      razorpay.fetchSubscription.mockResolvedValueOnce({ status: "halted", paidCount: 3 });
+      razorpay.cancelSubscription.mockResolvedValueOnce(null);
+      vi.stubEnv("RAZORPAY_SP_MEMBERSHIP_PLAN_ID", "plan_xyz789");
+
+      const result = await PartnerMembershipService.startSubscription("user-1", "sp-plan");
+
+      expect(result).toEqual({ ok: false, reason: "SUBSCRIPTION_CREATE_FAILED" });
+      expect(razorpay.createSubscription).not.toHaveBeenCalled();
+      expect(repo.updateSubscriptionStatus).not.toHaveBeenCalled();
+    });
+
+    it.each(["cancelled", "completed", "expired"])(
+      "%s on Razorpay but still open locally (missed webhook): syncs our row and starts fresh, no cancel call",
+      async (liveStatus) => {
+        repo.findPlanById.mockResolvedValueOnce(paidPlan);
+        repo.findOpenSubscriptionForUser.mockResolvedValueOnce(subscriptionMembershipOn(paidPlan, { subscriptionStatus: "active" }));
+        razorpay.fetchSubscription.mockResolvedValueOnce({ status: liveStatus, paidCount: 2 });
+        withNewSubscription();
+
+        const result = await PartnerMembershipService.startSubscription("user-1", "sp-plan");
+
+        expect(razorpay.cancelSubscription).not.toHaveBeenCalled();
+        expect(repo.updateSubscriptionStatus).toHaveBeenCalledWith("pm-1", liveStatus);
+        expect(result.ok).toBe(true);
+      },
+    );
+
+    it.each(["pending", "active", "authenticated"])(
+      "%s with past charges still blocks — Razorpay may still be charging it",
+      async (liveStatus) => {
+        repo.findPlanById.mockResolvedValueOnce(paidPlan);
+        repo.findOpenSubscriptionForUser.mockResolvedValueOnce(subscriptionMembershipOn(paidPlan, { subscriptionStatus: liveStatus }));
+        razorpay.fetchSubscription.mockResolvedValueOnce({ status: liveStatus, paidCount: 1 });
+
+        const result = await PartnerMembershipService.startSubscription("user-1", "sp-plan");
+
+        expect(result).toEqual({ ok: false, reason: "SUBSCRIPTION_ALREADY_EXISTS" });
+        expect(razorpay.cancelSubscription).not.toHaveBeenCalled();
+        expect(razorpay.createSubscription).not.toHaveBeenCalled();
+      },
+    );
+
+    it("HALTED while the paid period is still running: ALREADY_ACTIVE, never touches the subscription", async () => {
+      repo.findPlanById.mockResolvedValueOnce(paidPlan);
+      repo.getActiveMembership.mockResolvedValueOnce(membershipOn(paidPlan));
+
+      const result = await PartnerMembershipService.startSubscription("user-1", "sp-plan");
+
+      expect(result).toEqual({ ok: false, reason: "ALREADY_ACTIVE" });
+      expect(razorpay.fetchSubscription).not.toHaveBeenCalled();
+      expect(razorpay.cancelSubscription).not.toHaveBeenCalled();
+    });
+  });
+
   it("a genuinely STALE open subscription (Razorpay confirms paidCount 0, status still non-terminal) is cancelled and replaced — the SP could otherwise never retry after one failed/abandoned mandate authorization", async () => {
     repo.findPlanById.mockResolvedValueOnce(paidPlan);
     repo.findOpenSubscriptionForUser.mockResolvedValueOnce(subscriptionMembershipOn(paidPlan));
@@ -702,6 +789,14 @@ describe("PartnerMembershipService.claimWebhookEvent (idempotency)", () => {
     expect(result).toBe(false);
     expect(log.mock.calls.some((c) => String(c[0]).includes("SUBSCRIPTION_WEBHOOK_DUPLICATE"))).toBe(true);
     log.mockRestore();
+  });
+
+  it("releaseWebhookEvent deletes the claim so Razorpay's retry can claim it again (ADR-115)", async () => {
+    const release = (razorpayWebhookRepository as unknown as { releaseEvent: ReturnType<typeof vi.fn> }).releaseEvent;
+
+    await PartnerMembershipService.releaseWebhookEvent("evt_failed");
+
+    expect(release).toHaveBeenCalledWith("evt_failed");
   });
 });
 

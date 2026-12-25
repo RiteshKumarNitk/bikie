@@ -1,5 +1,32 @@
 # Changelog
 
+
+## 2026-12-25 — Failed Razorpay webhooks are retried; lapsed Service Providers can resubscribe (ADR-115)
+
+**Bug fixes**
+- `POST /api/webhooks/razorpay`: when processing an event throws, the handler now deletes the
+  event's dedup row and answers 500, so Razorpay delivers it again. Before, it answered 200 and
+  Razorpay's retry was treated as a duplicate, so a failed paid renewal never extended the
+  membership. If deleting the dedup row also fails, it still answers 500 and logs
+  `SUBSCRIPTION_WEBHOOK_RELEASE_FAILED` for manual reconcile.
+- Service Provider `startSubscription`: with no active membership, an old subscription that had
+  charged before no longer blocks a new one when Razorpay reports it `halted` (now cancelled
+  immediately first; if that fails, nothing is created) or `cancelled`/`completed`/`expired` (our
+  row is synced, no cancel call). `active`/`pending`/`authenticated` still block.
+
+**Technical changes**
+- New `razorpayWebhookRepository.releaseEvent` and `PartnerMembershipService.releaseWebhookEvent`.
+- Rider `MembershipService.startSubscription` unchanged (frozen pending Razorpay Support).
+- No schema change, no migration.
+- Docs: `PROJECT_STATUS.md` now records the ADR-114 deploy as live (checked via `/api/openapi`)
+  and lists the recurring "failed" deploy status as a known issue.
+
+**Tests**
+- 4 new/changed in `apps/web/app/api/webhooks/razorpay/route.test.ts` (20/20), 10 new in
+  `partner-membership.service.test.ts` (57/57). Full backend suite 811/811; `tsc --noEmit` clean
+  on `packages/database`, `packages/services`, `apps/web`. Not verified against Razorpay or a live database;
+  no real payment or webhook replay was made.
+
 ## 2026-12-23 — Four SOS fixes: stuck "busy" helpers, "undefined needs help", reopened sessions, lost push taps (ADR-114)
 
 Branch `app-release-fixes`, merged into `master` on 2026-12-23 together with ADR-112 and ADR-113

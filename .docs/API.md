@@ -309,6 +309,10 @@ the Razorpay subscription id). `startSubscription` on both services shares the s
 subscription retry logic: an existing open subscription is only replaced if Razorpay itself
 confirms (live `paid_count`) zero charges and a non-terminal status; a verify failure fails safe
 (blocks, touches nothing) rather than guessing.
+For the Service Provider only, a previously-paid subscription is also replaced when Razorpay
+reports it `halted` (cancelled first) or already ended (ADR-115). The webhook answers **500** when
+processing an event fails, after releasing the event's dedup claim, so Razorpay re-delivers it;
+400 for a bad signature or body; 200 otherwise (ADR-115).
 
 | Route | Method | Notes |
 |---|---|---|
