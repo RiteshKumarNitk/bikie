@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-23T15:35:50.555Z",
-  "count": 203,
+  "generatedAt": "2026-12-28T13:42:24.379Z",
+  "count": 209,
   "routes": [
     {
       "path": "/api/account-type-requests",
@@ -37,6 +37,14 @@
       "file": "apps/web/app/api/admin/audit-logs/route.ts"
     },
     {
+      "path": "/api/admin/bikes/{id}/documents",
+      "methods": [
+        "GET"
+      ],
+      "auth": "admin",
+      "file": "apps/web/app/api/admin/bikes/[id]/documents/route.ts"
+    },
+    {
       "path": "/api/admin/bikes/{id}",
       "methods": [
         "PATCH",
@@ -44,6 +52,14 @@
       ],
       "auth": "admin",
       "file": "apps/web/app/api/admin/bikes/[id]/route.ts"
+    },
+    {
+      "path": "/api/admin/bikes/{id}/visibility",
+      "methods": [
+        "PATCH"
+      ],
+      "auth": "admin",
+      "file": "apps/web/app/api/admin/bikes/[id]/visibility/route.ts"
     },
     {
       "path": "/api/admin/bikes",
@@ -1100,6 +1116,40 @@
       ],
       "auth": "partner",
       "file": "apps/web/app/api/partner/availability/route.ts"
+    },
+    {
+      "path": "/api/partner/bikes/{id}/blocks/{blockId}",
+      "methods": [
+        "DELETE"
+      ],
+      "auth": "partner",
+      "file": "apps/web/app/api/partner/bikes/[id]/blocks/[blockId]/route.ts"
+    },
+    {
+      "path": "/api/partner/bikes/{id}/blocks",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "auth": "partner",
+      "file": "apps/web/app/api/partner/bikes/[id]/blocks/route.ts"
+    },
+    {
+      "path": "/api/partner/bikes/{id}/documents/{type}",
+      "methods": [
+        "DELETE"
+      ],
+      "auth": "partner",
+      "file": "apps/web/app/api/partner/bikes/[id]/documents/[type]/route.ts"
+    },
+    {
+      "path": "/api/partner/bikes/{id}/documents",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "auth": "partner",
+      "file": "apps/web/app/api/partner/bikes/[id]/documents/route.ts"
     },
     {
       "path": "/api/partner/bikes/{id}",

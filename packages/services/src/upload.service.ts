@@ -28,4 +28,41 @@ export const UploadService = {
     });
     return { url: result.secure_url, publicId: result.public_id };
   },
+
+  /**
+   * ADR-116 — stores a private file (bike papers: RC, insurance, PUC, permit). Uploaded as an
+   * "authenticated" Cloudinary asset, so its normal delivery URL doesn't work without a signature;
+   * only `privateDownloadUrl` below gives access. Returns the public id and format to store; no
+   * URL is returned on purpose.
+   */
+  async uploadPrivateFile(
+    buffer: Buffer,
+    mimeType: string,
+    folder = "bikie/private/bike-documents",
+  ): Promise<{ publicId: string; format: string }> {
+    ensureConfigured();
+    const dataUri = `data:${mimeType};base64,${buffer.toString("base64")}`;
+    const result = await cloudinary.uploader.upload(dataUri, {
+      folder,
+      resource_type: "image",
+      type: "authenticated",
+    });
+    return { publicId: result.public_id, format: result.format };
+  },
+
+  /** ADR-116 — a download link for a private file that stops working after `expiresInSeconds`. */
+  privateDownloadUrl(publicId: string, format: string, expiresInSeconds = 300): string {
+    ensureConfigured();
+    return cloudinary.utils.private_download_url(publicId, format, {
+      resource_type: "image",
+      type: "authenticated",
+      expires_at: Math.floor(Date.now() / 1000) + expiresInSeconds,
+    });
+  },
+
+  /** ADR-116 — best-effort removal of a replaced or deleted private file. */
+  async deletePrivateFile(publicId: string): Promise<void> {
+    ensureConfigured();
+    await cloudinary.uploader.destroy(publicId, { resource_type: "image", type: "authenticated" });
+  },
 };

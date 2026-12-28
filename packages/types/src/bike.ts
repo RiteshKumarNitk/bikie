@@ -28,7 +28,26 @@ export interface BikeDetailDTO extends BikeSummaryDTO {
   helmetIncluded: boolean;
   deliveryAvailable: boolean;
   destination: { name: string; slug: string } | null;
+  // --- ADR-116: rental rules shown on the bike page (all optional; older bikes have none) ---
+  modelYear: number | null;
+  fuelType: string | null;
+  transmission: string | null;
+  color: string | null;
+  kmLimitPerDay: number | null;
+  extraKmRate: number | null;
+  lateChargePerHour: number | null;
+  minRentalDays: number;
+  maxRentalDays: number | null;
+  helmetCount: number | null;
+  deliveryCharge: number | null;
 }
+
+/** ADR-116 — a bike's listing state as its owner and admins see it. */
+export type BikeListingStatus = "DRAFT" | "LIVE" | "PAUSED" | "HIDDEN";
+
+/** ADR-116 — the bike papers a provider can upload. INSURANCE, PUC and PERMIT stop new bookings
+ * once expired. */
+export type BikeDocumentType = "RC" | "INSURANCE" | "PUC" | "PERMIT";
 
 export interface BikeSearchResultDTO {
   bikes: BikeSummaryDTO[];
@@ -55,4 +74,13 @@ export interface BikeSearchParams {
   sort?: "price_asc" | "price_desc" | "rating";
   page?: number;
   pageSize?: number;
+}
+
+/** ADR-116 — one bike in the owner's own fleet list (`GET /api/partner/bikes`). */
+export interface OwnerBikeSummaryDTO extends BikeSummaryDTO {
+  listingStatus: BikeListingStatus;
+  /** Set when BIKIE hid the bike; shown to the owner. */
+  hiddenReason: string | null;
+  /** Expired insurance/PUC/permit keeping the bike off the app, if any. */
+  expiredDocuments: BikeDocumentType[];
 }

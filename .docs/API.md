@@ -85,7 +85,7 @@ route below, no per-route changes needed.
 | Route | Method | Notes |
 |---|---|---|
 | `/api/bookings` | GET | Current user's bookings, `?status=` filter |
-| `/api/bookings` | POST | Body: `{ bikeId, startDate, endDate, pickupCity }`. Computes `totalPrice` from the bike's `pricePerDay` × day count; status is `CONFIRMED` if the bike has `instantBooking`, else `PENDING`. Returns `{ booking: BookingDTO }`, 201. 404 if bike not found, 400 on invalid dates or validation failure. |
+| `/api/bookings` | POST | Body: `{ bikeId, startDate, endDate, pickupCity }`. Computes `totalPrice` from the bike's `pricePerDay` × day count; status is `CONFIRMED` if the bike has `instantBooking`, else `PENDING`. Returns `{ booking: BookingDTO }`, 201. 404 if bike not found (including a bike riders can't see: not `LIVE`, or an expired insurance/PUC/permit, ADR-116), 400 on invalid dates or validation failure, 409 if the dates overlap a booking or days the owner blocked. ADR-116: 400 `{ error: "<readable limits>", code: "RENTAL_DAYS_OUT_OF_RANGE", minRentalDays, maxRentalDays }` when the length is outside the owner's limits. |
 
 There is no single-booking `GET /api/bookings/[id]` — the list response carries everything
 a detail screen needs (`hasReview`, bike summary, etc.).
@@ -135,7 +135,12 @@ check — any account can hold this capability alongside its baseline Rider acce
 
 | Route | Method | Notes |
 |---|---|---|
-| `/api/partner/bikes` | GET/POST | Partner's fleet |
+| `/api/partner/bikes` | GET/POST | Partner's fleet. GET rows also carry `listingStatus`, `hiddenReason`, `expiredDocuments` (ADR-116). POST: RENTAL providers only; optional `listingStatus` `DRAFT`/`LIVE` (omitted = `LIVE`, no publish check, as before) and the ADR-116 rule fields (`registrationNumber`, `modelYear`, `fuelType`, `transmission`, `color`, `kmLimitPerDay`, `extraKmRate`, `lateChargePerHour`, `minRentalDays`, `maxRentalDays`, `pricePerWeek`, `pricePerMonth`, `helmetCount`, `deliveryCharge`). 422 `LISTING_INCOMPLETE` with `missing` when publishing without the required fields; 400 `INVALID_RENTAL_DAYS`. |
+| `/api/partner/bikes/[id]` | GET/PATCH/DELETE | One of the caller's own bikes (someone else's answers 404). PATCH takes any subset of the fields plus `listingStatus` `DRAFT`/`LIVE`/`PAUSED` (ADR-116): DRAFT→LIVE runs the publish check (422), DRAFT→PAUSED is 409 `INVALID_STATUS_CHANGE`, a bike BIKIE hid is 409 `HIDDEN_BY_ADMIN`, a lost race 409 `STALE`. DELETE: 409 `HAS_BOOKINGS` if it has bookings (pause it instead). |
+| `/api/partner/bikes/[id]/blocks` | GET/POST | ADR-116. `{ blocks }` / body `{ startDay, endDay, reason? }` (YYYY-MM-DD, both inclusive, India time) → 201 `{ block }`. 400 `INVALID_DATES`/`IN_THE_PAST`/`TOO_LONG` (over 365 days), 409 `OVERLAPS_BOOKING`, 404 for a bike that isn't the caller's. |
+| `/api/partner/bikes/[id]/blocks/[blockId]` | DELETE | ADR-116. Opens the dates again. |
+| `/api/partner/bikes/[id]/documents` | GET/POST | ADR-116. `{ documents: [{ type, expiresAt, expired, updatedAt, viewUrl }] }`; `viewUrl` is a private link valid for 5 minutes. POST is multipart: `file` (JPEG/PNG/WebP/PDF by content, ≤10 MB), `type` (`RC`/`INSURANCE`/`PUC`/`PERMIT`), `expiresOn` (YYYY-MM-DD, last valid day; required for insurance/PUC/permit, 400 `EXPIRY_REQUIRED`). Replaces an existing paper of the same type. |
+| `/api/partner/bikes/[id]/documents/[type]` | DELETE | ADR-116. Removes that paper and its file. |
 | `/api/partner/bookings` | GET | Bookings across the partner's bikes |
 | `/api/partner/dashboard` | GET | `{ stats: PartnerDashboardStatsDTO }` (previously mis-documented as `partner/analytics`) |
 | `/api/partner/profile` | GET/PUT | Partner business profile (`businessName`, `type`, `city`, `description`, `addressLine`/`area`/`pincode`, `latitude`/`longitude`, `governmentIdType`/`governmentIdNumber` — ADR-036, superseding the old `aadhaarNumber` field). PUT now also accepts `isGeneralResponder` (ADR-044). **ADR-053/055**: **both GET and PUT require a session + `accountType: SERVICE_PROVIDER`** (GET also allows ADMIN, for support) — never a membership. Creating/reading your own business profile is what a provider does *before* buying a Service Provider membership, so gating either on `requirePartnerCapability` locks them out of onboarding; ADR-055 moved GET off that gate for this reason. A `RIDER`-accountType account gets `403 {error: "WRONG_ACCOUNT_TYPE"}` and must go through `/account-type-request`. PUT 409s with `{error: "NOT_EDITABLE", status}` while `PENDING_VERIFICATION`/`APPROVED`/`SUSPENDED` (must go through an explicit transition first). |
@@ -452,6 +457,8 @@ There is no dedicated "members" route — the room's real member list is the sam
 | `/api/admin/account-type-requests/[id]` | PATCH | ADR-053. Body: `{ decision: "APPROVED" \| "REJECTED" \| "MORE_INFORMATION_REQUIRED", adminRemarks? }` (`adminRemarks` required for everything except `APPROVED`). `APPROVED` atomically flips `User.accountType` — the only non-registration path that ever changes it, never a self-service switch. Notifies the applicant and audit-logs `{decision}_ACCOUNT_TYPE_REQUEST`. |
 | `/api/admin/bikes` | GET/POST | |
 | `/api/admin/bikes/[id]` | PATCH/DELETE | |
+| `/api/admin/bikes/[id]/visibility` | PATCH | ADR-116. `{ hidden: true, reason }` (3–300 chars, shown to the owner) or `{ hidden: false }` (409 `NOT_HIDDEN` if it isn't hidden; shows it as `LIVE`). Audit-logged `HIDE_BIKE`/`UNHIDE_BIKE`. GET `/api/admin/bikes` rows carry `listingStatus`, `hiddenReason` and a `visibility` that now also reports `HIDDEN_BY_ADMIN`, `PAUSED`, `DRAFT`, `HIDDEN_DOCUMENT_EXPIRED`. |
+| `/api/admin/bikes/[id]/documents` | GET | ADR-116. Any bike's papers with 5-minute links; each read is audit-logged `VIEW_BIKE_DOCUMENTS`. |
 | `/api/admin/bookings` | GET | |
 | `/api/admin/bookings/[id]` | PATCH/DELETE | Update status / delete |
 | `/api/admin/trips` | GET | List all trips (any status), with organizer |

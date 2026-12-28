@@ -165,8 +165,10 @@ class _$BikeCategoryRefImpl implements _BikeCategoryRef {
 }
 
 abstract class _BikeCategoryRef implements BikeCategoryRef {
-  const factory _BikeCategoryRef({required String name, required String slug}) =
-      _$BikeCategoryRefImpl;
+  const factory _BikeCategoryRef({
+    required final String name,
+    required final String slug,
+  }) = _$BikeCategoryRefImpl;
 
   factory _BikeCategoryRef.fromJson(Map<String, dynamic> json) =
       _$BikeCategoryRefImpl.fromJson;
@@ -335,8 +337,8 @@ class _$BikeDestinationRefImpl implements _BikeDestinationRef {
 
 abstract class _BikeDestinationRef implements BikeDestinationRef {
   const factory _BikeDestinationRef({
-    required String name,
-    required String slug,
+    required final String name,
+    required final String slug,
   }) = _$BikeDestinationRefImpl;
 
   factory _BikeDestinationRef.fromJson(Map<String, dynamic> json) =
@@ -705,17 +707,17 @@ class _$BikeSummaryImpl implements _BikeSummary {
 
 abstract class _BikeSummary implements BikeSummary {
   const factory _BikeSummary({
-    required String id,
-    required String slug,
-    required String name,
-    required String brand,
-    required BikeCategoryRef category,
-    required num pricePerDay,
-    required String city,
-    required String imageUrl,
-    required num ratingAvg,
-    required int ratingCount,
-    required bool instantBooking,
+    required final String id,
+    required final String slug,
+    required final String name,
+    required final String brand,
+    required final BikeCategoryRef category,
+    required final num pricePerDay,
+    required final String city,
+    required final String imageUrl,
+    required final num ratingAvg,
+    required final int ratingCount,
+    required final bool instantBooking,
   }) = _$BikeSummaryImpl;
 
   factory _BikeSummary.fromJson(Map<String, dynamic> json) =
@@ -780,7 +782,19 @@ mixin _$BikeDetail {
   int? get luggageCapacityL => throw _privateConstructorUsedError;
   bool get helmetIncluded => throw _privateConstructorUsedError;
   bool get deliveryAvailable => throw _privateConstructorUsedError;
-  BikeDestinationRef? get destination => throw _privateConstructorUsedError;
+  BikeDestinationRef? get destination =>
+      throw _privateConstructorUsedError; // ADR-116 — the owner's rental rules. Older servers don't send them, so all are optional.
+  int? get modelYear => throw _privateConstructorUsedError;
+  String? get fuelType => throw _privateConstructorUsedError;
+  String? get transmission => throw _privateConstructorUsedError;
+  String? get color => throw _privateConstructorUsedError;
+  int? get kmLimitPerDay => throw _privateConstructorUsedError;
+  num? get extraKmRate => throw _privateConstructorUsedError;
+  num? get lateChargePerHour => throw _privateConstructorUsedError;
+  int get minRentalDays => throw _privateConstructorUsedError;
+  int? get maxRentalDays => throw _privateConstructorUsedError;
+  int? get helmetCount => throw _privateConstructorUsedError;
+  num? get deliveryCharge => throw _privateConstructorUsedError;
 
   /// Serializes this BikeDetail to a JSON map.
   Map<String, dynamic> toJson() => throw _privateConstructorUsedError;
@@ -823,6 +837,17 @@ abstract class $BikeDetailCopyWith<$Res> {
     bool helmetIncluded,
     bool deliveryAvailable,
     BikeDestinationRef? destination,
+    int? modelYear,
+    String? fuelType,
+    String? transmission,
+    String? color,
+    int? kmLimitPerDay,
+    num? extraKmRate,
+    num? lateChargePerHour,
+    int minRentalDays,
+    int? maxRentalDays,
+    int? helmetCount,
+    num? deliveryCharge,
   });
 
   $BikeCategoryRefCopyWith<$Res> get category;
@@ -867,6 +892,17 @@ class _$BikeDetailCopyWithImpl<$Res, $Val extends BikeDetail>
     Object? helmetIncluded = null,
     Object? deliveryAvailable = null,
     Object? destination = freezed,
+    Object? modelYear = freezed,
+    Object? fuelType = freezed,
+    Object? transmission = freezed,
+    Object? color = freezed,
+    Object? kmLimitPerDay = freezed,
+    Object? extraKmRate = freezed,
+    Object? lateChargePerHour = freezed,
+    Object? minRentalDays = null,
+    Object? maxRentalDays = freezed,
+    Object? helmetCount = freezed,
+    Object? deliveryCharge = freezed,
   }) {
     return _then(
       _value.copyWith(
@@ -962,6 +998,50 @@ class _$BikeDetailCopyWithImpl<$Res, $Val extends BikeDetail>
                 ? _value.destination
                 : destination // ignore: cast_nullable_to_non_nullable
                       as BikeDestinationRef?,
+            modelYear: freezed == modelYear
+                ? _value.modelYear
+                : modelYear // ignore: cast_nullable_to_non_nullable
+                      as int?,
+            fuelType: freezed == fuelType
+                ? _value.fuelType
+                : fuelType // ignore: cast_nullable_to_non_nullable
+                      as String?,
+            transmission: freezed == transmission
+                ? _value.transmission
+                : transmission // ignore: cast_nullable_to_non_nullable
+                      as String?,
+            color: freezed == color
+                ? _value.color
+                : color // ignore: cast_nullable_to_non_nullable
+                      as String?,
+            kmLimitPerDay: freezed == kmLimitPerDay
+                ? _value.kmLimitPerDay
+                : kmLimitPerDay // ignore: cast_nullable_to_non_nullable
+                      as int?,
+            extraKmRate: freezed == extraKmRate
+                ? _value.extraKmRate
+                : extraKmRate // ignore: cast_nullable_to_non_nullable
+                      as num?,
+            lateChargePerHour: freezed == lateChargePerHour
+                ? _value.lateChargePerHour
+                : lateChargePerHour // ignore: cast_nullable_to_non_nullable
+                      as num?,
+            minRentalDays: null == minRentalDays
+                ? _value.minRentalDays
+                : minRentalDays // ignore: cast_nullable_to_non_nullable
+                      as int,
+            maxRentalDays: freezed == maxRentalDays
+                ? _value.maxRentalDays
+                : maxRentalDays // ignore: cast_nullable_to_non_nullable
+                      as int?,
+            helmetCount: freezed == helmetCount
+                ? _value.helmetCount
+                : helmetCount // ignore: cast_nullable_to_non_nullable
+                      as int?,
+            deliveryCharge: freezed == deliveryCharge
+                ? _value.deliveryCharge
+                : deliveryCharge // ignore: cast_nullable_to_non_nullable
+                      as num?,
           )
           as $Val,
     );
@@ -1025,6 +1105,17 @@ abstract class _$$BikeDetailImplCopyWith<$Res>
     bool helmetIncluded,
     bool deliveryAvailable,
     BikeDestinationRef? destination,
+    int? modelYear,
+    String? fuelType,
+    String? transmission,
+    String? color,
+    int? kmLimitPerDay,
+    num? extraKmRate,
+    num? lateChargePerHour,
+    int minRentalDays,
+    int? maxRentalDays,
+    int? helmetCount,
+    num? deliveryCharge,
   });
 
   @override
@@ -1070,6 +1161,17 @@ class __$$BikeDetailImplCopyWithImpl<$Res>
     Object? helmetIncluded = null,
     Object? deliveryAvailable = null,
     Object? destination = freezed,
+    Object? modelYear = freezed,
+    Object? fuelType = freezed,
+    Object? transmission = freezed,
+    Object? color = freezed,
+    Object? kmLimitPerDay = freezed,
+    Object? extraKmRate = freezed,
+    Object? lateChargePerHour = freezed,
+    Object? minRentalDays = null,
+    Object? maxRentalDays = freezed,
+    Object? helmetCount = freezed,
+    Object? deliveryCharge = freezed,
   }) {
     return _then(
       _$BikeDetailImpl(
@@ -1165,6 +1267,50 @@ class __$$BikeDetailImplCopyWithImpl<$Res>
             ? _value.destination
             : destination // ignore: cast_nullable_to_non_nullable
                   as BikeDestinationRef?,
+        modelYear: freezed == modelYear
+            ? _value.modelYear
+            : modelYear // ignore: cast_nullable_to_non_nullable
+                  as int?,
+        fuelType: freezed == fuelType
+            ? _value.fuelType
+            : fuelType // ignore: cast_nullable_to_non_nullable
+                  as String?,
+        transmission: freezed == transmission
+            ? _value.transmission
+            : transmission // ignore: cast_nullable_to_non_nullable
+                  as String?,
+        color: freezed == color
+            ? _value.color
+            : color // ignore: cast_nullable_to_non_nullable
+                  as String?,
+        kmLimitPerDay: freezed == kmLimitPerDay
+            ? _value.kmLimitPerDay
+            : kmLimitPerDay // ignore: cast_nullable_to_non_nullable
+                  as int?,
+        extraKmRate: freezed == extraKmRate
+            ? _value.extraKmRate
+            : extraKmRate // ignore: cast_nullable_to_non_nullable
+                  as num?,
+        lateChargePerHour: freezed == lateChargePerHour
+            ? _value.lateChargePerHour
+            : lateChargePerHour // ignore: cast_nullable_to_non_nullable
+                  as num?,
+        minRentalDays: null == minRentalDays
+            ? _value.minRentalDays
+            : minRentalDays // ignore: cast_nullable_to_non_nullable
+                  as int,
+        maxRentalDays: freezed == maxRentalDays
+            ? _value.maxRentalDays
+            : maxRentalDays // ignore: cast_nullable_to_non_nullable
+                  as int?,
+        helmetCount: freezed == helmetCount
+            ? _value.helmetCount
+            : helmetCount // ignore: cast_nullable_to_non_nullable
+                  as int?,
+        deliveryCharge: freezed == deliveryCharge
+            ? _value.deliveryCharge
+            : deliveryCharge // ignore: cast_nullable_to_non_nullable
+                  as num?,
       ),
     );
   }
@@ -1185,7 +1331,7 @@ class _$BikeDetailImpl implements _BikeDetail {
     required this.ratingAvg,
     required this.ratingCount,
     required this.instantBooking,
-    required List<String> gallery,
+    required final List<String> gallery,
     this.description,
     required this.securityDeposit,
     this.engineCc,
@@ -1197,6 +1343,17 @@ class _$BikeDetailImpl implements _BikeDetail {
     required this.helmetIncluded,
     required this.deliveryAvailable,
     this.destination,
+    this.modelYear,
+    this.fuelType,
+    this.transmission,
+    this.color,
+    this.kmLimitPerDay,
+    this.extraKmRate,
+    this.lateChargePerHour,
+    this.minRentalDays = 1,
+    this.maxRentalDays,
+    this.helmetCount,
+    this.deliveryCharge,
   }) : _gallery = gallery;
 
   factory _$BikeDetailImpl.fromJson(Map<String, dynamic> json) =>
@@ -1254,10 +1411,34 @@ class _$BikeDetailImpl implements _BikeDetail {
   final bool deliveryAvailable;
   @override
   final BikeDestinationRef? destination;
+  // ADR-116 — the owner's rental rules. Older servers don't send them, so all are optional.
+  @override
+  final int? modelYear;
+  @override
+  final String? fuelType;
+  @override
+  final String? transmission;
+  @override
+  final String? color;
+  @override
+  final int? kmLimitPerDay;
+  @override
+  final num? extraKmRate;
+  @override
+  final num? lateChargePerHour;
+  @override
+  @JsonKey()
+  final int minRentalDays;
+  @override
+  final int? maxRentalDays;
+  @override
+  final int? helmetCount;
+  @override
+  final num? deliveryCharge;
 
   @override
   String toString() {
-    return 'BikeDetail(id: $id, slug: $slug, name: $name, brand: $brand, category: $category, pricePerDay: $pricePerDay, city: $city, imageUrl: $imageUrl, ratingAvg: $ratingAvg, ratingCount: $ratingCount, instantBooking: $instantBooking, gallery: $gallery, description: $description, securityDeposit: $securityDeposit, engineCc: $engineCc, mileageKmpl: $mileageKmpl, fuelTankLitres: $fuelTankLitres, hasAbs: $hasAbs, seatHeightMm: $seatHeightMm, luggageCapacityL: $luggageCapacityL, helmetIncluded: $helmetIncluded, deliveryAvailable: $deliveryAvailable, destination: $destination)';
+    return 'BikeDetail(id: $id, slug: $slug, name: $name, brand: $brand, category: $category, pricePerDay: $pricePerDay, city: $city, imageUrl: $imageUrl, ratingAvg: $ratingAvg, ratingCount: $ratingCount, instantBooking: $instantBooking, gallery: $gallery, description: $description, securityDeposit: $securityDeposit, engineCc: $engineCc, mileageKmpl: $mileageKmpl, fuelTankLitres: $fuelTankLitres, hasAbs: $hasAbs, seatHeightMm: $seatHeightMm, luggageCapacityL: $luggageCapacityL, helmetIncluded: $helmetIncluded, deliveryAvailable: $deliveryAvailable, destination: $destination, modelYear: $modelYear, fuelType: $fuelType, transmission: $transmission, color: $color, kmLimitPerDay: $kmLimitPerDay, extraKmRate: $extraKmRate, lateChargePerHour: $lateChargePerHour, minRentalDays: $minRentalDays, maxRentalDays: $maxRentalDays, helmetCount: $helmetCount, deliveryCharge: $deliveryCharge)';
   }
 
   @override
@@ -1303,7 +1484,28 @@ class _$BikeDetailImpl implements _BikeDetail {
             (identical(other.deliveryAvailable, deliveryAvailable) ||
                 other.deliveryAvailable == deliveryAvailable) &&
             (identical(other.destination, destination) ||
-                other.destination == destination));
+                other.destination == destination) &&
+            (identical(other.modelYear, modelYear) ||
+                other.modelYear == modelYear) &&
+            (identical(other.fuelType, fuelType) ||
+                other.fuelType == fuelType) &&
+            (identical(other.transmission, transmission) ||
+                other.transmission == transmission) &&
+            (identical(other.color, color) || other.color == color) &&
+            (identical(other.kmLimitPerDay, kmLimitPerDay) ||
+                other.kmLimitPerDay == kmLimitPerDay) &&
+            (identical(other.extraKmRate, extraKmRate) ||
+                other.extraKmRate == extraKmRate) &&
+            (identical(other.lateChargePerHour, lateChargePerHour) ||
+                other.lateChargePerHour == lateChargePerHour) &&
+            (identical(other.minRentalDays, minRentalDays) ||
+                other.minRentalDays == minRentalDays) &&
+            (identical(other.maxRentalDays, maxRentalDays) ||
+                other.maxRentalDays == maxRentalDays) &&
+            (identical(other.helmetCount, helmetCount) ||
+                other.helmetCount == helmetCount) &&
+            (identical(other.deliveryCharge, deliveryCharge) ||
+                other.deliveryCharge == deliveryCharge));
   }
 
   @JsonKey(includeFromJson: false, includeToJson: false)
@@ -1333,6 +1535,17 @@ class _$BikeDetailImpl implements _BikeDetail {
     helmetIncluded,
     deliveryAvailable,
     destination,
+    modelYear,
+    fuelType,
+    transmission,
+    color,
+    kmLimitPerDay,
+    extraKmRate,
+    lateChargePerHour,
+    minRentalDays,
+    maxRentalDays,
+    helmetCount,
+    deliveryCharge,
   ]);
 
   /// Create a copy of BikeDetail
@@ -1351,29 +1564,40 @@ class _$BikeDetailImpl implements _BikeDetail {
 
 abstract class _BikeDetail implements BikeDetail {
   const factory _BikeDetail({
-    required String id,
-    required String slug,
-    required String name,
-    required String brand,
-    required BikeCategoryRef category,
-    required num pricePerDay,
-    required String city,
-    required String imageUrl,
-    required num ratingAvg,
-    required int ratingCount,
-    required bool instantBooking,
-    required List<String> gallery,
-    String? description,
-    required num securityDeposit,
-    int? engineCc,
-    num? mileageKmpl,
-    num? fuelTankLitres,
-    required bool hasAbs,
-    int? seatHeightMm,
-    int? luggageCapacityL,
-    required bool helmetIncluded,
-    required bool deliveryAvailable,
-    BikeDestinationRef? destination,
+    required final String id,
+    required final String slug,
+    required final String name,
+    required final String brand,
+    required final BikeCategoryRef category,
+    required final num pricePerDay,
+    required final String city,
+    required final String imageUrl,
+    required final num ratingAvg,
+    required final int ratingCount,
+    required final bool instantBooking,
+    required final List<String> gallery,
+    final String? description,
+    required final num securityDeposit,
+    final int? engineCc,
+    final num? mileageKmpl,
+    final num? fuelTankLitres,
+    required final bool hasAbs,
+    final int? seatHeightMm,
+    final int? luggageCapacityL,
+    required final bool helmetIncluded,
+    required final bool deliveryAvailable,
+    final BikeDestinationRef? destination,
+    final int? modelYear,
+    final String? fuelType,
+    final String? transmission,
+    final String? color,
+    final int? kmLimitPerDay,
+    final num? extraKmRate,
+    final num? lateChargePerHour,
+    final int minRentalDays,
+    final int? maxRentalDays,
+    final int? helmetCount,
+    final num? deliveryCharge,
   }) = _$BikeDetailImpl;
 
   factory _BikeDetail.fromJson(Map<String, dynamic> json) =
@@ -1424,7 +1648,29 @@ abstract class _BikeDetail implements BikeDetail {
   @override
   bool get deliveryAvailable;
   @override
-  BikeDestinationRef? get destination;
+  BikeDestinationRef? get destination; // ADR-116 — the owner's rental rules. Older servers don't send them, so all are optional.
+  @override
+  int? get modelYear;
+  @override
+  String? get fuelType;
+  @override
+  String? get transmission;
+  @override
+  String? get color;
+  @override
+  int? get kmLimitPerDay;
+  @override
+  num? get extraKmRate;
+  @override
+  num? get lateChargePerHour;
+  @override
+  int get minRentalDays;
+  @override
+  int? get maxRentalDays;
+  @override
+  int? get helmetCount;
+  @override
+  num? get deliveryCharge;
 
   /// Create a copy of BikeDetail
   /// with the given fields replaced by the non-null parameter values.
@@ -1567,7 +1813,7 @@ class __$$BikeSearchResultImplCopyWithImpl<$Res>
 @JsonSerializable()
 class _$BikeSearchResultImpl implements _BikeSearchResult {
   const _$BikeSearchResultImpl({
-    required List<BikeSummary> bikes,
+    required final List<BikeSummary> bikes,
     required this.total,
     required this.page,
     required this.pageSize,
@@ -1637,10 +1883,10 @@ class _$BikeSearchResultImpl implements _BikeSearchResult {
 
 abstract class _BikeSearchResult implements BikeSearchResult {
   const factory _BikeSearchResult({
-    required List<BikeSummary> bikes,
-    required int total,
-    required int page,
-    required int pageSize,
+    required final List<BikeSummary> bikes,
+    required final int total,
+    required final int page,
+    required final int pageSize,
   }) = _$BikeSearchResultImpl;
 
   factory _BikeSearchResult.fromJson(Map<String, dynamic> json) =

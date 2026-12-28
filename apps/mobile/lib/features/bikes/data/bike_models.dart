@@ -64,6 +64,18 @@ class BikeDetail with _$BikeDetail {
     required bool helmetIncluded,
     required bool deliveryAvailable,
     BikeDestinationRef? destination,
+    // ADR-116 — the owner's rental rules. Older servers don't send them, so all are optional.
+    int? modelYear,
+    String? fuelType,
+    String? transmission,
+    String? color,
+    int? kmLimitPerDay,
+    num? extraKmRate,
+    num? lateChargePerHour,
+    @Default(1) int minRentalDays,
+    int? maxRentalDays,
+    int? helmetCount,
+    num? deliveryCharge,
   }) = _BikeDetail;
 
   factory BikeDetail.fromJson(Map<String, dynamic> json) => _$BikeDetailFromJson(json);

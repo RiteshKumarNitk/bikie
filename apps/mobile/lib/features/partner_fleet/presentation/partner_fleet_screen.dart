@@ -11,7 +11,8 @@ import '../data/partner_fleet_models.dart';
 import '../data/partner_fleet_repository.dart';
 import '../domain/partner_fleet_providers.dart';
 
-/// "My bikes" — a rental Service Provider's own listed bikes, with add / edit / delete.
+/// "My bikes" — a rental Service Provider's own listed bikes, with add / edit / delete, and
+/// (ADR-116) each bike's listing status, pause/resume, blocked dates and papers.
 class PartnerFleetScreen extends ConsumerWidget {
   const PartnerFleetScreen({super.key});
 
@@ -89,8 +90,52 @@ class _FleetBikeCard extends ConsumerWidget {
       ref.invalidate(myFleetBikesProvider);
       if (context.mounted) showAppToast(context, 'Bike deleted', variant: AppToastVariant.success);
     } on ApiException catch (e) {
-      if (context.mounted) showAppToast(context, e.message, variant: AppToastVariant.error);
+      if (!context.mounted) return;
+      // A bike with bookings can't be deleted; pausing stops new bookings and keeps the history.
+      if (e.errorCode == 'HAS_BOOKINGS' && bike.listingStatus == ListingStatus.live) {
+        final pause = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('This bike has bookings'),
+            content: const Text(
+              'Bikes with bookings can\'t be deleted. Pause it instead: riders won\'t see it, and '
+              'existing bookings stay as they are.',
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+              FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Pause bike')),
+            ],
+          ),
+        );
+        if (pause == true && context.mounted) await _setStatus(context, ref, ListingStatus.paused);
+      } else {
+        showAppToast(context, e.message, variant: AppToastVariant.error);
+      }
     }
+  }
+
+  Future<void> _setStatus(BuildContext context, WidgetRef ref, ListingStatus status) async {
+    try {
+      await ref.read(partnerFleetRepositoryProvider).setListingStatus(bike.id, status);
+      ref.invalidate(myFleetBikesProvider);
+      if (!context.mounted) return;
+      final message = switch (status) {
+        ListingStatus.paused => 'Bike paused. Riders won\'t see it.',
+        ListingStatus.live => bike.listingStatus == ListingStatus.draft ? 'Bike published' : 'Bike is live again',
+        _ => 'Saved',
+      };
+      showAppToast(context, message, variant: AppToastVariant.success);
+    } on ApiException catch (e) {
+      if (!context.mounted) return;
+      showAppToast(context, e.message, variant: AppToastVariant.error);
+      // An incomplete draft: open the form at the review step's list of what's missing.
+      if (e.errorCode == 'LISTING_INCOMPLETE') await _edit(context, ref);
+    }
+  }
+
+  Future<void> _edit(BuildContext context, WidgetRef ref) async {
+    final saved = await context.pushGuarded<bool>('/partner/fleet/${bike.id}/edit');
+    if (saved == true) ref.invalidate(myFleetBikesProvider);
   }
 
   @override
@@ -99,10 +144,7 @@ class _FleetBikeCard extends ConsumerWidget {
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () async {
-          final saved = await context.pushGuarded<bool>('/partner/fleet/${bike.id}/edit');
-          if (saved == true) ref.invalidate(myFleetBikesProvider);
-        },
+        onTap: () => _edit(context, ref),
         child: Row(
           children: [
             AppNetworkImage(bike.imageUrl, width: 110, height: 96, fallbackIcon: Icons.two_wheeler),
@@ -121,28 +163,96 @@ class _FleetBikeCard extends ConsumerWidget {
                       style: theme.textTheme.bodySmall,
                     ),
                     const SizedBox(height: 6),
-                    Text('₹${bike.pricePerDay.toStringAsFixed(0)} / day', style: theme.textTheme.titleSmall),
+                    Row(
+                      children: [
+                        Text('₹${bike.pricePerDay.toStringAsFixed(0)} / day', style: theme.textTheme.titleSmall),
+                        const SizedBox(width: 8),
+                        ListingStatusChip(bike: bike),
+                      ],
+                    ),
+                    if (bike.listingStatus == ListingStatus.hidden && bike.hiddenReason != null) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        bike.hiddenReason!,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error),
+                      ),
+                    ] else if (bike.listingStatus == ListingStatus.live && bike.expiredDocuments.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        'Riders can\'t see it: a paper has expired. Update it in Papers.',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error),
+                      ),
+                    ],
                   ],
                 ),
               ),
             ),
             PopupMenuButton<String>(
+              key: Key('fleet-bike-menu-${bike.id}'),
               onSelected: (v) async {
-                if (v == 'edit') {
-                  final saved = await context.pushGuarded<bool>('/partner/fleet/${bike.id}/edit');
-                  if (saved == true) ref.invalidate(myFleetBikesProvider);
-                } else if (v == 'delete') {
-                  await _delete(context, ref);
+                switch (v) {
+                  case 'edit':
+                    await _edit(context, ref);
+                  case 'publish' || 'resume':
+                    await _setStatus(context, ref, ListingStatus.live);
+                  case 'pause':
+                    await _setStatus(context, ref, ListingStatus.paused);
+                  case 'blocks':
+                    await context.pushGuarded<void>('/partner/fleet/${bike.id}/blocks', extra: bike.name);
+                  case 'papers':
+                    await context.pushGuarded<void>('/partner/fleet/${bike.id}/papers', extra: bike.name);
+                    ref.invalidate(myFleetBikesProvider);
+                  case 'delete':
+                    await _delete(context, ref);
                 }
               },
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: 'edit', child: Text('Edit')),
-                PopupMenuItem(value: 'delete', child: Text('Delete')),
+              itemBuilder: (_) => [
+                const PopupMenuItem(value: 'edit', child: Text('Edit')),
+                if (bike.listingStatus == ListingStatus.draft)
+                  const PopupMenuItem(value: 'publish', child: Text('Publish')),
+                if (bike.listingStatus == ListingStatus.live)
+                  const PopupMenuItem(value: 'pause', child: Text('Pause')),
+                if (bike.listingStatus == ListingStatus.paused)
+                  const PopupMenuItem(value: 'resume', child: Text('Make live again')),
+                const PopupMenuItem(value: 'blocks', child: Text('Block dates')),
+                const PopupMenuItem(value: 'papers', child: Text('Papers')),
+                const PopupMenuItem(value: 'delete', child: Text('Delete')),
               ],
             ),
           ],
         ),
       ),
+    );
+  }
+}
+
+/// ADR-116 — where the bike stands for riders, at a glance.
+class ListingStatusChip extends StatelessWidget {
+  const ListingStatusChip({super.key, required this.bike});
+
+  final FleetBikeSummary bike;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final (label, color) = switch (bike.listingStatus) {
+      ListingStatus.hidden => ('Hidden by BIKIE', scheme.error),
+      ListingStatus.paused => ('Paused', scheme.outline),
+      ListingStatus.draft => ('Draft', scheme.outline),
+      ListingStatus.live when bike.expiredDocuments.isNotEmpty => ('Paper expired', scheme.error),
+      ListingStatus.live => ('Live', Colors.green.shade700),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(label, style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w600)),
     );
   }
 }

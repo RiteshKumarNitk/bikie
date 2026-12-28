@@ -60,6 +60,23 @@ enum PartnerType {
   PHOTOGRAPHY
 }
 
+/// ADR-116. DRAFT: saved, not public. LIVE: public. PAUSED: the owner took it off. HIDDEN: an
+/// admin took it off (only an admin can set or clear it).
+enum BikeListingStatus {
+  DRAFT
+  LIVE
+  PAUSED
+  HIDDEN
+}
+
+/// ADR-116 — INSURANCE, PUC and PERMIT stop new bookings once their `expiresAt` has passed.
+enum BikeDocumentType {
+  RC
+  INSURANCE
+  PUC
+  PERMIT
+}
+
 enum BookingStatus {
   PENDING
   CONFIRMED
@@ -571,15 +588,72 @@ model Bike {
   instantBooking    Boolean      @default(true)
   helmetIncluded    Boolean      @default(true)
   deliveryAvailable Boolean      @default(false)
+  // --- ADR-116 (rental Phase 1): listing lifecycle ---
+  // Defaults to LIVE so every bike that existed before this column, and every bike an older app
+  // version creates (it never sends this field), stays exactly as visible as it was.
+  listingStatus     BikeListingStatus @default(LIVE)
+  hiddenAt          DateTime?
+  hiddenReason      String?
+  hiddenByUserId    String?
+  // --- ADR-116: identity (registrationNumber is never shown to riders) ---
+  registrationNumber String?
+  modelYear          Int?
+  fuelType           String?
+  transmission       String?
+  color              String?
+  // --- ADR-116: rental rules and extra rates (shown to riders; charges applied in later phases) ---
+  kmLimitPerDay      Int?
+  extraKmRate        Decimal?     @db.Decimal(10, 2)
+  lateChargePerHour  Decimal?     @db.Decimal(10, 2)
+  minRentalDays      Int          @default(1)
+  maxRentalDays      Int?
+  pricePerWeek       Decimal?     @db.Decimal(10, 2)
+  pricePerMonth      Decimal?     @db.Decimal(10, 2)
+  helmetCount        Int?
+  deliveryCharge     Decimal?     @db.Decimal(10, 2)
   createdAt         DateTime     @default(now())
   updatedAt         DateTime     @updatedAt
   bookings          Booking[]
   reviews           Review[]
   wishlistedBy      Wishlist[]
+  documents         BikeDocument[]
+  blocks            BikeBlock[]
 
   @@index([isFeatured])
   @@index([city])
   @@index([ownerId])
+  @@index([listingStatus])
+}
+
+/// ADR-116 — a bike's papers (RC, insurance, PUC, permit). The file lives in Cloudinary as an
+/// "authenticated" asset: only its public id is stored, and only the owner and admins get a
+/// short-lived download link. Never shown to riders. One row per type per bike.
+model BikeDocument {
+  id           String           @id @default(cuid())
+  bikeId       String
+  bike         Bike             @relation(fields: [bikeId], references: [id], onDelete: Cascade)
+  type         BikeDocumentType
+  filePublicId String
+  fileFormat   String
+  expiresAt    DateTime?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  @@unique([bikeId, type])
+}
+
+/// ADR-116 — dates the owner closed for bookings (servicing, an offline customer). `startDate`
+/// inclusive, `endDate` exclusive, both at midnight India time, same overlap rule as Booking.
+model BikeBlock {
+  id        String   @id @default(cuid())
+  bikeId    String
+  bike      Bike     @relation(fields: [bikeId], references: [id], onDelete: Cascade)
+  startDate DateTime
+  endDate   DateTime
+  reason    String?
+  createdAt DateTime @default(now())
+
+  @@index([bikeId, startDate, endDate])
 }
 
 model Testimonial {

@@ -40,12 +40,67 @@ class PartnerFleetRepository {
     });
   }
 
-  Future<void> createBike(FleetBikeInput input) {
-    return apiGuard(() => _dio.post('/api/partner/bikes', data: input.toJson()));
+  /// [status] DRAFT saves an unfinished listing; LIVE publishes (the server answers 422
+  /// `LISTING_INCOMPLETE` with a readable message when something is missing).
+  Future<void> createBike(FleetBikeInput input, {ListingStatus? status}) {
+    return apiGuard(() => _dio.post('/api/partner/bikes', data: input.toJson(sendStatus: status)));
   }
 
-  Future<void> updateBike(String id, FleetBikeInput input) {
-    return apiGuard(() => _dio.patch('/api/partner/bikes/$id', data: input.toJson()));
+  Future<void> updateBike(String id, FleetBikeInput input, {ListingStatus? status}) {
+    return apiGuard(() => _dio.patch('/api/partner/bikes/$id', data: input.toJson(sendStatus: status)));
+  }
+
+  /// ADR-116 — publish a draft, pause or resume. HIDDEN can only be set by BIKIE.
+  Future<void> setListingStatus(String id, ListingStatus status) {
+    return apiGuard(() => _dio.patch('/api/partner/bikes/$id', data: {'listingStatus': status.wire}));
+  }
+
+  Future<List<BikeBlock>> getBlocks(String bikeId) {
+    return apiGuard(() async {
+      final res = await _dio.get('/api/partner/bikes/$bikeId/blocks');
+      return (res.data['blocks'] as List).map((e) => BikeBlock.fromJson(e as Map<String, dynamic>)).toList();
+    });
+  }
+
+  /// Blocks whole days, both inclusive (India time on the server).
+  Future<void> addBlock(String bikeId, {required DateTime firstDay, required DateTime lastDay, String? reason}) {
+    return apiGuard(
+      () => _dio.post('/api/partner/bikes/$bikeId/blocks', data: {
+        'startDay': apiDay(firstDay),
+        'endDay': apiDay(lastDay),
+        if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim(),
+      }),
+    );
+  }
+
+  Future<void> removeBlock(String bikeId, String blockId) {
+    return apiGuard(() => _dio.delete('/api/partner/bikes/$bikeId/blocks/$blockId'));
+  }
+
+  Future<List<BikeDocument>> getDocuments(String bikeId) {
+    return apiGuard(() async {
+      final res = await _dio.get('/api/partner/bikes/$bikeId/documents');
+      return (res.data['documents'] as List)
+          .map((e) => BikeDocument.fromJson(e as Map<String, dynamic>))
+          .whereType<BikeDocument>()
+          .toList();
+    });
+  }
+
+  /// Uploads or replaces one paper; [validTill] is the last valid day printed on it.
+  Future<void> uploadDocument(String bikeId, BikeDocumentType type, File file, {DateTime? validTill}) {
+    return apiGuard(() async {
+      final data = FormData.fromMap({
+        'type': type.wire,
+        if (validTill != null) 'expiresOn': apiDay(validTill),
+        'file': await MultipartFile.fromFile(file.path),
+      });
+      await _dio.post('/api/partner/bikes/$bikeId/documents', data: data);
+    });
+  }
+
+  Future<void> deleteDocument(String bikeId, BikeDocumentType type) {
+    return apiGuard(() => _dio.delete('/api/partner/bikes/$bikeId/documents/${type.wire}'));
   }
 
   Future<void> deleteBike(String id) {

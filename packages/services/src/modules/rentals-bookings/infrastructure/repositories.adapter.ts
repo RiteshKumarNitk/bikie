@@ -1,12 +1,18 @@
 import {
+  bikeBlockRepository,
+  bikeDocumentRepository,
   bikeRepository,
   bookingRepository,
   partnerRepository,
   reviewRepository,
   wishlistRepository,
 } from "@bikie/database";
+import { UploadService } from "../../../upload.service";
 import type {
+  BikeBlockPort,
+  BikeDocumentPort,
   BikeLookupPort,
+  PrivateFileStoragePort,
   BookingRepositoryPort,
   BookingStatusPort,
   FleetBikeRepositoryPort,
@@ -75,6 +81,33 @@ export function createFleetBikeRepositoryAdapter(): FleetBikeRepositoryPort {
     create: (ownerId, slug, data) => bikeRepository.createOwnBike(ownerId, slug, data),
     updateOwn: (bikeId, ownerId, data) => bikeRepository.updateOwnBike(bikeId, ownerId, data),
     deleteOwnIfUnbooked: (bikeId, ownerId) => bikeRepository.deleteOwnBikeIfUnbooked(bikeId, ownerId),
+    setListingStatus: (bikeId, ownerId, from, to) => bikeRepository.setOwnBikeListingStatus(bikeId, ownerId, from, to),
+    hideByAdmin: (bikeId, adminUserId, reason) => bikeRepository.hideBikeByAdmin(bikeId, adminUserId, reason),
+    unhideByAdmin: (bikeId) => bikeRepository.unhideBikeByAdmin(bikeId),
+  };
+}
+
+export function createBikeBlockAdapter(): BikeBlockPort {
+  return {
+    listForOwnBike: (bikeId, ownerId) => bikeBlockRepository.listBlocksForOwnBike(bikeId, ownerId),
+    createIfFree: (params) => bikeBlockRepository.createBlockIfFree(params),
+    deleteForOwnBike: (blockId, bikeId, ownerId) => bikeBlockRepository.deleteBlockForOwnBike(blockId, bikeId, ownerId),
+  };
+}
+
+export function createBikeDocumentAdapter(): BikeDocumentPort {
+  return {
+    listForBike: (bikeId) => bikeDocumentRepository.listDocumentsForBike(bikeId),
+    upsert: (params) => bikeDocumentRepository.upsertDocument(params),
+    delete: (bikeId, type) => bikeDocumentRepository.deleteDocument(bikeId, type),
+  };
+}
+
+export function createPrivateFileStorageAdapter(): PrivateFileStoragePort {
+  return {
+    upload: (buffer, mimeType) => UploadService.uploadPrivateFile(buffer, mimeType),
+    downloadUrl: (publicId, format) => UploadService.privateDownloadUrl(publicId, format),
+    remove: (publicId) => UploadService.deletePrivateFile(publicId),
   };
 }
 

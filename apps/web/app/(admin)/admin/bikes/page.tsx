@@ -4,12 +4,24 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { useToast } from "@/components/ui/Toast";
 
-type Visibility = "VISIBLE" | "HIDDEN_SUSPENDED" | "HIDDEN_NO_MEMBERSHIP";
+type Visibility =
+  | "VISIBLE"
+  | "HIDDEN_SUSPENDED"
+  | "HIDDEN_NO_MEMBERSHIP"
+  | "HIDDEN_BY_ADMIN"
+  | "PAUSED"
+  | "DRAFT"
+  | "HIDDEN_DOCUMENT_EXPIRED";
 
 const VISIBILITY_LABEL: Record<Visibility, { label: string; className: string }> = {
   VISIBLE: { label: "Visible", className: "bg-green-500/15 text-green-400" },
   HIDDEN_SUSPENDED: { label: "Hidden: provider suspended", className: "bg-red-500/15 text-red-400" },
   HIDDEN_NO_MEMBERSHIP: { label: "Hidden: no active membership", className: "bg-yellow-500/15 text-yellow-400" },
+  // ADR-116
+  HIDDEN_BY_ADMIN: { label: "Hidden by BIKIE", className: "bg-red-500/15 text-red-400" },
+  PAUSED: { label: "Paused by owner", className: "bg-foreground/10 text-foreground/60" },
+  DRAFT: { label: "Draft", className: "bg-foreground/10 text-foreground/60" },
+  HIDDEN_DOCUMENT_EXPIRED: { label: "Hidden: paper expired", className: "bg-yellow-500/15 text-yellow-400" },
 };
 
 interface AdminBike {
@@ -23,6 +35,8 @@ interface AdminBike {
   imageUrl: string;
   bookingCount: number;
   visibility: Visibility;
+  listingStatus: "DRAFT" | "LIVE" | "PAUSED" | "HIDDEN";
+  hiddenReason: string | null;
   owner: { id: string; name: string; phone: string | null; partnerId: string | null; businessName: string | null } | null;
 }
 
@@ -33,6 +47,9 @@ export default function AdminBikesPage() {
   const [search, setSearch] = useState("");
   const [visibilityFilter, setVisibilityFilter] = useState<"ALL" | "VISIBLE" | "HIDDEN">("ALL");
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [hidingId, setHidingId] = useState<string | null>(null);
+  const [hideReason, setHideReason] = useState("");
+  const [savingVisibility, setSavingVisibility] = useState(false);
   const toast = useToast();
 
   useEffect(() => {
@@ -59,6 +76,35 @@ export default function AdminBikesPage() {
     toast.success("Bike deleted successfully");
   }
 
+  // ADR-116 — admins can only hide or show a listing; there is no approval step.
+  async function setHidden(id: string, hidden: boolean, reason?: string) {
+    setSavingVisibility(true);
+    const res = await fetch(`/api/admin/bikes/${id}/visibility`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(hidden ? { hidden, reason } : { hidden }),
+    });
+    setSavingVisibility(false);
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      toast.error(typeof data.message === "string" ? data.message : "Couldn't update this bike. Please try again.");
+      return;
+    }
+    setHidingId(null);
+    setHideReason("");
+    setBikes((prev) =>
+      prev.map((b) =>
+        b.id !== id
+          ? b
+          : hidden
+            ? { ...b, listingStatus: "HIDDEN", hiddenReason: reason ?? null, visibility: "HIDDEN_BY_ADMIN" }
+            : // Shown again as LIVE; reload for the exact rider visibility (membership, papers).
+              { ...b, listingStatus: "LIVE", hiddenReason: null, visibility: "VISIBLE" },
+      ),
+    );
+    toast.success(hidden ? "Bike hidden from riders" : "Bike shown again");
+  }
+
   const q = search.toLowerCase();
   const hiddenCount = bikes.filter((b) => b.visibility !== "VISIBLE").length;
   const filtered = bikes.filter((b) => {
@@ -80,7 +126,7 @@ export default function AdminBikesPage() {
         <h1 className="text-2xl font-semibold">Bikes ({total})</h1>
       </div>
       <p className="mt-1 text-sm text-foreground/50">
-        All bikes, including {hiddenCount} hidden from riders because the Service Provider is suspended or has no active membership.
+        All bikes, including {hiddenCount} riders can't see (paused, draft, hidden by BIKIE, expired paper, or the Service Provider is suspended or has no active membership).
       </p>
 
       <div className="mt-4">
@@ -141,8 +187,29 @@ export default function AdminBikesPage() {
                   <span className={`rounded-full px-2.5 py-1 text-xs ${VISIBILITY_LABEL[bike.visibility].className}`}>
                     {VISIBILITY_LABEL[bike.visibility].label}
                   </span>
+                  {bike.hiddenReason && (
+                    <p className="mt-1 max-w-[16rem] text-xs text-foreground/50">{bike.hiddenReason}</p>
+                  )}
                 </td>
-                <td className="px-5 py-3">
+                <td className="flex gap-2 px-5 py-3">
+                  {bike.listingStatus === "HIDDEN" ? (
+                    <button
+                      type="button"
+                      disabled={savingVisibility}
+                      onClick={() => setHidden(bike.id, false)}
+                      className="rounded-lg border border-foreground/15 px-3 py-1 text-xs font-medium transition-colors hover:bg-foreground/5 disabled:opacity-50"
+                    >
+                      Show
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setHidingId(bike.id)}
+                      className="rounded-lg border border-foreground/15 px-3 py-1 text-xs font-medium transition-colors hover:bg-foreground/5"
+                    >
+                      Hide
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setDeletingId(bike.id)}
@@ -159,6 +226,36 @@ export default function AdminBikesPage() {
           <div className="p-8 text-center text-sm text-foreground/50">No bikes found</div>
         )}
       </div>
+
+      {hidingId && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" onClick={() => setHidingId(null)}>
+          <div className="w-full max-w-sm rounded-2xl bg-card p-6 shadow-xl" onClick={(e) => e.stopPropagation()}>
+            <h3 className="text-lg font-semibold">Hide this bike?</h3>
+            <p className="mt-2 text-sm text-foreground/50">
+              Riders won&apos;t see or book it. Existing bookings stay. The owner sees your reason and can&apos;t show it again themselves.
+            </p>
+            <textarea
+              value={hideReason}
+              onChange={(e) => setHideReason(e.target.value)}
+              placeholder="Reason (shown to the owner)"
+              maxLength={300}
+              rows={3}
+              className="mt-4 w-full rounded-xl border border-foreground/15 bg-transparent px-3 py-2 text-sm outline-none focus:border-accent"
+            />
+            <div className="mt-4 flex gap-3">
+              <button type="button" onClick={() => setHidingId(null)} className="flex-1 rounded-xl border border-foreground/10 px-4 py-2.5 text-sm font-medium transition-colors hover:bg-foreground/5">Cancel</button>
+              <button
+                type="button"
+                disabled={savingVisibility || hideReason.trim().length < 3}
+                onClick={() => setHidden(hidingId, true, hideReason.trim())}
+                className="flex-1 rounded-xl bg-red-500 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-red-600 disabled:opacity-50"
+              >
+                Hide
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {deletingId && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" onClick={() => setDeletingId(null)}>

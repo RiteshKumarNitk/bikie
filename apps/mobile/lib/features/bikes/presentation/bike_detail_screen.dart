@@ -104,14 +104,21 @@ class _BikeDetailBody extends ConsumerWidget {
                   spacing: 12,
                   runSpacing: 12,
                   children: [
+                    if (bike.modelYear != null) _SpecChip(label: '${bike.modelYear} model'),
+                    if (_fuelLabels[bike.fuelType] != null) _SpecChip(label: _fuelLabels[bike.fuelType]!),
+                    if (_gearLabels[bike.transmission] != null) _SpecChip(label: _gearLabels[bike.transmission]!),
                     if (bike.engineCc != null) _SpecChip(label: '${bike.engineCc} cc'),
                     if (bike.mileageKmpl != null) _SpecChip(label: '${bike.mileageKmpl} km/l'),
                     if (bike.hasAbs) const _SpecChip(label: 'ABS'),
-                    if (bike.helmetIncluded) const _SpecChip(label: 'Helmet included'),
+                    if (bike.helmetIncluded)
+                      _SpecChip(
+                        label: (bike.helmetCount ?? 0) > 1 ? '${bike.helmetCount} helmets included' : 'Helmet included',
+                      ),
                     if (bike.deliveryAvailable) const _SpecChip(label: 'Delivery available'),
                   ],
                 ),
                 const Divider(height: 32),
+                RentalRulesSection(bike: bike),
                 Text('Reviews', style: Theme.of(context).textTheme.titleMedium),
                 const SizedBox(height: 12),
                 reviews.when(
@@ -196,6 +203,72 @@ class _BikeDetailBody extends ConsumerWidget {
             ),
           ),
         ),
+      ],
+    );
+  }
+}
+
+const _fuelLabels = {'PETROL': 'Petrol', 'ELECTRIC': 'Electric', 'DIESEL': 'Diesel', 'CNG': 'CNG'};
+const _gearLabels = {'GEARED': 'Geared', 'GEARLESS': 'Gearless'};
+
+String _rupees(num v) => '₹${v.toStringAsFixed(v == v.roundToDouble() ? 0 : 2)}';
+
+/// ADR-116 — the owner's rental rules, so riders know them before they book: deposit, rental
+/// length, km limit and extra-km rate, late return and delivery charges. Rules the owner didn't
+/// set aren't shown.
+class RentalRulesSection extends StatelessWidget {
+  const RentalRulesSection({super.key, required this.bike});
+
+  final BikeDetail bike;
+
+  @override
+  Widget build(BuildContext context) {
+    final days = bike.maxRentalDays == null
+        ? (bike.minRentalDays > 1 ? 'At least ${bike.minRentalDays} days' : null)
+        : (bike.minRentalDays == bike.maxRentalDays
+            ? '${bike.minRentalDays} day${bike.minRentalDays == 1 ? '' : 's'} only'
+            : '${bike.minRentalDays} to ${bike.maxRentalDays} days');
+    final rules = <(IconData, String, String)>[
+      (Icons.account_balance_wallet_outlined, 'Security deposit', '${_rupees(bike.securityDeposit)}, refundable'),
+      if (days != null) (Icons.date_range_outlined, 'Rental length', days),
+      if (bike.kmLimitPerDay != null)
+        (
+          Icons.speed_outlined,
+          'Km limit',
+          '${bike.kmLimitPerDay} km/day'
+              '${bike.extraKmRate != null ? ', then ${_rupees(bike.extraKmRate!)}/km' : ''}',
+        )
+      else
+        (Icons.speed_outlined, 'Km limit', 'Unlimited'),
+      if (bike.lateChargePerHour != null)
+        (Icons.schedule_outlined, 'Late return', '${_rupees(bike.lateChargePerHour!)}/hour'),
+      if (bike.deliveryAvailable)
+        (
+          Icons.local_shipping_outlined,
+          'Delivery',
+          bike.deliveryCharge == null || bike.deliveryCharge == 0 ? 'Free' : _rupees(bike.deliveryCharge!),
+        ),
+    ];
+    final theme = Theme.of(context);
+    return Column(
+      key: const Key('bike-rental-rules'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Rental rules', style: theme.textTheme.titleMedium),
+        const SizedBox(height: 8),
+        for (final (icon, label, value) in rules)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(
+              children: [
+                Icon(icon, size: 18, color: theme.colorScheme.outline),
+                const SizedBox(width: 10),
+                Expanded(child: Text(label)),
+                Flexible(child: Text(value, textAlign: TextAlign.end, style: theme.textTheme.titleSmall)),
+              ],
+            ),
+          ),
+        const Divider(height: 32),
       ],
     );
   }

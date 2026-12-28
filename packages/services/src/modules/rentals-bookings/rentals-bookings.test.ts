@@ -100,7 +100,7 @@ describe("booking application", () => {
       bikes: {
         findForBooking: vi.fn(async (id) =>
           id === "bike-1"
-            ? { id: "bike-1", pricePerDay: 1000, instantBooking: true }
+            ? { id: "bike-1", pricePerDay: 1000, instantBooking: true, minRentalDays: 1, maxRentalDays: null }
             : null,
         ),
       },

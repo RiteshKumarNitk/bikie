@@ -97,7 +97,7 @@ keeps the session.
 manage their fleet.
 
 **Roles**: Rider books; Service Provider lists/manages bikes and approves/responds to bookings;
-Admin can moderate listings.
+Admin can hide a listing (there is no approval step, ADR-116).
 
 **Business rules**: a bike must belong to a verified Service Provider; booking windows cannot
 overlap for the same bike; reviews are only postable after a completed booking; wishlist is
@@ -125,20 +125,70 @@ from search, featured, the city list, destination pages and bike detail, and can
 come back as soon as the plan is renewed or the suspension is lifted. The provider's own My bikes
 list is not filtered. No migration (relation filter, not a `Bike` column).
 
+**Listing status (ADR-116, rental Phase 1)**: every bike is `DRAFT`, `LIVE`, `PAUSED` or `HIDDEN`
+(existing bikes are `LIVE`). Riders only see and book `LIVE` bikes that have no expired
+insurance, PUC or permit, on top of the provider rule above.
+- *Owner (mobile My bikes)*: the add/edit form has four steps (Basics → Photos & details → Rules →
+  Review). A new bike or a draft can be saved as a draft at any step once the basics (name, brand,
+  category, city, daily price, main photo) are filled; riders never see drafts. **Publish** needs
+  those plus at least 4 distinct photos and a registration number; the Review step lists what's
+  missing and the server checks again (422 `LISTING_INCOMPLETE`). Editing a bike that's already
+  out just saves changes. The bike's menu offers Publish (draft), Pause (live), Make live again
+  (paused, no re-check, so older one-photo bikes still work), Block dates, Papers and Delete. A
+  draft can't be paused. A bike with bookings can't be deleted; the app offers Pause instead.
+  Each card shows a status chip (Live, Draft, Paused, Hidden by BIKIE with the reason, Paper
+  expired). The web Fleet page shows the same status but can't change it; bikes it adds are
+  `LIVE` as before.
+- *Admin*: `/admin/bikes` shows why each bike is off the app and has Hide (reason required, shown
+  to the owner) and Show. Only an admin can set or clear Hidden; the owner can still edit a
+  hidden bike but not change its status. Admin reads of a bike's papers are audit-logged.
+
+**Rental rules (ADR-116)**: an owner can set registration number (never shown to riders), model
+year, fuel, gear type, colour, km limit per day and extra-km rate, late-return charge per hour,
+minimum and maximum rental days, helmet count and delivery charge. The rider bike page shows a
+"Rental rules" section (deposit, rental length, km limit, late return, delivery); rules the owner
+didn't set aren't shown, and km is "Unlimited" when no limit is set. A booking shorter than the
+minimum or longer than the maximum is refused (400 `RENTAL_DAYS_OUT_OF_RANGE`, with the limits in
+the message). Weekly and monthly prices are accepted by the API but not used or shown yet; the
+price is still daily price × days.
+
+**Blocked dates (ADR-116)**: an owner blocks whole days (both inclusive, India time) from the
+bike's "Block dates" screen, with an optional reason; riders can't book those days. Past days,
+ranges over 365 days, and days already covered by a non-cancelled booking are refused. Blocks and
+bookings are checked under the same row lock, so they can't both take the same days.
+
+**Bike papers (ADR-116)**: RC, insurance, PUC and rental permit, one of each per bike, from the
+bike's "Papers" screen (photo from camera or gallery; the API also accepts PDF up to 10 MB).
+Files are private: the owner and admins get links that stop working after 5 minutes. Insurance,
+PUC and permit need the "valid till" date printed on them. Papers aren't needed to publish, but
+once an uploaded insurance, PUC or permit expires, riders can't see or book the bike until a new
+one is uploaded. No expiry reminder yet (planned for Phase 2 with booking notifications).
+
 **API endpoints**: `GET /api/bikes` (`city`, `location`, `category`, price, sort, `page`,
 `pageSize`), `GET /api/bikes/cities`, `GET /api/bikes/:id`, `POST /api/bookings`,
-`PATCH /api/bookings/:id`, `POST /api/bikes/:id/reviews`, `POST/DELETE /api/wishlist/:bikeId`.
+`PATCH /api/bookings/:id`, `POST /api/bikes/:id/reviews`, `POST/DELETE /api/wishlist/:bikeId`;
+owner: `GET/POST /api/partner/bikes`, `GET/PATCH/DELETE /api/partner/bikes/:id`,
+`GET/POST /api/partner/bikes/:id/blocks`, `DELETE /api/partner/bikes/:id/blocks/:blockId`,
+`GET/POST /api/partner/bikes/:id/documents`, `DELETE /api/partner/bikes/:id/documents/:type`;
+admin: `GET /api/admin/bikes`, `PATCH /api/admin/bikes/:id/visibility`,
+`GET /api/admin/bikes/:id/documents`.
 
-**DB dependencies**: `Bike`, `Booking`, `Review`, `WishlistItem`, `BikeImage`.
+**DB dependencies**: `Bike`, `Booking`, `Review`, `WishlistItem`, `BikeImage`, `BikeBlock`,
+`BikeDocument` (migration `20261228000000_rental_listing_phase1`, **not yet applied to any shared
+database**).
 
 **Edge cases**: no real cancellation-policy/security-deposit engine yet (open backlog item, see
-`.docs/PROJECT_STATUS.md`); double-booking is prevented at the application layer, not yet by a DB
-constraint — verify before assuming it is race-safe under concurrent writes.
+`.docs/PROJECT_STATUS.md`); double-booking is prevented by a `SELECT … FOR UPDATE` lock on the
+bike row plus an overlap check in the same transaction (`createBookingIfAvailable`), not by a DB
+constraint. Still open after Phase 1: no booking notifications; a `PENDING` booking blocks its
+dates until the owner acts; no past-date or own-bike guard on `POST /api/bookings`; the wishlist
+doesn't apply the rider visibility rule; the web `BookingCard` is a stub that adds a 5% tax line
+the server never charges.
 
 **Integration dependencies**: Cloudinary (images).
 
-**Related ADRs**: pre-dates most of the active ADR log; see the early "Milestone 1/2" sections of
-`.docs/CHANGELOG.md` for its original build-out.
+**Related ADRs**: ADR-116 (rental Phase 1). The rest pre-dates most of the active ADR log; see the
+early "Milestone 1/2" sections of `.docs/CHANGELOG.md` for its original build-out.
 
 ---
 

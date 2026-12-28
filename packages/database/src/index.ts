@@ -1,5 +1,7 @@
 export { prisma } from "./client";
 export * as bikeRepository from "./repositories/bike.repository";
+export * as bikeBlockRepository from "./repositories/bike-block.repository";
+export * as bikeDocumentRepository from "./repositories/bike-document.repository";
 export * as destinationRepository from "./repositories/destination.repository";
 export * as categoryRepository from "./repositories/category.repository";
 export * as testimonialRepository from "./repositories/testimonial.repository";

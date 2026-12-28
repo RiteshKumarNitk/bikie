@@ -11,6 +11,9 @@ vi.mock("@bikie/database", () => ({
 import { createFleetApplication, generateBikeSlug } from "./application/fleet.application";
 import { allowedFromStatuses } from "./domain/booking-transitions";
 import { canListBikes, partnerFeaturesForType } from "./domain/partner-features";
+import { blockRangeFromDays, istToday } from "./domain/block-dates";
+import { missingForPublish, photoCount } from "./domain/listing-rules";
+import { createBookingApplication } from "./application/booking.application";
 import type { OwnerBikeDetail, RentalsBookingsPorts } from "./ports";
 
 const bikeInput = {
@@ -40,8 +43,22 @@ function makePorts(overrides: Partial<RentalsBookingsPorts> = {}): RentalsBookin
       create: vi.fn(async (_owner, slug) => ({ id: "b1", slug }) as unknown as OwnerBikeDetail),
       updateOwn: vi.fn(async () => null),
       deleteOwnIfUnbooked: vi.fn(async () => "DELETED" as const),
+      setListingStatus: vi.fn(async () => true),
+      hideByAdmin: vi.fn(async () => true),
+      unhideByAdmin: vi.fn(async () => true),
     },
     bookingStatus: { transition: vi.fn(async () => true), findForPartnerWithRenter: vi.fn(async () => []) },
+    bikeBlocks: {
+      listForOwnBike: vi.fn(async () => []),
+      createIfFree: vi.fn(),
+      deleteForOwnBike: vi.fn(async () => true),
+    },
+    bikeDocuments: { listForBike: vi.fn(async () => []), upsert: vi.fn(), delete: vi.fn(async () => null) },
+    privateFiles: {
+      upload: vi.fn(async () => ({ publicId: "bikie/private/doc-1", format: "jpg" })),
+      downloadUrl: vi.fn((id: string) => `https://signed.example/${id}`),
+      remove: vi.fn(async () => undefined),
+    },
     ...overrides,
   };
 }
@@ -83,7 +100,8 @@ describe("fleet application", () => {
     const app = createFleetApplication(ports, () => "fixed-slug");
     const result = await app.createBike("user-1", bikeInput);
     expect(result).toEqual({ ok: true, bike: { id: "b1", slug: "fixed-slug" } });
-    expect(ports.fleetBikes.create).toHaveBeenCalledWith("user-1", "fixed-slug", bikeInput);
+    // ADR-116: a client that sends no listingStatus (every older app) still gets a LIVE bike.
+    expect(ports.fleetBikes.create).toHaveBeenCalledWith("user-1", "fixed-slug", { ...bikeInput, listingStatus: "LIVE" });
   });
 
   it("refuses new listings from non-rental providers and accounts without a profile", async () => {
@@ -104,6 +122,9 @@ describe("fleet application", () => {
         create: vi.fn(),
         updateOwn: vi.fn(async () => owned),
         deleteOwnIfUnbooked: vi.fn(async () => "DELETED" as const),
+        setListingStatus: vi.fn(async () => true),
+        hideByAdmin: vi.fn(async () => true),
+        unhideByAdmin: vi.fn(async () => true),
       },
     });
     const app = createFleetApplication(ports);
@@ -150,5 +171,318 @@ describe("fleet application", () => {
 
     (ports.bookingStatus.transition as ReturnType<typeof vi.fn>).mockResolvedValueOnce(false);
     expect(await app.changeBookingStatus("OWNER", "o", "bk", "COMPLETED")).toEqual({ ok: false, reason: "NOT_FOUND_OR_STALE" });
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// ADR-116 — rental Phase 1: listing status, publish rule, blocked dates, private papers, admin hide
+// ---------------------------------------------------------------------------------------------
+
+const completeBike = {
+  ...bikeInput,
+  gallery: ["https://example.com/2.jpg", "https://example.com/3.jpg", "https://example.com/4.jpg"],
+  registrationNumber: "RJ14 AB 1234",
+};
+
+function ownBike(overrides: Partial<OwnerBikeDetail> = {}): OwnerBikeDetail {
+  return {
+    id: "b1",
+    slug: "b1",
+    category: { name: "Scooter", slug: "scooter" },
+    ratingAvg: 0,
+    ratingCount: 0,
+    instantBooking: true,
+    description: null,
+    securityDeposit: 2000,
+    engineCc: null,
+    mileageKmpl: null,
+    fuelTankLitres: null,
+    hasAbs: false,
+    helmetIncluded: true,
+    deliveryAvailable: false,
+    listingStatus: "LIVE",
+    hiddenReason: null,
+    modelYear: null,
+    fuelType: null,
+    transmission: null,
+    color: null,
+    kmLimitPerDay: null,
+    extraKmRate: null,
+    lateChargePerHour: null,
+    minRentalDays: 1,
+    maxRentalDays: null,
+    pricePerWeek: null,
+    pricePerMonth: null,
+    helmetCount: null,
+    deliveryCharge: null,
+    ...completeBike,
+    ...overrides,
+  } as OwnerBikeDetail;
+}
+
+describe("publish rule (ADR-116)", () => {
+  it("names every missing field, and counts distinct photos only", () => {
+    expect(missingForPublish(completeBike)).toEqual([]);
+    expect(missingForPublish({ ...completeBike, gallery: [], registrationNumber: "  " })).toEqual([
+      "photos",
+      "registrationNumber",
+    ]);
+    expect(missingForPublish({})).toEqual(["name", "brand", "categoryId", "city", "pricePerDay", "photos", "registrationNumber"]);
+    expect(photoCount({ imageUrl: "a", gallery: ["a", "b", "", "b"] })).toBe(2);
+  });
+});
+
+describe("blocked dates in India time (ADR-116)", () => {
+  const now = new Date("2027-01-10T20:00:00Z"); // 11 Jan, 01:30 in India
+
+  it("stores inclusive days as [midnight IST, next midnight IST)", () => {
+    const r = blockRangeFromDays("2027-01-11", "2027-01-12", now);
+    expect(r).toEqual({
+      ok: true,
+      startDate: new Date("2027-01-10T18:30:00Z"),
+      endDate: new Date("2027-01-12T18:30:00Z"),
+    });
+    expect(istToday(now)).toBe("2027-01-11");
+  });
+
+  it("refuses past days, reversed or impossible dates, and very long ranges", () => {
+    expect(blockRangeFromDays("2027-01-10", "2027-01-12", now)).toEqual({ ok: false, reason: "IN_THE_PAST" });
+    expect(blockRangeFromDays("2027-01-13", "2027-01-12", now)).toEqual({ ok: false, reason: "INVALID_DATES" });
+    expect(blockRangeFromDays("2027-02-30", "2027-03-01", now)).toEqual({ ok: false, reason: "INVALID_DATES" });
+    expect(blockRangeFromDays("11-01-2027", "2027-01-12", now)).toEqual({ ok: false, reason: "INVALID_DATES" });
+    expect(blockRangeFromDays("2027-01-11", "2028-01-12", now)).toEqual({ ok: false, reason: "TOO_LONG" });
+  });
+});
+
+describe("listing status (ADR-116)", () => {
+  it("creating with LIVE checks the publish rule; DRAFT skips it; no status (old apps) stays LIVE", async () => {
+    const ports = makePorts();
+    const app = createFleetApplication(ports, () => "s");
+
+    expect(await app.createBike("u", { ...bikeInput, listingStatus: "LIVE" })).toEqual({
+      ok: false,
+      reason: "LISTING_INCOMPLETE",
+      missing: ["photos", "registrationNumber"],
+    });
+    expect(ports.fleetBikes.create).not.toHaveBeenCalled();
+
+    await app.createBike("u", { ...bikeInput, listingStatus: "DRAFT" });
+    expect(ports.fleetBikes.create).toHaveBeenLastCalledWith("u", "s", { ...bikeInput, listingStatus: "DRAFT" });
+
+    await app.createBike("u", { ...completeBike, listingStatus: "LIVE" });
+    expect(ports.fleetBikes.create).toHaveBeenLastCalledWith("u", "s", { ...completeBike, listingStatus: "LIVE" });
+  });
+
+  it("refuses a minimum rental length above the maximum", async () => {
+    const app = createFleetApplication(makePorts());
+    expect(await app.createBike("u", { ...bikeInput, minRentalDays: 5, maxRentalDays: 2 })).toEqual({
+      ok: false,
+      reason: "INVALID_RENTAL_DAYS",
+    });
+  });
+
+  it("publishing a draft needs the required fields; resuming a paused bike does not", async () => {
+    const draft = ownBike({ listingStatus: "DRAFT", gallery: [] });
+    const ports = makePorts();
+    (ports.fleetBikes.findOwn as ReturnType<typeof vi.fn>).mockResolvedValue(draft);
+    const app = createFleetApplication(ports);
+    expect(await app.setListingStatus("u", "b1", "LIVE")).toEqual({ ok: false, reason: "LISTING_INCOMPLETE", missing: ["photos"] });
+    expect(ports.fleetBikes.setListingStatus).not.toHaveBeenCalled();
+
+    // An older bike with one photo and no registration number can still be paused and resumed.
+    const legacyPaused = ownBike({ listingStatus: "PAUSED", gallery: [], registrationNumber: null });
+    (ports.fleetBikes.findOwn as ReturnType<typeof vi.fn>).mockResolvedValue(legacyPaused);
+    const resumed = await app.setListingStatus("u", "b1", "LIVE");
+    expect(resumed.ok).toBe(true);
+    expect(ports.fleetBikes.setListingStatus).toHaveBeenCalledWith("b1", "u", ["PAUSED"], "LIVE");
+  });
+
+  it("a draft can't be paused, so DRAFT → PAUSED → LIVE can't skip the publish check", async () => {
+    const ports = makePorts();
+    (ports.fleetBikes.findOwn as ReturnType<typeof vi.fn>).mockResolvedValue(ownBike({ listingStatus: "DRAFT", gallery: [] }));
+    const app = createFleetApplication(ports);
+    expect(await app.setListingStatus("u", "b1", "PAUSED")).toEqual({ ok: false, reason: "INVALID_STATUS_CHANGE" });
+    expect(ports.fleetBikes.setListingStatus).not.toHaveBeenCalled();
+  });
+
+  it("an owner can't move a bike an admin hid, and a lost race reports STALE", async () => {
+    const ports = makePorts();
+    (ports.fleetBikes.findOwn as ReturnType<typeof vi.fn>).mockResolvedValue(ownBike({ listingStatus: "HIDDEN" }));
+    const app = createFleetApplication(ports);
+    expect(await app.setListingStatus("u", "b1", "PAUSED")).toEqual({ ok: false, reason: "HIDDEN_BY_ADMIN" });
+
+    (ports.fleetBikes.findOwn as ReturnType<typeof vi.fn>).mockResolvedValue(ownBike({ listingStatus: "LIVE" }));
+    (ports.fleetBikes.setListingStatus as ReturnType<typeof vi.fn>).mockResolvedValueOnce(false);
+    expect(await app.setListingStatus("u", "b1", "PAUSED")).toEqual({ ok: false, reason: "STALE" });
+  });
+
+  it("PATCH saves fields, then moves the status; a status-only PATCH doesn't touch fields", async () => {
+    const ports = makePorts();
+    const live = ownBike();
+    (ports.fleetBikes.findOwn as ReturnType<typeof vi.fn>).mockResolvedValue(live);
+    (ports.fleetBikes.updateOwn as ReturnType<typeof vi.fn>).mockResolvedValue(live);
+    const app = createFleetApplication(ports);
+
+    const paused = await app.updateOwnBike("u", "b1", { listingStatus: "PAUSED" });
+    expect(paused.ok).toBe(true);
+    expect(ports.fleetBikes.updateOwn).not.toHaveBeenCalled();
+    expect(ports.fleetBikes.setListingStatus).toHaveBeenCalledWith("b1", "u", ["LIVE"], "PAUSED");
+
+    await app.updateOwnBike("u", "b1", { kmLimitPerDay: 150 });
+    expect(ports.fleetBikes.updateOwn).toHaveBeenCalledWith("b1", "u", { kmLimitPerDay: 150 });
+  });
+});
+
+describe("blocked dates (ADR-116)", () => {
+  const now = new Date("2027-01-10T20:00:00Z");
+
+  it("passes India-midnight instants to the locked insert and maps its outcomes", async () => {
+    const ports = makePorts();
+    const create = ports.bikeBlocks.createIfFree as ReturnType<typeof vi.fn>;
+    const app = createFleetApplication(ports);
+
+    create.mockResolvedValueOnce({ outcome: "CREATED", block: { id: "k1", startDate: "a", endDate: "b", reason: "Service" } });
+    expect(await app.addBlock("u", "b1", { startDay: "2027-01-11", endDay: "2027-01-11", reason: " Service " }, now)).toEqual({
+      ok: true,
+      block: { id: "k1", startDate: "a", endDate: "b", reason: "Service" },
+    });
+    expect(create).toHaveBeenCalledWith({
+      bikeId: "b1",
+      ownerId: "u",
+      startDate: new Date("2027-01-10T18:30:00Z"),
+      endDate: new Date("2027-01-11T18:30:00Z"),
+      reason: "Service",
+    });
+
+    create.mockResolvedValueOnce({ outcome: "OVERLAPS_BOOKING" });
+    expect(await app.addBlock("u", "b1", { startDay: "2027-01-11", endDay: "2027-01-12" }, now)).toEqual({
+      ok: false,
+      reason: "OVERLAPS_BOOKING",
+    });
+
+    expect(await app.addBlock("u", "b1", { startDay: "2027-01-01", endDay: "2027-01-02" }, now)).toEqual({
+      ok: false,
+      reason: "IN_THE_PAST",
+    });
+    expect(create).toHaveBeenCalledTimes(2);
+  });
+
+  it("listing or removing blocks on someone else's bike is NOT_FOUND", async () => {
+    const ports = makePorts();
+    (ports.bikeBlocks.listForOwnBike as ReturnType<typeof vi.fn>).mockResolvedValueOnce(null);
+    (ports.bikeBlocks.deleteForOwnBike as ReturnType<typeof vi.fn>).mockResolvedValueOnce(false);
+    const app = createFleetApplication(ports);
+    expect(await app.listBlocks("u", "other")).toEqual({ ok: false, reason: "NOT_FOUND" });
+    expect(await app.removeBlock("u", "other", "k1")).toEqual({ ok: false, reason: "NOT_FOUND" });
+  });
+});
+
+describe("private bike papers (ADR-116)", () => {
+  const now = new Date("2027-01-10T00:00:00Z");
+  const file = Buffer.from("x");
+
+  it("insurance, PUC and permit need an expiry date; RC doesn't", async () => {
+    const ports = makePorts();
+    (ports.fleetBikes.findOwn as ReturnType<typeof vi.fn>).mockResolvedValue(ownBike());
+    (ports.bikeDocuments.upsert as ReturnType<typeof vi.fn>).mockResolvedValue({
+      document: { id: "d", type: "RC", filePublicId: "p", fileFormat: "jpg", expiresAt: null, updatedAt: "t" },
+      replacedPublicId: null,
+    });
+    const app = createFleetApplication(ports);
+    for (const type of ["INSURANCE", "PUC", "PERMIT"] as const) {
+      expect(await app.uploadDocument("u", "b1", { type, expiresAt: null, file, mimeType: "image/jpeg" }, now)).toEqual({
+        ok: false,
+        reason: "EXPIRY_REQUIRED",
+      });
+    }
+    expect(ports.privateFiles.upload).not.toHaveBeenCalled();
+    const rc = await app.uploadDocument("u", "b1", { type: "RC", expiresAt: null, file, mimeType: "image/jpeg" }, now);
+    expect(rc.ok).toBe(true);
+  });
+
+  it("never uploads to someone else's bike, and deletes the replaced file", async () => {
+    const ports = makePorts();
+    const app = createFleetApplication(ports);
+    expect(
+      await app.uploadDocument("u", "x", { type: "RC", expiresAt: null, file, mimeType: "image/jpeg" }, now),
+    ).toEqual({ ok: false, reason: "NOT_FOUND" });
+    expect(ports.privateFiles.upload).not.toHaveBeenCalled();
+
+    (ports.fleetBikes.findOwn as ReturnType<typeof vi.fn>).mockResolvedValue(ownBike());
+    (ports.bikeDocuments.upsert as ReturnType<typeof vi.fn>).mockResolvedValue({
+      document: { id: "d", type: "INSURANCE", filePublicId: "new", fileFormat: "pdf", expiresAt: "2026-12-31T18:30:00.000Z", updatedAt: "t" },
+      replacedPublicId: "old",
+    });
+    const result = await app.uploadDocument(
+      "u",
+      "b1",
+      { type: "INSURANCE", expiresAt: new Date("2026-12-31T18:30:00Z"), file, mimeType: "application/pdf" },
+      now,
+    );
+    expect(ports.privateFiles.remove).toHaveBeenCalledWith("old");
+    // Already past `now`: shown to the owner as expired (and it keeps the bike off the app).
+    expect(result).toEqual({
+      ok: true,
+      document: {
+        type: "INSURANCE",
+        expiresAt: "2026-12-31T18:30:00.000Z",
+        expired: true,
+        updatedAt: "t",
+        viewUrl: "https://signed.example/new",
+      },
+    });
+  });
+
+  it("lists papers with short-lived links only, never the stored file id", async () => {
+    const ports = makePorts();
+    (ports.fleetBikes.findOwn as ReturnType<typeof vi.fn>).mockResolvedValue(ownBike());
+    (ports.bikeDocuments.listForBike as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { id: "d", type: "RC", filePublicId: "secret-id", fileFormat: "jpg", expiresAt: null, updatedAt: "t" },
+    ]);
+    const result = await createFleetApplication(ports).listDocuments("u", "b1", now);
+    expect(result).toEqual({
+      ok: true,
+      documents: [{ type: "RC", expiresAt: null, expired: false, updatedAt: "t", viewUrl: "https://signed.example/secret-id" }],
+    });
+    expect(JSON.stringify(result)).not.toContain('"filePublicId"');
+  });
+});
+
+describe("admin hide (ADR-116)", () => {
+  it("hides with a reason and only unhides a hidden bike", async () => {
+    const ports = makePorts();
+    const app = createFleetApplication(ports);
+    expect(await app.adminHideBike("admin-1", "b1", "  Fake listing ")).toEqual({ ok: true });
+    expect(ports.fleetBikes.hideByAdmin).toHaveBeenCalledWith("b1", "admin-1", "Fake listing");
+
+    (ports.fleetBikes.unhideByAdmin as ReturnType<typeof vi.fn>).mockResolvedValueOnce(false);
+    expect(await app.adminUnhideBike("b1")).toEqual({ ok: false, reason: "NOT_HIDDEN" });
+  });
+});
+
+describe("booking respects the owner's rental length (ADR-116)", () => {
+  it("refuses a booking shorter than minRentalDays or longer than maxRentalDays", async () => {
+    const ports = makePorts();
+    (ports.bikes.findForBooking as ReturnType<typeof vi.fn>).mockResolvedValue({
+      id: "b1",
+      pricePerDay: 500,
+      instantBooking: true,
+      minRentalDays: 2,
+      maxRentalDays: 5,
+    });
+    const app = createBookingApplication(ports);
+    const input = (start: string, end: string) => ({ bikeId: "b1", startDate: start, endDate: end, pickupCity: "Jaipur" });
+
+    expect(await app.create("u", input("2027-01-10T00:00:00Z", "2027-01-11T00:00:00Z"))).toEqual({
+      ok: false,
+      reason: "RENTAL_DAYS_OUT_OF_RANGE",
+      minRentalDays: 2,
+      maxRentalDays: 5,
+    });
+    expect((await app.create("u", input("2027-01-10T00:00:00Z", "2027-01-20T00:00:00Z"))).ok).toBe(false);
+    expect(ports.bookings.createIfAvailable).not.toHaveBeenCalled();
+
+    (ports.bookings.createIfAvailable as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ id: "bk" });
+    expect((await app.create("u", input("2027-01-10T00:00:00Z", "2027-01-13T00:00:00Z"))).ok).toBe(true);
   });
 });

@@ -6,7 +6,8 @@ updated, as part of every non-trivial change (see `AGENTS.md`'s future-feature w
 
 ## Current branch / latest commit
 
-- Branch: `master`.
+- Branch: `master` (`31c8091`, ADR-115, live). Rental Phase 1 (ADR-116) is on branch
+  `rental-phase-1`, created from that commit, **not committed yet**.
 - Mobile app version: `12.0.8+20` (`apps/mobile/pubspec.yaml`) — versioning convention:
   `versionName` increments `12.0.1`, `12.0.2`, `12.0.3`, ... per release, build number (`+N`)
   increments alongside it; never a fixed version string.
@@ -64,6 +65,21 @@ what had actually shipped — that file's content is now merged into this matrix
 ## Active tasks / most recent work
 
 (Newest first — see `.docs/CHANGELOG.md` for full detail on each.)
+
+0. Rental Phase 1 (ADR-116, 2026-12-28), on branch `rental-phase-1`, **not committed, not
+   merged, not deployed**. From the owner's "BIKIE Rental: end-to-end plan" (Phase 0 report, then
+   Phase 1 with four approved defaults): listing status DRAFT/LIVE/PAUSED/HIDDEN (existing bikes
+   stay LIVE); a publish rule (basics + 4 photos + registration number) that doesn't apply to old
+   live bikes; rental rules on the bike and on the rider bike page; min/max rental days enforced
+   at booking; owner-blocked dates checked inside the booking lock; private bike papers (RC,
+   insurance, PUC, permit) where an expired insurance/PUC/permit hides the bike; admin
+   hide/show with a reason, no approval step; mobile 4-step bike form with Save draft / Publish,
+   status chip and Pause/Resume, Block dates and Papers screens. Needs a new migration,
+   `20261228000000_rental_listing_phase1` (additive only), **not applied to any shared
+   database** — applied and checked on a throwaway local Docker PostGIS database only, including
+   real-Postgres checks of the visibility filter, the block/booking lock and admin hide. Needs
+   the owner's go-ahead to commit, apply the migration to production, and deploy. Not verified
+   on a phone, a shared database, or Cloudinary's private-file links.
 
 0. Two payment fixes (ADR-115, 2026-12-25), on `app-release-fixes`, **merged into `master` on
    2026-12-25 (triggers the production deploy)**:
@@ -258,6 +274,12 @@ what had actually shipped — that file's content is now merged into this matrix
 
 ## Pending features / backlog
 
+- Rental Phase 2+ (from the owner's rental plan, after ADR-116): booking notifications to owner
+  and rider (none exist today), the 15-day paper-expiry reminder, a `PENDING` booking that blocks
+  its dates forever, past-date and own-bike guards on `POST /api/bookings`, weekly/monthly
+  pricing (columns exist, unused), wishlist applying the rider visibility rule, the web
+  `BookingCard` stub and its 5% tax line, and making partner ID documents private (they are
+  public Cloudinary URLs today).
 - A `PaymentTransaction` ledger for failed/pending/cancelled Razorpay payments (currently only
   `PAID`/`REFUNDED` are visible in admin reporting) — needs a migration + webhook wiring.
 - Extend the subscription-retry 5-minute grace-period fix (currently Rider-only) to
@@ -332,6 +354,14 @@ what had actually shipped — that file's content is now merged into this matrix
 
 ## Latest test results
 
+- 2026-12-28 (ADR-116, `rental-phase-1`): `vitest` 842/842 (811 prior + 31 new); `tsc --noEmit`
+  clean on `@bikie/validation`, `@bikie/types`, `@bikie/database`, `@bikie/services`, `apps/web`;
+  `next build` green; OpenAPI regenerated (209 routes). Migration applied from scratch on a local
+  Docker PostGIS database, plus 6 throwaway real-Postgres checks there (visibility filter in
+  booking/search/featured/city list, block vs booking under the lock, owner/admin status moves,
+  admin visibility reasons, paper upsert). Mobile: `flutter analyze` 0 issues; `flutter test`
+  1229/1229 (1217 prior + 12 new). Nothing exercised on a device, a shared database or a
+  deployed backend.
 - 2026-12-23 (ADR-111, `app-release-fixes`): `vitest` 784/784 (767 prior + 17 new); `tsc --noEmit`
   clean on `apps/web`, `@bikie/database`; `next build` green. No mobile changes in this pass.
   Nothing exercised on a device or deployed backend.

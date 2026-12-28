@@ -1,6 +1,67 @@
 # Changelog
 
 
+## 2026-12-28 — Rental Phase 1: listing status, publish rule, blocked dates, bike papers, admin hide (ADR-116)
+
+Branch `rental-phase-1`. **Not committed, not deployed; migration not applied to any shared
+database.**
+
+**Features**
+- Bikes now have a listing status: Draft, Live, Paused or Hidden (by BIKIE). Existing bikes stay
+  Live. Riders only see and book Live bikes without an expired insurance, PUC or permit.
+- Mobile "Add a bike" / "Edit bike" is now four steps (Basics, Photos & details, Rules, Review)
+  with Save draft and Publish. Publishing needs at least 4 photos and a registration number; the
+  Review step lists what's missing. Editing a bike that's already out saves changes only.
+- My bikes: a status chip on each bike, and Publish / Pause / Make live again / Block dates /
+  Papers in its menu. Deleting a bike with bookings offers Pause instead.
+- New Block dates screen (whole days, India time) and Papers screen (RC, insurance, PUC, permit;
+  private files, 5-minute view links, "valid till" date for the expiring ones).
+- New rental rules per bike (registration number, year, fuel, gear, colour, km limit and extra-km
+  rate, late charge, min/max days, helmet count, delivery charge) and a "Rental rules" section on
+  the rider bike page. Bookings outside the min/max days are refused with the limits in the
+  message.
+- Admin bikes page: new reasons a bike is off the app, plus Hide (with a reason the owner sees)
+  and Show. Admin reads of papers are audit-logged. Web Fleet page shows each bike's status.
+
+**Technical changes**
+- New routes: `GET/POST /api/partner/bikes/:id/blocks`, `DELETE …/blocks/:blockId`,
+  `GET/POST /api/partner/bikes/:id/documents`, `DELETE …/documents/:type`,
+  `PATCH /api/admin/bikes/:id/visibility`, `GET /api/admin/bikes/:id/documents`. Existing
+  `POST`/`PATCH /api/partner/bikes` accept the new optional fields and `listingStatus`; older
+  clients that don't send it still create Live bikes.
+- `publicBikeWhere` adds `listingStatus: LIVE` and "no expired insurance/PUC/permit".
+  `createBookingIfAvailable` also checks owner blocks under the same bike-row lock; adding a
+  block takes that lock and refuses dates a booking already holds.
+- `UploadService` gained private (Cloudinary `authenticated`) upload, signed download link and
+  delete. Image sniffing moved from `/api/upload` into `apps/web/lib/file-type.ts`, which also
+  recognises PDF for papers.
+- `vitest.config.ts` resolves the web app's `@/` alias so route tests can use real lib helpers.
+- Mobile `BikeDetail` regenerated with build_runner. Note: `build_runner build --build-filter`
+  deleted every other committed `.freezed.dart`/`.g.dart` file in the app; they were restored
+  unchanged from git. Restore them the same way if it happens again.
+
+**Bug fixes found while building it**
+- A draft could be moved Draft → Paused → Live to skip the publish check; Draft → Paused is now
+  refused (409 `INVALID_STATUS_CHANGE`).
+- The new form's bottom buttons overflowed a 360dp-wide screen and pushed Next off-screen; they
+  now share the row's width.
+
+**Migration**
+- `20261228000000_rental_listing_phase1` (hand-written, additive only): enums `BikeListingStatus`,
+  `BikeDocumentType`; 18 new `Bike` columns (`listingStatus` default `LIVE`, `minRentalDays`
+  default 1, the rest nullable); tables `BikeDocument`, `BikeBlock` with cascading foreign keys
+  and 3 indexes. Applied only to a local Docker PostGIS test database.
+
+**Tests**
+- `vitest` 842/842 (31 new: fleet application, publish rule, India-time blocks, rental length,
+  route tests for blocks, papers, admin visibility and bookings). `tsc --noEmit` clean on
+  validation, types, database, services and web; `next build` green.
+- Mobile `flutter analyze` 0 issues; `flutter test` 1229/1229 (12 new: models, the 4-step form,
+  rental rules section).
+- 6 throwaway checks against the local Docker database (not committed). Not tested on a phone, a
+  shared database or Cloudinary.
+
+
 ## 2026-12-25 — Failed Razorpay webhooks are retried; lapsed Service Providers can resubscribe (ADR-115)
 
 **Bug fixes**

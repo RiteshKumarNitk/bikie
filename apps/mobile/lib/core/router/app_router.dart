@@ -30,6 +30,8 @@ import '../../features/onboarding/presentation/rider_onboarding_screen.dart';
 import '../../features/onboarding/presentation/welcome_screen.dart';
 import '../../features/partner_dashboard/presentation/partner_active_screen.dart';
 import '../../features/partner_dashboard/presentation/partner_history_screen.dart';
+import '../../features/partner_fleet/presentation/bike_blocks_screen.dart';
+import '../../features/partner_fleet/presentation/bike_papers_screen.dart';
 import '../../features/partner_fleet/presentation/fleet_bike_form_screen.dart';
 import '../../features/partner_fleet/presentation/partner_bookings_screen.dart';
 import '../../features/partner_fleet/presentation/partner_fleet_screen.dart';
@@ -203,6 +205,20 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/partner/fleet/:id/edit',
         builder: (context, state) => FleetBikeFormScreen(bikeId: state.pathParameters['id']),
+      ),
+      GoRoute(
+        path: '/partner/fleet/:id/blocks',
+        builder: (context, state) => BikeBlocksScreen(
+          bikeId: state.pathParameters['id']!,
+          bikeName: state.extra is String ? state.extra as String : null,
+        ),
+      ),
+      GoRoute(
+        path: '/partner/fleet/:id/papers',
+        builder: (context, state) => BikePapersScreen(
+          bikeId: state.pathParameters['id']!,
+          bikeName: state.extra is String ? state.extra as String : null,
+        ),
       ),
       GoRoute(path: '/partner/bookings', builder: (context, state) => const PartnerBookingsScreen()),
       GoRoute(

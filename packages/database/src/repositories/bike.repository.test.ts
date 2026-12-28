@@ -27,6 +27,9 @@ describe("publicBikeWhere — bikes of suspended or unpaid Service Providers are
   it("allows ownerless and admin-owned bikes, else needs an unsuspended owner with an active membership", () => {
     const now = new Date("2026-12-13T00:00:00Z");
     expect(publicBikeWhere(now)).toEqual({
+      // ADR-116: only LIVE listings, and none with an expired insurance, PUC or permit.
+      listingStatus: "LIVE",
+      documents: { none: { type: { in: ["INSURANCE", "PUC", "PERMIT"] }, expiresAt: { lt: now } } },
       OR: [
         { ownerId: null },
         { owner: { role: "ADMIN" } },

@@ -28,9 +28,26 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Bike not found" }, { status: 404 });
     }
     if (result.reason === "BIKE_UNAVAILABLE") {
+      // ADR-116: also covers days the owner blocked.
       return NextResponse.json(
-        { error: "This bike is already booked for the selected dates" },
+        { error: "This bike isn't available for the selected dates" },
         { status: 409 },
+      );
+    }
+    if (result.reason === "RENTAL_DAYS_OUT_OF_RANGE") {
+      const { minRentalDays: min, maxRentalDays: max } = result;
+      const days = (n: number) => `${n} day${n === 1 ? "" : "s"}`;
+      return NextResponse.json(
+        {
+          error:
+            max === null
+              ? `This bike must be booked for at least ${days(min)}`
+              : `This bike can be booked for ${days(min)} to ${days(max)}`,
+          code: "RENTAL_DAYS_OUT_OF_RANGE",
+          minRentalDays: min,
+          maxRentalDays: max,
+        },
+        { status: 400 },
       );
     }
     return NextResponse.json({ error: "Invalid date range" }, { status: 400 });

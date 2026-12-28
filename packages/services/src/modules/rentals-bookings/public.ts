@@ -3,11 +3,14 @@ import { createFleetApplication } from "./application/fleet.application";
 import { createReviewApplication } from "./application/review.application";
 import { createWishlistApplication } from "./application/wishlist.application";
 import {
+  createBikeBlockAdapter,
+  createBikeDocumentAdapter,
   createBikeLookupAdapter,
   createBookingRepositoryAdapter,
   createBookingStatusAdapter,
   createFleetBikeRepositoryAdapter,
   createFleetPartnerLookupAdapter,
+  createPrivateFileStorageAdapter,
   createReviewRepositoryAdapter,
   createWishlistRepositoryAdapter,
 } from "./infrastructure/repositories.adapter";
@@ -34,6 +37,9 @@ export function createRentalsBookingsModule(
     bookingStatus: overrides.bookingStatus ?? createBookingStatusAdapter(),
     reviews: overrides.reviews ?? createReviewRepositoryAdapter(),
     wishlist: overrides.wishlist ?? createWishlistRepositoryAdapter(),
+    bikeBlocks: overrides.bikeBlocks ?? createBikeBlockAdapter(),
+    bikeDocuments: overrides.bikeDocuments ?? createBikeDocumentAdapter(),
+    privateFiles: overrides.privateFiles ?? createPrivateFileStorageAdapter(),
   };
 
   return {
@@ -71,5 +77,23 @@ export type { BookingActor, BookingStatusValue } from "./domain/booking-transiti
 export { canListBikes, partnerFeaturesForType } from "./domain/partner-features";
 export type { PartnerFeature } from "./domain/partner-features";
 export { generateBikeSlug } from "./application/fleet.application";
-export type { FleetFailureReason, BookingTransitionFailureReason } from "./application/fleet.application";
-export type { OwnerBikeDetail, PartnerBikeFields, PartnerBookingDTO } from "./ports";
+export type {
+  FleetFailureReason,
+  BookingTransitionFailureReason,
+  ListingFailureReason,
+  BlockFailureReason,
+  DocumentFailureReason,
+  OwnerBikeDocument,
+} from "./application/fleet.application";
+export type {
+  OwnerBikeDetail,
+  PartnerBikeFields,
+  PartnerBookingDTO,
+  OwnerListingStatus,
+  ListingStatus,
+  BikeDocumentType,
+  BikeBlock,
+} from "./ports";
+export { missingForPublish, photoCount, MIN_PUBLISH_PHOTOS, isWithinRentalDays } from "./domain/listing-rules";
+export type { PublishField } from "./domain/listing-rules";
+export { blockRangeFromDays, istMidnight, istToday, istDayEnd, MAX_BLOCK_DAYS } from "./domain/block-dates";

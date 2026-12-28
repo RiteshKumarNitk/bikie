@@ -25,8 +25,8 @@ function toDTO(booking: {
 }
 
 /**
- * Creates a booking only if the bike has no overlapping non-cancelled booking for the
- * requested date range. Locks the Bike row for the duration of the transaction so two
+ * Creates a booking only if the bike has no overlapping non-cancelled booking, and no
+ * owner-blocked dates (ADR-116), for the requested date range. Locks the Bike row for the duration of the transaction so two
  * concurrent requests for the same bike are serialized instead of racing past the
  * overlap check together. Returns null (no booking created) if the bike is unavailable.
  */
@@ -52,6 +52,14 @@ export async function createBookingIfAvailable(data: {
       select: { id: true },
     });
     if (overlapping) return null;
+
+    // ADR-116: dates the owner blocked are checked under the same lock as bookings, so a block and
+    // a booking can never both win the same days.
+    const blocked = await tx.bikeBlock.findFirst({
+      where: { bikeId: data.bikeId, startDate: { lt: data.endDate }, endDate: { gt: data.startDate } },
+      select: { id: true },
+    });
+    if (blocked) return null;
 
     const booking = await tx.booking.create({
       data: {

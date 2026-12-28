@@ -90,6 +90,17 @@ _$BikeDetailImpl _$$BikeDetailImplFromJson(
       : BikeDestinationRef.fromJson(
           json['destination'] as Map<String, dynamic>,
         ),
+  modelYear: (json['modelYear'] as num?)?.toInt(),
+  fuelType: json['fuelType'] as String?,
+  transmission: json['transmission'] as String?,
+  color: json['color'] as String?,
+  kmLimitPerDay: (json['kmLimitPerDay'] as num?)?.toInt(),
+  extraKmRate: json['extraKmRate'] as num?,
+  lateChargePerHour: json['lateChargePerHour'] as num?,
+  minRentalDays: (json['minRentalDays'] as num?)?.toInt() ?? 1,
+  maxRentalDays: (json['maxRentalDays'] as num?)?.toInt(),
+  helmetCount: (json['helmetCount'] as num?)?.toInt(),
+  deliveryCharge: json['deliveryCharge'] as num?,
 );
 
 Map<String, dynamic> _$$BikeDetailImplToJson(_$BikeDetailImpl instance) =>
@@ -117,6 +128,17 @@ Map<String, dynamic> _$$BikeDetailImplToJson(_$BikeDetailImpl instance) =>
       'helmetIncluded': instance.helmetIncluded,
       'deliveryAvailable': instance.deliveryAvailable,
       'destination': instance.destination,
+      'modelYear': instance.modelYear,
+      'fuelType': instance.fuelType,
+      'transmission': instance.transmission,
+      'color': instance.color,
+      'kmLimitPerDay': instance.kmLimitPerDay,
+      'extraKmRate': instance.extraKmRate,
+      'lateChargePerHour': instance.lateChargePerHour,
+      'minRentalDays': instance.minRentalDays,
+      'maxRentalDays': instance.maxRentalDays,
+      'helmetCount': instance.helmetCount,
+      'deliveryCharge': instance.deliveryCharge,
     };
 
 _$BikeSearchResultImpl _$$BikeSearchResultImplFromJson(

@@ -17,6 +17,21 @@ interface Bike {
   pricePerDay: number;
   imageUrl: string;
   ratingAvg: number;
+  // ADR-116
+  listingStatus?: "DRAFT" | "LIVE" | "PAUSED" | "HIDDEN";
+  hiddenReason?: string | null;
+  expiredDocuments?: string[];
+}
+
+/** ADR-116 — why riders can or can't see a bike. Editing status, dates and papers is in the app. */
+function listingLabel(bike: Bike): { text: string; className: string } {
+  if (bike.listingStatus === "HIDDEN") return { text: "Hidden by BIKIE", className: "bg-red-500/15 text-red-400" };
+  if (bike.listingStatus === "PAUSED") return { text: "Paused", className: "bg-foreground/10 text-foreground/60" };
+  if (bike.listingStatus === "DRAFT") return { text: "Draft", className: "bg-foreground/10 text-foreground/60" };
+  if (bike.expiredDocuments && bike.expiredDocuments.length > 0) {
+    return { text: "Paper expired", className: "bg-yellow-500/15 text-yellow-400" };
+  }
+  return { text: "Live", className: "bg-green-500/15 text-green-400" };
 }
 
 interface Category {
@@ -157,8 +172,14 @@ export default function PartnerFleetPage() {
             <div key={bike.id} className="group relative rounded-2xl border border-foreground/10 bg-card overflow-hidden">
               <div className="aspect-[4/3] bg-foreground/5" />
               <div className="p-4">
-                <p className="font-medium">{bike.name}</p>
+                <div className="flex items-start justify-between gap-2">
+                  <p className="font-medium">{bike.name}</p>
+                  <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs ${listingLabel(bike).className}`}>
+                    {listingLabel(bike).text}
+                  </span>
+                </div>
                 <p className="text-sm text-foreground/50">{bike.brand} · {bike.category.name}</p>
+                {bike.hiddenReason && <p className="mt-1 text-xs text-red-400">{bike.hiddenReason}</p>}
                 <div className="mt-3 flex items-center justify-between">
                   <p className="font-semibold text-accent-text">{formatCurrency(bike.pricePerDay)}<span className="text-xs text-foreground/50">/day</span></p>
                   <button

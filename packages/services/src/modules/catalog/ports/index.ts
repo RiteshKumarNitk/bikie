@@ -3,6 +3,7 @@ import type {
   BikeSearchParams,
   BikeSummaryDTO,
   CategoryDTO,
+  OwnerBikeSummaryDTO,
   DestinationDetailDTO,
   DestinationSummaryDTO,
   TestimonialDTO,
@@ -17,7 +18,7 @@ export interface BikeCatalogPort {
   findFeatured(limit: number): Promise<BikeSummaryDTO[]>;
   search(params: BikeSearchParams & { page: number; pageSize: number }): Promise<BikeSearchResult>;
   findBySlug(slug: string): Promise<BikeDetailDTO | null>;
-  findByOwner(ownerId: string): Promise<BikeSummaryDTO[]>;
+  findByOwner(ownerId: string): Promise<OwnerBikeSummaryDTO[]>;
   countByCity(): Promise<Array<{ city: string; count: number }>>;
 }
 

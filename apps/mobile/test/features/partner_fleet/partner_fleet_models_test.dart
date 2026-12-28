@@ -72,4 +72,102 @@ void main() {
       expect(b.totalPrice, 2400);
     });
   });
+
+  group('rental Phase 1 (ADR-116)', () {
+    test('fleet rows read the listing status and expired papers; old servers default to live', () {
+      final hidden = FleetBikeSummary.fromJson({
+        'id': 'b1',
+        'slug': 'b1',
+        'name': 'Wego',
+        'listingStatus': 'HIDDEN',
+        'hiddenReason': 'Fake photos',
+        'expiredDocuments': ['PUC'],
+      });
+      expect(hidden.listingStatus, ListingStatus.hidden);
+      expect(hidden.hiddenReason, 'Fake photos');
+      expect(hidden.visibleToRiders, isFalse);
+
+      final legacy = FleetBikeSummary.fromJson({'id': 'b2', 'slug': 'b2', 'name': 'Classic'});
+      expect(legacy.listingStatus, ListingStatus.live);
+      expect(legacy.visibleToRiders, isTrue);
+
+      final expired = FleetBikeSummary.fromJson({'id': 'b3', 'slug': 'b3', 'name': 'X', 'expiredDocuments': ['INSURANCE']});
+      expect(expired.visibleToRiders, isFalse);
+    });
+
+    test('the body only carries listingStatus when the owner saves a draft or publishes', () {
+      final bike = FleetBikeInput.fromJson({
+        'name': 'Wego',
+        'brand': 'TVS',
+        'categoryId': 'c1',
+        'city': 'Jaipur',
+        'pricePerDay': 650,
+        'imageUrl': 'https://x/1.jpg',
+        'listingStatus': 'DRAFT',
+        'registrationNumber': ' rj14 ab 1234 ',
+        'minRentalDays': 2,
+        'maxRentalDays': null,
+        'extraKmRate': '4.50',
+        'color': '  ',
+      });
+      expect(bike.listingStatus, ListingStatus.draft);
+      expect(bike.extraKmRate, 4.5);
+      expect(bike.toJson().containsKey('listingStatus'), isFalse);
+      final json = bike.toJson(sendStatus: ListingStatus.live);
+      expect(json['listingStatus'], 'LIVE');
+      expect(json['registrationNumber'], 'rj14 ab 1234');
+      expect(json['color'], isNull);
+      expect(json['minRentalDays'], 2);
+    });
+
+    test('missingForPublish mirrors the server rule (4 distinct photos, registration number)', () {
+      List<String> check({List<String> gallery = const [], String? reg}) => missingForPublish(
+            name: 'Wego',
+            brand: 'TVS',
+            categoryId: 'c1',
+            city: 'Jaipur',
+            pricePerDay: 650,
+            imageUrl: 'a',
+            gallery: gallery,
+            registrationNumber: reg,
+          );
+      expect(check(gallery: ['b', 'c', 'd'], reg: 'RJ14AB1234'), isEmpty);
+      expect(check(gallery: ['a', 'b', 'b'], reg: 'RJ14AB1234'), ['At least 4 photos (2 added)']);
+      expect(check(gallery: ['b', 'c', 'd'], reg: ' '), ['Registration number']);
+      expect(
+        missingForPublish(
+          name: '',
+          brand: '',
+          categoryId: null,
+          city: '',
+          pricePerDay: null,
+          imageUrl: null,
+          gallery: const [],
+          registrationNumber: null,
+        ),
+        hasLength(7),
+      );
+    });
+
+    test('papers show the last valid day, not the stored next-midnight instant', () {
+      final doc = BikeDocument.fromJson({
+        'type': 'INSURANCE',
+        'expiresAt': '2027-03-31T18:30:00.000Z',
+        'expired': false,
+        'viewUrl': 'https://signed/x',
+      })!;
+      expect(doc.type, BikeDocumentType.insurance);
+      final till = doc.validTill!;
+      // 1 Apr 00:00 India time minus a day → 31 Mar, whatever the test machine's time zone.
+      expect(till.isBefore(doc.expiresAt!), isTrue);
+      expect(doc.expiresAt!.difference(till), const Duration(days: 1));
+      expect(BikeDocument.fromJson({'type': 'UNKNOWN'}), isNull);
+      expect(BikeDocumentType.rc.needsExpiry, isFalse);
+      expect(BikeDocumentType.permit.needsExpiry, isTrue);
+    });
+
+    test('apiDay pads calendar days for the blocks and papers APIs', () {
+      expect(apiDay(DateTime(2027, 1, 5)), '2027-01-05');
+    });
+  });
 }

@@ -38,8 +38,16 @@ function toSummary(bike: {
  * suspension makes the bikes visible again; nothing about the bike itself changes.
  * The owner's own fleet list (`findBikesByOwner`) is deliberately NOT filtered.
  */
+/** ADR-116 — papers that stop new bookings once `expiresAt` has passed. RC has no such rule. */
+export const EXPIRING_DOCUMENT_TYPES = ["INSURANCE", "PUC", "PERMIT"] as const;
+
+/** ADR-116 — a bike also has to be LIVE (not a draft, not paused by its owner, not hidden by an
+ * admin) and have no expired insurance/PUC/permit on file. Bikes with no papers uploaded are not
+ * affected: the expiry rule only applies to a paper the owner has added. */
 export function publicBikeWhere(now: Date = new Date()): Prisma.BikeWhereInput {
   return {
+    listingStatus: "LIVE",
+    documents: { none: { type: { in: [...EXPIRING_DOCUMENT_TYPES] }, expiresAt: { lt: now } } },
     OR: [
       { ownerId: null },
       { owner: { role: "ADMIN" } },
@@ -148,29 +156,56 @@ export async function findBikeBySlug(slug: string) {
     helmetIncluded: bike.helmetIncluded,
     deliveryAvailable: bike.deliveryAvailable,
     destination: bike.destination ? { name: bike.destination.name, slug: bike.destination.slug } : null,
+    modelYear: bike.modelYear,
+    fuelType: bike.fuelType,
+    transmission: bike.transmission,
+    color: bike.color,
+    kmLimitPerDay: bike.kmLimitPerDay,
+    extraKmRate: decimalOrNull(bike.extraKmRate),
+    lateChargePerHour: decimalOrNull(bike.lateChargePerHour),
+    minRentalDays: bike.minRentalDays,
+    maxRentalDays: bike.maxRentalDays,
+    helmetCount: bike.helmetCount,
+    deliveryCharge: decimalOrNull(bike.deliveryCharge),
   };
+}
+
+function decimalOrNull(value: Prisma.Decimal | null): number | null {
+  return value === null ? null : value.toNumber();
 }
 
 export async function findBikeForBooking(id: string) {
   const bike = await prisma.bike.findFirst({
     where: { id, ...publicBikeWhere() },
-    select: { id: true, pricePerDay: true, instantBooking: true },
+    select: { id: true, pricePerDay: true, instantBooking: true, minRentalDays: true, maxRentalDays: true },
   });
   if (!bike) return null;
   return {
     id: bike.id,
     pricePerDay: bike.pricePerDay.toNumber(),
     instantBooking: bike.instantBooking,
+    minRentalDays: bike.minRentalDays,
+    maxRentalDays: bike.maxRentalDays,
   };
 }
 
-export async function findBikesByOwner(ownerId: string) {
+/** The owner's own fleet — every status, never filtered by `publicBikeWhere`. ADR-116 adds the
+ * listing status, an admin's hide note, and whether an expired paper is keeping it off the app. */
+export async function findBikesByOwner(ownerId: string, now: Date = new Date()) {
   const bikes = await prisma.bike.findMany({
     where: { ownerId },
     orderBy: { createdAt: "desc" },
-    include: { category: true },
+    include: {
+      category: true,
+      documents: { where: { type: { in: [...EXPIRING_DOCUMENT_TYPES] }, expiresAt: { lt: now } }, select: { type: true } },
+    },
   });
-  return bikes.map(toSummary);
+  return bikes.map((bike) => ({
+    ...toSummary(bike),
+    listingStatus: bike.listingStatus,
+    hiddenReason: bike.hiddenReason,
+    expiredDocuments: bike.documents.map((d) => d.type),
+  }));
 }
 
 export async function countBikes() {
@@ -198,6 +233,22 @@ export type PartnerBikeFields = {
   instantBooking?: boolean;
   helmetIncluded?: boolean;
   deliveryAvailable?: boolean;
+  // --- ADR-116 ---
+  listingStatus?: "DRAFT" | "LIVE" | "PAUSED";
+  registrationNumber?: string | null;
+  modelYear?: number | null;
+  fuelType?: string | null;
+  transmission?: string | null;
+  color?: string | null;
+  kmLimitPerDay?: number | null;
+  extraKmRate?: number | null;
+  lateChargePerHour?: number | null;
+  minRentalDays?: number;
+  maxRentalDays?: number | null;
+  pricePerWeek?: number | null;
+  pricePerMonth?: number | null;
+  helmetCount?: number | null;
+  deliveryCharge?: number | null;
 };
 
 function toOwnerBikeDetail(bike: Prisma.BikeGetPayload<{ include: { category: true } }>) {
@@ -213,6 +264,22 @@ function toOwnerBikeDetail(bike: Prisma.BikeGetPayload<{ include: { category: tr
     hasAbs: bike.hasAbs,
     helmetIncluded: bike.helmetIncluded,
     deliveryAvailable: bike.deliveryAvailable,
+    listingStatus: bike.listingStatus,
+    hiddenReason: bike.hiddenReason,
+    registrationNumber: bike.registrationNumber,
+    modelYear: bike.modelYear,
+    fuelType: bike.fuelType,
+    transmission: bike.transmission,
+    color: bike.color,
+    kmLimitPerDay: bike.kmLimitPerDay,
+    extraKmRate: decimalOrNull(bike.extraKmRate),
+    lateChargePerHour: decimalOrNull(bike.lateChargePerHour),
+    minRentalDays: bike.minRentalDays,
+    maxRentalDays: bike.maxRentalDays,
+    pricePerWeek: decimalOrNull(bike.pricePerWeek),
+    pricePerMonth: decimalOrNull(bike.pricePerMonth),
+    helmetCount: bike.helmetCount,
+    deliveryCharge: decimalOrNull(bike.deliveryCharge),
   };
 }
 
@@ -232,6 +299,22 @@ export async function updateOwnBike(bikeId: string, ownerId: string, data: Parti
   const { count } = await prisma.bike.updateMany({ where: { id: bikeId, ownerId }, data });
   if (count === 0) return null;
   return findOwnBike(bikeId, ownerId);
+}
+
+/** ADR-116 — the owner's DRAFT/LIVE/PAUSED switch, as one conditional update (ADR-052): it only
+ * applies while the bike is still in one of `from`, so it can never undo an admin's HIDDEN that
+ * landed in between. Returns false when nothing matched. */
+export async function setOwnBikeListingStatus(
+  bikeId: string,
+  ownerId: string,
+  from: Array<"DRAFT" | "LIVE" | "PAUSED">,
+  to: "DRAFT" | "LIVE" | "PAUSED",
+): Promise<boolean> {
+  const { count } = await prisma.bike.updateMany({
+    where: { id: bikeId, ownerId, listingStatus: { in: from } },
+    data: { listingStatus: to },
+  });
+  return count > 0;
 }
 
 /** Booking rows reference Bike with no cascade, so a bike with any booking history can't be
@@ -258,11 +341,23 @@ export async function deleteOwnBikeIfUnbooked(
  * each with its owner and the reason it is hidden (if it is). Mirrors `publicBikeWhere`'s rule
  * exactly — keep the two in step.
  */
-export type AdminBikeVisibility = "VISIBLE" | "HIDDEN_SUSPENDED" | "HIDDEN_NO_MEMBERSHIP";
+export type AdminBikeVisibility =
+  | "VISIBLE"
+  | "HIDDEN_SUSPENDED"
+  | "HIDDEN_NO_MEMBERSHIP"
+  | "HIDDEN_BY_ADMIN"
+  | "PAUSED"
+  | "DRAFT"
+  | "HIDDEN_DOCUMENT_EXPIRED";
 
 export function adminBikeVisibility(
   owner: { role: string; partnerSuspended: boolean; hasActiveMembership: boolean } | null,
+  bike: { listingStatus: string; hasExpiredDocument: boolean } = { listingStatus: "LIVE", hasExpiredDocument: false },
 ): AdminBikeVisibility {
+  if (bike.listingStatus === "HIDDEN") return "HIDDEN_BY_ADMIN";
+  if (bike.listingStatus === "PAUSED") return "PAUSED";
+  if (bike.listingStatus === "DRAFT") return "DRAFT";
+  if (bike.hasExpiredDocument) return "HIDDEN_DOCUMENT_EXPIRED";
   if (!owner || owner.role === "ADMIN") return "VISIBLE";
   if (owner.partnerSuspended) return "HIDDEN_SUSPENDED";
   if (!owner.hasActiveMembership) return "HIDDEN_NO_MEMBERSHIP";
@@ -290,6 +385,7 @@ export async function findAllBikesAdmin(now: Date = new Date()) {
         },
       },
       _count: { select: { bookings: true } },
+      documents: { where: { type: { in: [...EXPIRING_DOCUMENT_TYPES] }, expiresAt: { lt: now } }, select: { type: true } },
     },
   });
 
@@ -304,6 +400,8 @@ export async function findAllBikesAdmin(now: Date = new Date()) {
     category: { name: b.category.name, slug: b.category.slug },
     bookingCount: b._count.bookings,
     createdAt: b.createdAt.toISOString(),
+    listingStatus: b.listingStatus,
+    hiddenReason: b.hiddenReason,
     owner: b.owner
       ? {
           id: b.owner.id,
@@ -321,6 +419,27 @@ export async function findAllBikesAdmin(now: Date = new Date()) {
             hasActiveMembership: b.owner.partnerMembership.length > 0,
           }
         : null,
+      { listingStatus: b.listingStatus, hasExpiredDocument: b.documents.length > 0 },
     ),
   }));
+}
+
+/** ADR-116 — admin takes a bike off the app (a complaint, a wrong listing). Only an admin can set
+ * or clear HIDDEN; the owner's own status switch can't touch it. */
+export async function hideBikeByAdmin(bikeId: string, adminUserId: string, reason: string): Promise<boolean> {
+  const { count } = await prisma.bike.updateMany({
+    where: { id: bikeId },
+    data: { listingStatus: "HIDDEN", hiddenAt: new Date(), hiddenReason: reason, hiddenByUserId: adminUserId },
+  });
+  return count > 0;
+}
+
+/** ADR-116 — undoes `hideBikeByAdmin`: the bike goes back to LIVE. A bike that isn't HIDDEN is
+ * left alone (returns false), so this can't publish an owner's draft or paused bike. */
+export async function unhideBikeByAdmin(bikeId: string): Promise<boolean> {
+  const { count } = await prisma.bike.updateMany({
+    where: { id: bikeId, listingStatus: "HIDDEN" },
+    data: { listingStatus: "LIVE", hiddenAt: null, hiddenReason: null, hiddenByUserId: null },
+  });
+  return count > 0;
 }

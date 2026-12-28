@@ -6070,3 +6070,93 @@ processing-failure case only.
 - No schema change or migration. Tests: 4 new/changed in `webhooks/razorpay/route.test.ts`, 10
   new in `partner-membership.service.test.ts`. Not verified against Razorpay or a live database;
   no real payment or webhook replay was made.
+
+## ADR-116: Rental Phase 1 — listing status, publish rule, owner-blocked dates, private bike papers, admin hide
+
+**Status.** Accepted, 2026-12-28 (owner approved Phase 1 and its four defaults). Code on branch
+`rental-phase-1`. The migration `20261228000000_rental_listing_phase1` is **not applied to any
+shared database**; it was applied and checked only on a throwaway local Docker PostGIS database.
+
+**Context.** The rental marketplace (FEATURES §2) let a Service Provider list a bike in one form
+and it went straight to riders. There was no way to save an unfinished listing, pause a bike,
+block days for servicing, keep the bike's papers, or for BIKIE to take a bad listing down short of
+deleting it. Bike detail showed no rental rules (deposit aside). Riders could book any number of
+days. The owner's "BIKIE Rental: end-to-end plan" asked for these as Phase 1, with an explicit
+rule that BIKIE does **not** approve listings: owners publish, admins can only hide.
+
+**Decision.**
+1. **Listing status** — new enum `BikeListingStatus` (`DRAFT`, `LIVE`, `PAUSED`, `HIDDEN`) on
+   `Bike.listingStatus`, default `LIVE`, so every existing bike stays exactly as it was.
+   `publicBikeWhere` (search, featured, cities, destinations, detail, booking) now also requires
+   `LIVE` and no expired insurance/PUC/permit; the owner's own list and the admin list are not
+   filtered.
+   - Owner moves (`PATCH /api/partner/bikes/:id` with `listingStatus`): DRAFT→LIVE (publish),
+     LIVE↔PAUSED, LIVE/PAUSED→DRAFT. DRAFT→PAUSED is refused (409 `INVALID_STATUS_CHANGE`),
+     because DRAFT→PAUSED→LIVE would otherwise skip the publish check. Each move is a conditional
+     `updateMany` from the status just read ("claim before you act", ADR-052); a lost race
+     answers 409 `STALE`.
+   - `HIDDEN` is admin-only: the owner can't set it, and can't move a hidden bike (409
+     `HIDDEN_BY_ADMIN`); they still see BIKIE's reason (`hiddenReason`) and can edit it.
+   - A client that sends no `listingStatus` (older apps, the web Fleet page) creates `LIVE` bikes
+     with no publish check, exactly as before.
+2. **Publish rule** (`missingForPublish`, `listing-rules.ts`): name, brand, category, city,
+   price per day, **at least 4 distinct photos** (main + gallery) and a **registration number**.
+   It runs when creating with `LIVE` and when moving DRAFT→LIVE (422 `LISTING_INCOMPLETE` with the
+   `missing` fields). It does not run when resuming a paused bike or when editing a live bike's
+   fields, so the existing one-photo bikes keep working (owner default 2). A draft still needs the
+   NOT NULL basics (name, brand, category, city, price, main photo) because those columns are
+   required; drafts are "saved but not public", not empty shells.
+3. **Rental rules on the bike** — new nullable columns `registrationNumber`, `modelYear`,
+   `fuelType`, `transmission`, `color`, `kmLimitPerDay`, `extraKmRate`, `lateChargePerHour`,
+   `maxRentalDays`, `helmetCount`, `deliveryCharge`, `pricePerWeek`, `pricePerMonth`, and
+   `minRentalDays` (NOT NULL, default 1). `POST /api/bookings` refuses a length outside
+   `[minRentalDays, maxRentalDays]` with 400 `RENTAL_DAYS_OUT_OF_RANGE`. The rider bike page
+   shows deposit, rental length, km limit and extra-km rate, late charge and delivery charge.
+   `registrationNumber` is never sent to riders. `pricePerWeek`/`pricePerMonth` are stored and
+   accepted by the API but **not used for pricing and not shown** anywhere yet; pricing stays
+   `pricePerDay × days` until a later phase decides how longer rentals are charged.
+4. **Owner-blocked dates** — new table `BikeBlock` (`startDate`, `endDate`, `reason`). The client
+   sends whole calendar days (`YYYY-MM-DD`, both inclusive); they are stored as `[midnight IST,
+   midnight IST after the last day)`, the same half-open shape bookings use, so one overlap rule
+   (`start < otherEnd && end > otherStart`) covers both. Days in the past and ranges over 365
+   days are refused. Adding a block locks the `Bike` row (`SELECT … FOR UPDATE`, same lock as
+   `createBookingIfAvailable`) and refuses a range overlapping any non-cancelled booking (409
+   `OVERLAPS_BOOKING`); `createBookingIfAvailable` checks blocks inside the same lock, so a block
+   and a booking can't both win the same days.
+5. **Private bike papers** — new enum `BikeDocumentType` (`RC`, `INSURANCE`, `PUC`, `PERMIT`) and
+   table `BikeDocument` (one per type per bike, `@@unique([bikeId, type])`). Files go to
+   Cloudinary as `type: "authenticated"` (not publicly reachable) under
+   `bikie/private/bike-documents`; APIs return only a 5-minute signed link (`viewUrl`), never the
+   stored id or a permanent URL. Insurance, PUC and permit need an expiry day; it is stored as the
+   next India midnight. Papers are **not** needed to publish (owner default 3), but once an
+   uploaded insurance/PUC/permit expires, the bike drops out of `publicBikeWhere` until it is
+   replaced. Uploads accept JPEG, PNG, WebP or PDF up to 10 MB, checked by content, not the
+   client's label (the mobile app uploads photos only; it has no file-picker dependency for PDFs).
+   The 15-day expiry reminder is deferred to Phase 2 with booking notifications (owner default 3).
+6. **Admin hide, no approval step** — `PATCH /api/admin/bikes/:id/visibility` `{hidden: true,
+   reason}` sets `HIDDEN` with `hiddenAt`/`hiddenReason`/`hiddenByUserId`; `{hidden: false}` puts
+   a hidden bike back to `LIVE` (409 `NOT_HIDDEN` otherwise). Both are audit-logged
+   (`HIDE_BIKE`/`UNHIDE_BIKE`), as is every admin read of a bike's papers
+   (`GET /api/admin/bikes/:id/documents`, `VIEW_BIKE_DOCUMENTS`). The admin bikes page shows the
+   new reasons a bike is off the app (Draft, Paused, Hidden by BIKIE, Paper expired).
+7. **Delete vs pause** — a bike with bookings still can't be deleted (409 `HAS_BOOKINGS`); the
+   message and the mobile app now offer Pause instead.
+
+**Consequences.**
+- One additive, hand-written migration: 2 enums, 18 `Bike` columns, 2 tables, 3 indexes, 2
+  foreign keys with `ON DELETE CASCADE`. Existing rows get `LIVE` and `minRentalDays = 1`; nothing
+  is dropped or rewritten. Verified from an empty database on local Docker PostGIS, including the
+  still-unapplied `20261214000000_membership_offers`; `prisma migrate diff` afterwards showed no
+  drift other than the known `rider_location` indexes (ADR-016).
+- Riders on an older app build see no difference except that paused, draft, hidden and
+  expired-paper bikes disappear and blocked days can't be booked. Owners on an older app can
+  still add and edit bikes (always LIVE) but can't see or change the new status.
+- `vitest.config.ts` gained the web app's `@/` path alias, so route tests can import real
+  `apps/web/lib` helpers instead of mocking every one.
+- Not verified on a shared database, a real phone, or Cloudinary's authenticated delivery; the
+  signed-link behaviour is from Cloudinary's documented `private_download_url`, untested here.
+- Known, unchanged in Phase 1 (from the Phase 0 report): no booking notifications at all; a
+  `PENDING` booking blocks its dates until someone acts on it; no past-date or own-bike guard on
+  `POST /api/bookings`; wishlist doesn't use `publicBikeWhere`; partner ID documents uploaded at
+  onboarding are still public Cloudinary URLs; the web `BookingCard` is a "coming soon" stub that
+  adds a 5% tax line the server never charges.
