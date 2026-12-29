@@ -94,6 +94,8 @@ describe("review eligibility domain", () => {
 });
 
 describe("booking application", () => {
+  // ADR-117 refuses pickups before today, so pin "now" before these 2026-08 dates.
+  const NOW = new Date("2026-07-15T06:00:00Z");
   it("returns BIKE_NOT_FOUND / INVALID_DATES / BIKE_UNAVAILABLE / success", async () => {
     const createIfAvailable = vi.fn(async () => null);
     const module = createRentalsBookingsModule({
@@ -103,12 +105,14 @@ describe("booking application", () => {
             ? { id: "bike-1", pricePerDay: 1000, instantBooking: true, minRentalDays: 1, maxRentalDays: null }
             : null,
         ),
+        findPublicIdBySlug: vi.fn(async () => null),
       },
       bookings: {
         createIfAvailable,
         findById: vi.fn(async () => null),
         findByUser: vi.fn(async () => []),
         findForPartner: vi.fn(async () => []),
+        findBusyRanges: vi.fn(async () => []),
       },
       reviews: {
         findByBookingId: vi.fn(async () => null),
@@ -122,6 +126,14 @@ describe("booking application", () => {
         add: vi.fn(),
         remove: vi.fn(),
       },
+      // ADR-117: the success path looks up who to notify; keep it off the real database.
+      bookingStatus: {
+        transition: vi.fn(),
+        findForPartnerWithRenter: vi.fn(async () => []),
+        findNotice: vi.fn(async () => null),
+        markPaid: vi.fn(),
+      },
+      notifier: { notify: vi.fn(async () => undefined) },
     });
 
     await expect(
@@ -130,7 +142,7 @@ describe("booking application", () => {
         startDate: "2026-08-01",
         endDate: "2026-08-02",
         pickupCity: "Bengaluru",
-      }),
+      }, NOW),
     ).resolves.toEqual({ ok: false, reason: "BIKE_NOT_FOUND" });
 
     await expect(
@@ -139,7 +151,7 @@ describe("booking application", () => {
         startDate: "2026-08-02",
         endDate: "2026-08-01",
         pickupCity: "Bengaluru",
-      }),
+      }, NOW),
     ).resolves.toEqual({ ok: false, reason: "INVALID_DATES" });
 
     await expect(
@@ -148,7 +160,7 @@ describe("booking application", () => {
         startDate: "2026-08-01",
         endDate: "2026-08-03",
         pickupCity: "Bengaluru",
-      }),
+      }, NOW),
     ).resolves.toEqual({ ok: false, reason: "BIKE_UNAVAILABLE" });
 
     expect(createIfAvailable).toHaveBeenCalledWith(
@@ -168,7 +180,7 @@ describe("booking application", () => {
         startDate: "2026-08-01",
         endDate: "2026-08-02",
         pickupCity: "Bengaluru",
-      }),
+      }, NOW),
     ).resolves.toEqual({ ok: true, booking: { id: "bk-1" } });
   });
 });
@@ -176,7 +188,7 @@ describe("booking application", () => {
 describe("review application", () => {
   it("maps eligibility failures and race ALREADY_REVIEWED", async () => {
     const module = createRentalsBookingsModule({
-      bikes: { findForBooking: vi.fn(async () => null) },
+      bikes: { findForBooking: vi.fn(async () => null), findPublicIdBySlug: vi.fn(async () => null) },
       bookings: {
         createIfAvailable: vi.fn(),
         findById: vi.fn(async () => ({
@@ -187,6 +199,7 @@ describe("review application", () => {
         })),
         findByUser: vi.fn(async () => []),
         findForPartner: vi.fn(async () => []),
+        findBusyRanges: vi.fn(async () => []),
       },
       reviews: {
         findByBookingId: vi.fn(async () => null),

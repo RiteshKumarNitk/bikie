@@ -74,6 +74,13 @@ class NotificationDeepLinkResolver {
         return '/trips/$entityId';
       case 'conversation':
         return '/messages/$entityId';
+      // --- ADR-117: bike rentals ---
+      case 'booking':
+        return '/bookings';
+      case 'partner_booking':
+        return '/partner/bookings';
+      case 'partner_bike':
+        return '/partner/fleet';
       default:
         return '/notifications';
     }

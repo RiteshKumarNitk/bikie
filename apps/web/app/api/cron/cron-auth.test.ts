@@ -8,6 +8,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@bikie/services", () => ({
+  BookingService: { runScheduledTasks: vi.fn(async () => ({ expired: 0 })) },
   RiderLocationService: { autoDisableStaleSharing: vi.fn(async () => 0) },
   SOSService: { autoResolveStaleAlerts: vi.fn(async () => undefined) },
   getSafetyLocationModule: vi.fn(() => ({
@@ -19,6 +20,7 @@ vi.mock("@bikie/services", () => ({
 import { GET as escalateGET } from "./sos-escalate/route";
 import { GET as resolveGET } from "./sos-resolve/route";
 import { GET as cleanupGET } from "./rider-location-cleanup/route";
+import { GET as rentalTickGET } from "./rental-tick/route";
 
 const originalSecret = process.env.CRON_SECRET;
 
@@ -37,6 +39,7 @@ describe.each([
   ["sos-escalate", escalateGET],
   ["sos-resolve", resolveGET],
   ["rider-location-cleanup", cleanupGET],
+  ["rental-tick", rentalTickGET],
 ] as const)("cron route auth — %s", (_name, GET) => {
   it("rejects a request with no Authorization header", async () => {
     process.env.CRON_SECRET = "test-secret";

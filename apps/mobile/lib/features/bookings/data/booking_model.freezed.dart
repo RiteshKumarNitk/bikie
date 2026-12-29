@@ -206,10 +206,10 @@ class _$BookingBikeRefImpl implements _BookingBikeRef {
 
 abstract class _BookingBikeRef implements BookingBikeRef {
   const factory _BookingBikeRef({
-    required String slug,
-    required String name,
-    required String imageUrl,
-    required String brand,
+    required final String slug,
+    required final String name,
+    required final String imageUrl,
+    required final String brand,
   }) = _$BookingBikeRefImpl;
 
   factory _BookingBikeRef.fromJson(Map<String, dynamic> json) =
@@ -232,6 +232,272 @@ abstract class _BookingBikeRef implements BookingBikeRef {
       throw _privateConstructorUsedError;
 }
 
+BookingShop _$BookingShopFromJson(Map<String, dynamic> json) {
+  return _BookingShop.fromJson(json);
+}
+
+/// @nodoc
+mixin _$BookingShop {
+  String get name => throw _privateConstructorUsedError;
+  String? get address => throw _privateConstructorUsedError;
+  String get city => throw _privateConstructorUsedError;
+  String? get phone => throw _privateConstructorUsedError;
+  double? get latitude => throw _privateConstructorUsedError;
+  double? get longitude => throw _privateConstructorUsedError;
+
+  /// Serializes this BookingShop to a JSON map.
+  Map<String, dynamic> toJson() => throw _privateConstructorUsedError;
+
+  /// Create a copy of BookingShop
+  /// with the given fields replaced by the non-null parameter values.
+  @JsonKey(includeFromJson: false, includeToJson: false)
+  $BookingShopCopyWith<BookingShop> get copyWith =>
+      throw _privateConstructorUsedError;
+}
+
+/// @nodoc
+abstract class $BookingShopCopyWith<$Res> {
+  factory $BookingShopCopyWith(
+    BookingShop value,
+    $Res Function(BookingShop) then,
+  ) = _$BookingShopCopyWithImpl<$Res, BookingShop>;
+  @useResult
+  $Res call({
+    String name,
+    String? address,
+    String city,
+    String? phone,
+    double? latitude,
+    double? longitude,
+  });
+}
+
+/// @nodoc
+class _$BookingShopCopyWithImpl<$Res, $Val extends BookingShop>
+    implements $BookingShopCopyWith<$Res> {
+  _$BookingShopCopyWithImpl(this._value, this._then);
+
+  // ignore: unused_field
+  final $Val _value;
+  // ignore: unused_field
+  final $Res Function($Val) _then;
+
+  /// Create a copy of BookingShop
+  /// with the given fields replaced by the non-null parameter values.
+  @pragma('vm:prefer-inline')
+  @override
+  $Res call({
+    Object? name = null,
+    Object? address = freezed,
+    Object? city = null,
+    Object? phone = freezed,
+    Object? latitude = freezed,
+    Object? longitude = freezed,
+  }) {
+    return _then(
+      _value.copyWith(
+            name: null == name
+                ? _value.name
+                : name // ignore: cast_nullable_to_non_nullable
+                      as String,
+            address: freezed == address
+                ? _value.address
+                : address // ignore: cast_nullable_to_non_nullable
+                      as String?,
+            city: null == city
+                ? _value.city
+                : city // ignore: cast_nullable_to_non_nullable
+                      as String,
+            phone: freezed == phone
+                ? _value.phone
+                : phone // ignore: cast_nullable_to_non_nullable
+                      as String?,
+            latitude: freezed == latitude
+                ? _value.latitude
+                : latitude // ignore: cast_nullable_to_non_nullable
+                      as double?,
+            longitude: freezed == longitude
+                ? _value.longitude
+                : longitude // ignore: cast_nullable_to_non_nullable
+                      as double?,
+          )
+          as $Val,
+    );
+  }
+}
+
+/// @nodoc
+abstract class _$$BookingShopImplCopyWith<$Res>
+    implements $BookingShopCopyWith<$Res> {
+  factory _$$BookingShopImplCopyWith(
+    _$BookingShopImpl value,
+    $Res Function(_$BookingShopImpl) then,
+  ) = __$$BookingShopImplCopyWithImpl<$Res>;
+  @override
+  @useResult
+  $Res call({
+    String name,
+    String? address,
+    String city,
+    String? phone,
+    double? latitude,
+    double? longitude,
+  });
+}
+
+/// @nodoc
+class __$$BookingShopImplCopyWithImpl<$Res>
+    extends _$BookingShopCopyWithImpl<$Res, _$BookingShopImpl>
+    implements _$$BookingShopImplCopyWith<$Res> {
+  __$$BookingShopImplCopyWithImpl(
+    _$BookingShopImpl _value,
+    $Res Function(_$BookingShopImpl) _then,
+  ) : super(_value, _then);
+
+  /// Create a copy of BookingShop
+  /// with the given fields replaced by the non-null parameter values.
+  @pragma('vm:prefer-inline')
+  @override
+  $Res call({
+    Object? name = null,
+    Object? address = freezed,
+    Object? city = null,
+    Object? phone = freezed,
+    Object? latitude = freezed,
+    Object? longitude = freezed,
+  }) {
+    return _then(
+      _$BookingShopImpl(
+        name: null == name
+            ? _value.name
+            : name // ignore: cast_nullable_to_non_nullable
+                  as String,
+        address: freezed == address
+            ? _value.address
+            : address // ignore: cast_nullable_to_non_nullable
+                  as String?,
+        city: null == city
+            ? _value.city
+            : city // ignore: cast_nullable_to_non_nullable
+                  as String,
+        phone: freezed == phone
+            ? _value.phone
+            : phone // ignore: cast_nullable_to_non_nullable
+                  as String?,
+        latitude: freezed == latitude
+            ? _value.latitude
+            : latitude // ignore: cast_nullable_to_non_nullable
+                  as double?,
+        longitude: freezed == longitude
+            ? _value.longitude
+            : longitude // ignore: cast_nullable_to_non_nullable
+                  as double?,
+      ),
+    );
+  }
+}
+
+/// @nodoc
+@JsonSerializable()
+class _$BookingShopImpl implements _BookingShop {
+  const _$BookingShopImpl({
+    required this.name,
+    this.address,
+    required this.city,
+    this.phone,
+    this.latitude,
+    this.longitude,
+  });
+
+  factory _$BookingShopImpl.fromJson(Map<String, dynamic> json) =>
+      _$$BookingShopImplFromJson(json);
+
+  @override
+  final String name;
+  @override
+  final String? address;
+  @override
+  final String city;
+  @override
+  final String? phone;
+  @override
+  final double? latitude;
+  @override
+  final double? longitude;
+
+  @override
+  String toString() {
+    return 'BookingShop(name: $name, address: $address, city: $city, phone: $phone, latitude: $latitude, longitude: $longitude)';
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        (other.runtimeType == runtimeType &&
+            other is _$BookingShopImpl &&
+            (identical(other.name, name) || other.name == name) &&
+            (identical(other.address, address) || other.address == address) &&
+            (identical(other.city, city) || other.city == city) &&
+            (identical(other.phone, phone) || other.phone == phone) &&
+            (identical(other.latitude, latitude) ||
+                other.latitude == latitude) &&
+            (identical(other.longitude, longitude) ||
+                other.longitude == longitude));
+  }
+
+  @JsonKey(includeFromJson: false, includeToJson: false)
+  @override
+  int get hashCode =>
+      Object.hash(runtimeType, name, address, city, phone, latitude, longitude);
+
+  /// Create a copy of BookingShop
+  /// with the given fields replaced by the non-null parameter values.
+  @JsonKey(includeFromJson: false, includeToJson: false)
+  @override
+  @pragma('vm:prefer-inline')
+  _$$BookingShopImplCopyWith<_$BookingShopImpl> get copyWith =>
+      __$$BookingShopImplCopyWithImpl<_$BookingShopImpl>(this, _$identity);
+
+  @override
+  Map<String, dynamic> toJson() {
+    return _$$BookingShopImplToJson(this);
+  }
+}
+
+abstract class _BookingShop implements BookingShop {
+  const factory _BookingShop({
+    required final String name,
+    final String? address,
+    required final String city,
+    final String? phone,
+    final double? latitude,
+    final double? longitude,
+  }) = _$BookingShopImpl;
+
+  factory _BookingShop.fromJson(Map<String, dynamic> json) =
+      _$BookingShopImpl.fromJson;
+
+  @override
+  String get name;
+  @override
+  String? get address;
+  @override
+  String get city;
+  @override
+  String? get phone;
+  @override
+  double? get latitude;
+  @override
+  double? get longitude;
+
+  /// Create a copy of BookingShop
+  /// with the given fields replaced by the non-null parameter values.
+  @override
+  @JsonKey(includeFromJson: false, includeToJson: false)
+  _$$BookingShopImplCopyWith<_$BookingShopImpl> get copyWith =>
+      throw _privateConstructorUsedError;
+}
+
 BookingModel _$BookingModelFromJson(Map<String, dynamic> json) {
   return _BookingModel.fromJson(json);
 }
@@ -246,7 +512,16 @@ mixin _$BookingModel {
   String get pickupCity => throw _privateConstructorUsedError;
   String get createdAt => throw _privateConstructorUsedError;
   BookingBikeRef get bike => throw _privateConstructorUsedError;
-  bool get hasReview => throw _privateConstructorUsedError;
+  bool get hasReview =>
+      throw _privateConstructorUsedError; // --- ADR-117 (absent on older servers: all optional) ---
+  num? get dailyRate => throw _privateConstructorUsedError;
+  int? get rentalDays => throw _privateConstructorUsedError;
+  num? get securityDeposit => throw _privateConstructorUsedError;
+  String? get acceptBy => throw _privateConstructorUsedError;
+  String? get cancelReason => throw _privateConstructorUsedError;
+  String? get cancelNote => throw _privateConstructorUsedError;
+  String get paymentStatus => throw _privateConstructorUsedError;
+  BookingShop? get shop => throw _privateConstructorUsedError;
 
   /// Serializes this BookingModel to a JSON map.
   Map<String, dynamic> toJson() => throw _privateConstructorUsedError;
@@ -275,9 +550,18 @@ abstract class $BookingModelCopyWith<$Res> {
     String createdAt,
     BookingBikeRef bike,
     bool hasReview,
+    num? dailyRate,
+    int? rentalDays,
+    num? securityDeposit,
+    String? acceptBy,
+    String? cancelReason,
+    String? cancelNote,
+    String paymentStatus,
+    BookingShop? shop,
   });
 
   $BookingBikeRefCopyWith<$Res> get bike;
+  $BookingShopCopyWith<$Res>? get shop;
 }
 
 /// @nodoc
@@ -304,6 +588,14 @@ class _$BookingModelCopyWithImpl<$Res, $Val extends BookingModel>
     Object? createdAt = null,
     Object? bike = null,
     Object? hasReview = null,
+    Object? dailyRate = freezed,
+    Object? rentalDays = freezed,
+    Object? securityDeposit = freezed,
+    Object? acceptBy = freezed,
+    Object? cancelReason = freezed,
+    Object? cancelNote = freezed,
+    Object? paymentStatus = null,
+    Object? shop = freezed,
   }) {
     return _then(
       _value.copyWith(
@@ -343,6 +635,38 @@ class _$BookingModelCopyWithImpl<$Res, $Val extends BookingModel>
                 ? _value.hasReview
                 : hasReview // ignore: cast_nullable_to_non_nullable
                       as bool,
+            dailyRate: freezed == dailyRate
+                ? _value.dailyRate
+                : dailyRate // ignore: cast_nullable_to_non_nullable
+                      as num?,
+            rentalDays: freezed == rentalDays
+                ? _value.rentalDays
+                : rentalDays // ignore: cast_nullable_to_non_nullable
+                      as int?,
+            securityDeposit: freezed == securityDeposit
+                ? _value.securityDeposit
+                : securityDeposit // ignore: cast_nullable_to_non_nullable
+                      as num?,
+            acceptBy: freezed == acceptBy
+                ? _value.acceptBy
+                : acceptBy // ignore: cast_nullable_to_non_nullable
+                      as String?,
+            cancelReason: freezed == cancelReason
+                ? _value.cancelReason
+                : cancelReason // ignore: cast_nullable_to_non_nullable
+                      as String?,
+            cancelNote: freezed == cancelNote
+                ? _value.cancelNote
+                : cancelNote // ignore: cast_nullable_to_non_nullable
+                      as String?,
+            paymentStatus: null == paymentStatus
+                ? _value.paymentStatus
+                : paymentStatus // ignore: cast_nullable_to_non_nullable
+                      as String,
+            shop: freezed == shop
+                ? _value.shop
+                : shop // ignore: cast_nullable_to_non_nullable
+                      as BookingShop?,
           )
           as $Val,
     );
@@ -355,6 +679,20 @@ class _$BookingModelCopyWithImpl<$Res, $Val extends BookingModel>
   $BookingBikeRefCopyWith<$Res> get bike {
     return $BookingBikeRefCopyWith<$Res>(_value.bike, (value) {
       return _then(_value.copyWith(bike: value) as $Val);
+    });
+  }
+
+  /// Create a copy of BookingModel
+  /// with the given fields replaced by the non-null parameter values.
+  @override
+  @pragma('vm:prefer-inline')
+  $BookingShopCopyWith<$Res>? get shop {
+    if (_value.shop == null) {
+      return null;
+    }
+
+    return $BookingShopCopyWith<$Res>(_value.shop!, (value) {
+      return _then(_value.copyWith(shop: value) as $Val);
     });
   }
 }
@@ -378,10 +716,20 @@ abstract class _$$BookingModelImplCopyWith<$Res>
     String createdAt,
     BookingBikeRef bike,
     bool hasReview,
+    num? dailyRate,
+    int? rentalDays,
+    num? securityDeposit,
+    String? acceptBy,
+    String? cancelReason,
+    String? cancelNote,
+    String paymentStatus,
+    BookingShop? shop,
   });
 
   @override
   $BookingBikeRefCopyWith<$Res> get bike;
+  @override
+  $BookingShopCopyWith<$Res>? get shop;
 }
 
 /// @nodoc
@@ -407,6 +755,14 @@ class __$$BookingModelImplCopyWithImpl<$Res>
     Object? createdAt = null,
     Object? bike = null,
     Object? hasReview = null,
+    Object? dailyRate = freezed,
+    Object? rentalDays = freezed,
+    Object? securityDeposit = freezed,
+    Object? acceptBy = freezed,
+    Object? cancelReason = freezed,
+    Object? cancelNote = freezed,
+    Object? paymentStatus = null,
+    Object? shop = freezed,
   }) {
     return _then(
       _$BookingModelImpl(
@@ -446,6 +802,38 @@ class __$$BookingModelImplCopyWithImpl<$Res>
             ? _value.hasReview
             : hasReview // ignore: cast_nullable_to_non_nullable
                   as bool,
+        dailyRate: freezed == dailyRate
+            ? _value.dailyRate
+            : dailyRate // ignore: cast_nullable_to_non_nullable
+                  as num?,
+        rentalDays: freezed == rentalDays
+            ? _value.rentalDays
+            : rentalDays // ignore: cast_nullable_to_non_nullable
+                  as int?,
+        securityDeposit: freezed == securityDeposit
+            ? _value.securityDeposit
+            : securityDeposit // ignore: cast_nullable_to_non_nullable
+                  as num?,
+        acceptBy: freezed == acceptBy
+            ? _value.acceptBy
+            : acceptBy // ignore: cast_nullable_to_non_nullable
+                  as String?,
+        cancelReason: freezed == cancelReason
+            ? _value.cancelReason
+            : cancelReason // ignore: cast_nullable_to_non_nullable
+                  as String?,
+        cancelNote: freezed == cancelNote
+            ? _value.cancelNote
+            : cancelNote // ignore: cast_nullable_to_non_nullable
+                  as String?,
+        paymentStatus: null == paymentStatus
+            ? _value.paymentStatus
+            : paymentStatus // ignore: cast_nullable_to_non_nullable
+                  as String,
+        shop: freezed == shop
+            ? _value.shop
+            : shop // ignore: cast_nullable_to_non_nullable
+                  as BookingShop?,
       ),
     );
   }
@@ -464,6 +852,14 @@ class _$BookingModelImpl implements _BookingModel {
     required this.createdAt,
     required this.bike,
     required this.hasReview,
+    this.dailyRate,
+    this.rentalDays,
+    this.securityDeposit,
+    this.acceptBy,
+    this.cancelReason,
+    this.cancelNote,
+    this.paymentStatus = 'UNPAID',
+    this.shop,
   });
 
   factory _$BookingModelImpl.fromJson(Map<String, dynamic> json) =>
@@ -487,10 +883,28 @@ class _$BookingModelImpl implements _BookingModel {
   final BookingBikeRef bike;
   @override
   final bool hasReview;
+  // --- ADR-117 (absent on older servers: all optional) ---
+  @override
+  final num? dailyRate;
+  @override
+  final int? rentalDays;
+  @override
+  final num? securityDeposit;
+  @override
+  final String? acceptBy;
+  @override
+  final String? cancelReason;
+  @override
+  final String? cancelNote;
+  @override
+  @JsonKey()
+  final String paymentStatus;
+  @override
+  final BookingShop? shop;
 
   @override
   String toString() {
-    return 'BookingModel(id: $id, status: $status, startDate: $startDate, endDate: $endDate, totalPrice: $totalPrice, pickupCity: $pickupCity, createdAt: $createdAt, bike: $bike, hasReview: $hasReview)';
+    return 'BookingModel(id: $id, status: $status, startDate: $startDate, endDate: $endDate, totalPrice: $totalPrice, pickupCity: $pickupCity, createdAt: $createdAt, bike: $bike, hasReview: $hasReview, dailyRate: $dailyRate, rentalDays: $rentalDays, securityDeposit: $securityDeposit, acceptBy: $acceptBy, cancelReason: $cancelReason, cancelNote: $cancelNote, paymentStatus: $paymentStatus, shop: $shop)';
   }
 
   @override
@@ -511,7 +925,22 @@ class _$BookingModelImpl implements _BookingModel {
                 other.createdAt == createdAt) &&
             (identical(other.bike, bike) || other.bike == bike) &&
             (identical(other.hasReview, hasReview) ||
-                other.hasReview == hasReview));
+                other.hasReview == hasReview) &&
+            (identical(other.dailyRate, dailyRate) ||
+                other.dailyRate == dailyRate) &&
+            (identical(other.rentalDays, rentalDays) ||
+                other.rentalDays == rentalDays) &&
+            (identical(other.securityDeposit, securityDeposit) ||
+                other.securityDeposit == securityDeposit) &&
+            (identical(other.acceptBy, acceptBy) ||
+                other.acceptBy == acceptBy) &&
+            (identical(other.cancelReason, cancelReason) ||
+                other.cancelReason == cancelReason) &&
+            (identical(other.cancelNote, cancelNote) ||
+                other.cancelNote == cancelNote) &&
+            (identical(other.paymentStatus, paymentStatus) ||
+                other.paymentStatus == paymentStatus) &&
+            (identical(other.shop, shop) || other.shop == shop));
   }
 
   @JsonKey(includeFromJson: false, includeToJson: false)
@@ -527,6 +956,14 @@ class _$BookingModelImpl implements _BookingModel {
     createdAt,
     bike,
     hasReview,
+    dailyRate,
+    rentalDays,
+    securityDeposit,
+    acceptBy,
+    cancelReason,
+    cancelNote,
+    paymentStatus,
+    shop,
   );
 
   /// Create a copy of BookingModel
@@ -545,15 +982,23 @@ class _$BookingModelImpl implements _BookingModel {
 
 abstract class _BookingModel implements BookingModel {
   const factory _BookingModel({
-    required String id,
-    required String status,
-    required String startDate,
-    required String endDate,
-    required num totalPrice,
-    required String pickupCity,
-    required String createdAt,
-    required BookingBikeRef bike,
-    required bool hasReview,
+    required final String id,
+    required final String status,
+    required final String startDate,
+    required final String endDate,
+    required final num totalPrice,
+    required final String pickupCity,
+    required final String createdAt,
+    required final BookingBikeRef bike,
+    required final bool hasReview,
+    final num? dailyRate,
+    final int? rentalDays,
+    final num? securityDeposit,
+    final String? acceptBy,
+    final String? cancelReason,
+    final String? cancelNote,
+    final String paymentStatus,
+    final BookingShop? shop,
   }) = _$BookingModelImpl;
 
   factory _BookingModel.fromJson(Map<String, dynamic> json) =
@@ -576,7 +1021,23 @@ abstract class _BookingModel implements BookingModel {
   @override
   BookingBikeRef get bike;
   @override
-  bool get hasReview;
+  bool get hasReview; // --- ADR-117 (absent on older servers: all optional) ---
+  @override
+  num? get dailyRate;
+  @override
+  int? get rentalDays;
+  @override
+  num? get securityDeposit;
+  @override
+  String? get acceptBy;
+  @override
+  String? get cancelReason;
+  @override
+  String? get cancelNote;
+  @override
+  String get paymentStatus;
+  @override
+  BookingShop? get shop;
 
   /// Create a copy of BookingModel
   /// with the given fields replaced by the non-null parameter values.

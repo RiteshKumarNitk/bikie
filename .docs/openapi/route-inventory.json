@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-28T13:42:24.379Z",
-  "count": 209,
+  "generatedAt": "2026-12-29T13:49:55.377Z",
+  "count": 213,
   "routes": [
     {
       "path": "/api/account-type-requests",
@@ -559,6 +559,14 @@
       "file": "apps/web/app/api/auth/[...all]/route.ts"
     },
     {
+      "path": "/api/bikes/{slug}/availability",
+      "methods": [
+        "GET"
+      ],
+      "auth": "public-or-unclassified",
+      "file": "apps/web/app/api/bikes/[slug]/availability/route.ts"
+    },
+    {
       "path": "/api/bikes/{slug}/reviews",
       "methods": [
         "GET",
@@ -630,6 +638,14 @@
       ],
       "auth": "session",
       "file": "apps/web/app/api/bookings/[id]/cancel/route.ts"
+    },
+    {
+      "path": "/api/bookings/quote",
+      "methods": [
+        "POST"
+      ],
+      "auth": "public-or-unclassified",
+      "file": "apps/web/app/api/bookings/quote/route.ts"
     },
     {
       "path": "/api/bookings",
@@ -706,6 +722,14 @@
       ],
       "auth": "cron",
       "file": "apps/web/app/api/cron/membership-expiry-reminders/route.ts"
+    },
+    {
+      "path": "/api/cron/rental-tick",
+      "methods": [
+        "GET"
+      ],
+      "auth": "cron",
+      "file": "apps/web/app/api/cron/rental-tick/route.ts"
     },
     {
       "path": "/api/cron/rider-location-cleanup",
@@ -1169,6 +1193,14 @@
       ],
       "auth": "partner",
       "file": "apps/web/app/api/partner/bikes/route.ts"
+    },
+    {
+      "path": "/api/partner/bookings/{id}/paid",
+      "methods": [
+        "POST"
+      ],
+      "auth": "partner",
+      "file": "apps/web/app/api/partner/bookings/[id]/paid/route.ts"
     },
     {
       "path": "/api/partner/bookings/{id}",

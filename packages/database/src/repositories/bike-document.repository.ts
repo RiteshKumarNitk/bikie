@@ -52,7 +52,13 @@ export async function upsertDocument(params: {
   const doc = await prisma.bikeDocument.upsert({
     where: { bikeId_type: { bikeId: params.bikeId, type: params.type } },
     create: params,
-    update: { filePublicId: params.filePublicId, fileFormat: params.fileFormat, expiresAt: params.expiresAt },
+    // ADR-117: a new paper restarts the 15-day expiry reminder.
+    update: {
+      filePublicId: params.filePublicId,
+      fileFormat: params.fileFormat,
+      expiresAt: params.expiresAt,
+      expiryReminderAt: null,
+    },
   });
   const replacedPublicId =
     existing && existing.filePublicId !== params.filePublicId ? existing.filePublicId : null;
@@ -70,4 +76,37 @@ export async function deleteDocument(bikeId: string, type: DocumentType): Promis
   if (!doc) return null;
   await prisma.bikeDocument.deleteMany({ where: { id: doc.id } });
   return doc.filePublicId;
+}
+
+/** ADR-117 — papers (INSURANCE, PUC, PERMIT) that expire after `now` but by `until`, whose owner
+ * hasn't been reminded yet. */
+export async function findDueExpiryReminders(now: Date, until: Date, limit = 200) {
+  const docs = await prisma.bikeDocument.findMany({
+    where: {
+      type: { in: ["INSURANCE", "PUC", "PERMIT"] },
+      expiresAt: { gt: now, lte: until },
+      expiryReminderAt: null,
+      bike: { ownerId: { not: null } },
+    },
+    take: limit,
+    orderBy: { expiresAt: "asc" },
+    select: { id: true, type: true, expiresAt: true, bike: { select: { id: true, name: true, ownerId: true } } },
+  });
+  return docs.map((d) => ({
+    id: d.id,
+    type: d.type,
+    expiresAt: d.expiresAt!,
+    bikeId: d.bike.id,
+    bikeName: d.bike.name,
+    ownerId: d.bike.ownerId!,
+  }));
+}
+
+/** ADR-117 — marks the reminder sent; false if another run already did (send nothing then). */
+export async function claimExpiryReminder(id: string, now: Date): Promise<boolean> {
+  const { count } = await prisma.bikeDocument.updateMany({
+    where: { id, expiryReminderAt: null },
+    data: { expiryReminderAt: now },
+  });
+  return count === 1;
 }

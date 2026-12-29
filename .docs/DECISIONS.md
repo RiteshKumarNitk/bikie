@@ -6160,3 +6160,93 @@ rule that BIKIE does **not** approve listings: owners publish, admins can only h
   `POST /api/bookings`; wishlist doesn't use `publicBikeWhere`; partner ID documents uploaded at
   onboarding are still public Cloudinary URLs; the web `BookingCard` is a "coming soon" stub that
   adds a 5% tax line the server never charges.
+
+## ADR-117: Rental Phase 2 — real pickup/return times, server price quote, busy calendar, 2-hour accept window, booking notifications, scheduled rental job
+
+**Status.** Accepted, 2026-12-29 (owner approved Phase 2 and its five defaults). Code on branch
+`rental-phase-1`, on top of ADR-116. The migration `20261229000000_rental_booking_phase2` is **not
+applied to any shared database**; it was applied and checked only on the throwaway local Docker
+PostGIS database used for ADR-116.
+
+**Context.** After ADR-116 a rider still booked whole days with no time, saw no calendar (the
+server refused an overlap only after "Confirm"), and got a price the app computed itself; the web
+`BookingCard` was a stub with a 5% tax the server never charged. Nobody was notified about any
+booking. A `PENDING` request held its dates until the owner acted, so an owner who never opened the
+app blocked the bike forever. `POST /api/bookings` accepted past dates and an owner's own bike.
+
+**Decision.**
+1. **Pickup and return are real instants.** Bookings stay half-open `[start, end)`. New clients
+   send date-times; older app builds keep sending whole days (midnight to midnight, India time),
+   which still work (owner default 4). Each started 24 hours is one rental day: 25 hours is 2 days
+   (owner default 1; `rentalDaysBetween`, unchanged).
+2. **One evaluator for quote and booking** (`evaluate` in `booking.application.ts`): window sanity
+   (`checkBookingWindow`: end after start; pickup not before today, India time, so an older app's
+   "today at midnight" still works; at most 365 days ahead), own bike, and the ADR-116 min/max
+   rental days. `POST /api/bookings/quote` (public; with a session it also flags the caller's own
+   bike) returns days, daily rate, rental total, deposit, delivery charge (shown only, owner
+   default 3), "pay at pickup" total, the rules and the cancellation text, plus `available` and
+   `unavailableReason`. `POST /api/bookings` runs the same checks before the locked insert. New
+   refusals: 400 `IN_THE_PAST`, 400 `TOO_FAR_AHEAD`, 409 `OWN_BIKE`, 400 `LICENCE_NOT_CONFIRMED`
+   (only when `licenceConfirmed: false` is sent; older apps send nothing and are not refused).
+3. **Price snapshot.** A booking stores `dailyRate`, `rentalDays`, `securityDeposit`,
+   `rulesSnapshot` and `licenceConfirmedAt` at creation, so a later price or rule change by the
+   owner doesn't touch existing bookings. `totalPrice` stays the rent only (deposit separate).
+4. **Busy calendar.** `GET /api/bikes/:slug/availability` returns merged busy spans (non-cancelled
+   bookings and owner blocks) from today for 396 days — times only, never who booked. The mobile
+   date picker greys out fully busy days and the sheet names a partial clash before the rider taps
+   Confirm; the web card does the same. Search takes optional `pickupAt`/`returnAt` (both or
+   neither) and then returns only bikes free for that whole window and whose min/max rental days
+   fit it.
+5. **Accept window.** A `PENDING` request gets `acceptBy` = 2 hours from creation, or the pickup
+   time if that is sooner; a pickup already passed (older app, "today") gets the full 2 hours
+   (owner default 2). Accepting after `acceptBy` is refused (409, conditional update with
+   `acceptBy IS NULL OR acceptBy > now`). The scheduled job cancels expired requests with
+   `cancelReason = TIMEOUT`, which frees the dates.
+6. **Cancel reasons, no new statuses.** The five booking statuses are unchanged (older apps keep
+   working). A cancelled booking now carries `cancelReason` (`RIDER_CANCELLED`, `OWNER_DECLINED`,
+   `OWNER_CANCELLED`, `NO_SHOW`, `TIMEOUT`), an optional owner note (200 chars), and
+   `cancelledAt`. Owner "cancel" on a `PENDING` booking is recorded as declined, on a `CONFIRMED`
+   one as cancelled. `NO_SHOW` is owner-only, only from `CONFIRMED`, and only after the pickup
+   time (conditional `startDate <= now`).
+7. **Pay at the shop.** `paymentMethod` defaults to `PAY_AT_SHOP` and `paymentStatus` to `UNPAID`;
+   `POST /api/partner/bookings/:id/paid` lets the owner record payment for a
+   confirmed/active/completed booking (conditional, 409 otherwise). No money moves in the app.
+8. **Shop details only after confirmation.** The rider's booking DTO includes the shop (name,
+   address, city, phone, coordinates) only for `CONFIRMED`/`ACTIVE` bookings; the app shows Call
+   and Directions.
+9. **Notifications** (in-app + push through the existing `NotificationService`, nine new
+   `NotificationType` values): new request or instant booking (owner), accepted, declined,
+   cancelled by either side, request expired (both), pickup reminder 24 hours before (both;
+   skipped when the booking was made less than a day before pickup), return reminder 2 hours
+   before (rider), late return 30 minutes after the return time (both), admin hid a bike (owner,
+   with the reason), and a bike paper expiring within 15 days (owner; ADR-116's deferred
+   reminder). A failed notification is logged and never fails the booking action. Time-of-day
+   return and late notices are skipped for older apps' whole-day bookings, which have no real
+   return time.
+10. **Scheduled rental job.** `GET /api/cron/rental-tick` (`CRON_SECRET`), every 5 minutes from
+    the existing cron container. Each send is claimed first with a conditional update on its own
+    timestamp column (`pickupReminderAt`, `returnReminderAt`, `lateNoticeAt`,
+    `BikeDocument.expiryReminderAt`; ADR-052), so overlapping runs never double-send. Replacing a
+    paper clears its reminder stamp.
+11. **Screens.** Mobile rider sheet: date range picker with busy days greyed, pickup and return
+    times, server price breakdown, licence tick, Confirm enabled only when all checks pass. Bikes
+    tab: optional dates chip. Bookings tab: times, accept-by, cancel reason, deposit, shop block.
+    Provider bookings: five tabs (New, Upcoming, On ride, Completed, Cancelled) with counts,
+    accept-by countdown, overdue flag, Accept/Decline with an optional note, no-show, Mark paid.
+    Web: the bike page `BookingCard` books for real (no tax line), and the rider's
+    `/dashboard/bookings` shows the same details. The web provider bookings page is still
+    read-only; provider actions are in the app.
+
+**Consequences.**
+- One additive, hand-written migration: 9 `NotificationType` values, 3 enums, 14 `Booking`
+  columns, 1 `BikeDocument` column, 3 indexes. Existing bookings keep their values; new columns
+  are null or take their defaults (`PAY_AT_SHOP`, `UNPAID`). Nothing is dropped or rewritten.
+  Applied on local Docker PostGIS on top of ADR-116's migration; `prisma migrate diff` afterwards
+  showed only the known `rider_location` indexes (ADR-016).
+- Not covered in Phase 2: weekly/monthly prices (still daily rate × days), delivery to the
+  rider's address, shop opening hours, a rental licence number, online payment, deposits held in
+  the app, hourly rentals.
+- `docker/cron/entrypoint.sh` is baked into the cron image, and the deploy workflow rebuilds only
+  `web`: the cron image must be rebuilt on the VPS once after this deploys, or `rental-tick`
+  never runs.
+- Not verified on a shared database, a real phone, or with real push/cron on the VPS.

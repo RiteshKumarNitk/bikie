@@ -74,6 +74,9 @@ export interface BikeSearchParams {
   sort?: "price_asc" | "price_desc" | "rating";
   page?: number;
   pageSize?: number;
+  /** ADR-117 — ISO date-times; only bikes free for the whole window (both or neither). */
+  pickupAt?: string;
+  returnAt?: string;
 }
 
 /** ADR-116 — one bike in the owner's own fleet list (`GET /api/partner/bikes`). */

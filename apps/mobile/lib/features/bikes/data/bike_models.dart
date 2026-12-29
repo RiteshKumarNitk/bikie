@@ -107,6 +107,8 @@ class BikeSearchParams {
     this.sort,
     this.page = 1,
     this.pageSize = 12,
+    this.pickupAt,
+    this.returnAt,
   });
 
   final String? location;
@@ -122,6 +124,12 @@ class BikeSearchParams {
   final int page;
   final int pageSize;
 
+  /// ADR-117 — only bikes free for this whole pickup → return window (both or neither).
+  final DateTime? pickupAt;
+  final DateTime? returnAt;
+
+  bool get hasDates => pickupAt != null && returnAt != null;
+
   Map<String, dynamic> toQuery() => {
         if (location != null && location!.isNotEmpty) 'location': location,
         if (city != null && city!.isNotEmpty) 'city': city,
@@ -131,6 +139,8 @@ class BikeSearchParams {
         if (brand != null && brand!.isNotEmpty) 'brand': brand,
         if (instantBooking != null) 'instantBooking': instantBooking.toString(),
         if (sort != null) 'sort': sort,
+        if (hasDates) 'pickupAt': pickupAt!.toUtc().toIso8601String(),
+        if (hasDates) 'returnAt': returnAt!.toUtc().toIso8601String(),
         'page': page,
         'pageSize': pageSize,
       };
@@ -146,6 +156,9 @@ class BikeSearchParams {
     bool? instantBooking,
     String? sort,
     int? page,
+    DateTime? pickupAt,
+    DateTime? returnAt,
+    bool clearDates = false,
   }) {
     return BikeSearchParams(
       location: location ?? this.location,
@@ -158,6 +171,8 @@ class BikeSearchParams {
       sort: sort ?? this.sort,
       page: page ?? this.page,
       pageSize: pageSize,
+      pickupAt: clearDates ? null : (pickupAt ?? this.pickupAt),
+      returnAt: clearDates ? null : (returnAt ?? this.returnAt),
     );
   }
 }

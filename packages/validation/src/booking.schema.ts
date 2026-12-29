@@ -5,9 +5,20 @@ export const createBookingSchema = z.object({
   startDate: z.string().min(1),
   endDate: z.string().min(1),
   pickupCity: z.string().min(1),
+  /** ADR-117 — the rider ticked "I have a valid driving licence". New clients always send it;
+   * older app versions don't, and still book. `false` is refused. */
+  licenceConfirmed: z.boolean().optional(),
 });
 
 export type CreateBookingInput = z.infer<typeof createBookingSchema>;
+
+/** ADR-117 — `POST /api/bookings/quote`: price and availability for a date-time range. */
+export const bookingQuoteSchema = z.object({
+  bikeId: z.string().min(1),
+  startDate: z.string().min(1),
+  endDate: z.string().min(1),
+});
+export type BookingQuoteInput = z.infer<typeof bookingQuoteSchema>;
 
 // --- Partner fleet (Service Provider's own bikes) ---
 
@@ -82,6 +93,10 @@ export type UpdatePartnerBikeInput = z.infer<typeof updatePartnerBikeSchema>;
  * Which moves are legal from the current status is decided server-side (booking-transitions.ts). */
 export const partnerBookingStatusSchema = z.object({
   status: z.enum(["CONFIRMED", "ACTIVE", "COMPLETED", "CANCELLED"]),
+  /** ADR-117 — only with CANCELLED on a CONFIRMED booking whose pickup time has passed. */
+  reason: z.enum(["NO_SHOW"]).optional(),
+  /** ADR-117 — optional note the rider sees with a decline or cancel. */
+  note: z.string().trim().max(200).optional(),
 });
 export type PartnerBookingStatusInput = z.infer<typeof partnerBookingStatusSchema>;
 

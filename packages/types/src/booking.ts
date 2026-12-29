@@ -1,3 +1,26 @@
+export type BookingCancelReason = "RIDER_CANCELLED" | "OWNER_DECLINED" | "OWNER_CANCELLED" | "NO_SHOW" | "TIMEOUT";
+export type BookingPaymentMethod = "PAY_AT_SHOP";
+export type BookingPaymentStatus = "UNPAID" | "PAID";
+
+/** ADR-117 — the rules the rider saw when booking (null on bookings made before ADR-117). */
+export interface BookingRulesSnapshot {
+  kmLimitPerDay: number | null;
+  extraKmRate: number | null;
+  lateChargePerHour: number | null;
+  helmetCount: number | null;
+}
+
+/** ADR-117 — where to pick the bike up. Only sent once the booking is CONFIRMED or ACTIVE, and
+ * null for bikes with no Service Provider (BIKIE-owned stock). */
+export interface BookingShopDTO {
+  name: string;
+  address: string | null;
+  city: string;
+  phone: string | null;
+  latitude: number | null;
+  longitude: number | null;
+}
+
 export interface BookingDTO {
   id: string;
   status: string;
@@ -13,4 +36,46 @@ export interface BookingDTO {
     brand: string;
   };
   hasReview: boolean;
+  // --- ADR-117 (additive: older clients ignore these keys) ---
+  dailyRate: number | null;
+  rentalDays: number | null;
+  securityDeposit: number | null;
+  rules: BookingRulesSnapshot | null;
+  acceptBy: string | null;
+  cancelReason: BookingCancelReason | null;
+  cancelNote: string | null;
+  paymentMethod: BookingPaymentMethod;
+  paymentStatus: BookingPaymentStatus;
+  shop: BookingShopDTO | null;
+}
+
+/** ADR-117 — `POST /api/bookings/quote`: the server's own price for a date-time range. The
+ * booking itself is priced by the same code, so this is exactly what the rider will be charged. */
+export interface BookingQuoteDTO {
+  available: boolean;
+  /** Why `available` is false: the dates clash, are outside the owner's limits, or are invalid. */
+  unavailableReason: "BIKE_UNAVAILABLE" | "RENTAL_DAYS_OUT_OF_RANGE" | "INVALID_DATES" | "IN_THE_PAST" | "TOO_FAR_AHEAD" | "OWN_BIKE" | null;
+  rentalDays: number;
+  dailyRate: number;
+  rentalTotal: number;
+  securityDeposit: number;
+  /** Shown for information only — delivery is arranged with the shop, not booked in the app. */
+  deliveryCharge: number | null;
+  /** Rental + deposit, paid at the shop at pickup. The deposit comes back on return. */
+  payableAtPickup: number;
+  minRentalDays: number;
+  maxRentalDays: number | null;
+  instantBooking: boolean;
+  /** Plain-language cancellation and payment rule. */
+  cancellationRule: string;
+  rules: BookingRulesSnapshot;
+}
+
+/** ADR-117 — `GET /api/bikes/:slug/availability`: the times this bike can't be booked (bookings
+ * and owner-blocked days merged), never who booked them. Half-open ranges: [start, end). */
+export interface BikeAvailabilityDTO {
+  bikeId: string;
+  from: string;
+  to: string;
+  busy: { start: string; end: string }[];
 }

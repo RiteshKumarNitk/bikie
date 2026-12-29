@@ -355,6 +355,12 @@ class PartnerBooking {
     required this.bikeName,
     required this.bikeImageUrl,
     required this.renterName,
+    this.acceptBy,
+    this.cancelReason,
+    this.cancelNote,
+    this.paymentStatus = 'UNPAID',
+    this.securityDeposit,
+    this.rentalDays,
   });
 
   final String id;
@@ -366,6 +372,16 @@ class PartnerBooking {
   final String bikeName;
   final String bikeImageUrl;
   final String renterName;
+  // --- ADR-117 (absent on older servers) ---
+  /// A PENDING request is cancelled automatically if not accepted by then.
+  final DateTime? acceptBy;
+  final String? cancelReason;
+  final String? cancelNote;
+  final String paymentStatus;
+  final double? securityDeposit;
+  final int? rentalDays;
+
+  bool get isPaid => paymentStatus == 'PAID';
 
   factory PartnerBooking.fromJson(Map<String, dynamic> json) {
     final bike = json['bike'] as Map<String, dynamic>? ?? const {};
@@ -380,9 +396,54 @@ class PartnerBooking {
       bikeName: bike['name'] as String? ?? '',
       bikeImageUrl: bike['imageUrl'] as String? ?? '',
       renterName: renter['name'] as String? ?? 'Rider',
+      acceptBy: json['acceptBy'] == null ? null : DateTime.parse(json['acceptBy'] as String).toLocal(),
+      cancelReason: json['cancelReason'] as String?,
+      cancelNote: json['cancelNote'] as String?,
+      paymentStatus: json['paymentStatus'] as String? ?? 'UNPAID',
+      securityDeposit: _toDoubleOrNull(json['securityDeposit']),
+      rentalDays: (json['rentalDays'] as num?)?.toInt(),
     );
   }
 }
+
+/// ADR-117 — the provider's five booking tabs, in order.
+enum PartnerBookingTab {
+  newRequests('New'),
+  upcoming('Upcoming'),
+  onRide('On ride'),
+  completed('Completed'),
+  cancelled('Cancelled');
+
+  const PartnerBookingTab(this.label);
+  final String label;
+
+  static PartnerBookingTab forStatus(String status) => switch (status) {
+        'PENDING' => PartnerBookingTab.newRequests,
+        'CONFIRMED' => PartnerBookingTab.upcoming,
+        'ACTIVE' => PartnerBookingTab.onRide,
+        'COMPLETED' => PartnerBookingTab.completed,
+        _ => PartnerBookingTab.cancelled,
+      };
+}
+
+/// ADR-117 — why a booking was cancelled, as the provider reads it.
+String? ownerCancelReasonLabel(String? reason) => switch (reason) {
+      'RIDER_CANCELLED' => 'Rider cancelled',
+      'OWNER_DECLINED' => 'You declined',
+      'OWNER_CANCELLED' => 'You cancelled',
+      'NO_SHOW' => 'No-show',
+      'TIMEOUT' => 'Not accepted in time',
+      _ => null,
+    };
+
+/// ADR-117 — a no-show can only be marked on a confirmed booking once its pickup time has come.
+bool canMarkNoShow(PartnerBooking b, DateTime now) => b.status == 'CONFIRMED' && !b.startDate.isAfter(now);
+
+/// ADR-117 — the rider is past their return time and the bike isn't marked returned.
+bool isReturnOverdue(PartnerBooking b, DateTime now) => b.status == 'ACTIVE' && b.endDate.isBefore(now);
+
+/// ADR-117 — "Paid at shop" can be recorded once the booking is confirmed, and only once.
+bool canMarkPaid(PartnerBooking b) => !b.isPaid && const {'CONFIRMED', 'ACTIVE', 'COMPLETED'}.contains(b.status);
 
 /// One owner action on a booking: the button label and the status it moves the booking to.
 /// Mirrors the server's booking-transitions.ts OWNER map exactly.
@@ -396,7 +457,7 @@ class BookingAction {
 
 List<BookingAction> ownerActionsFor(String status) => switch (status) {
       'PENDING' => const [
-          BookingAction('Confirm', 'CONFIRMED'),
+          BookingAction('Accept', 'CONFIRMED'),
           BookingAction('Decline', 'CANCELLED', destructive: true),
         ],
       'CONFIRMED' => const [

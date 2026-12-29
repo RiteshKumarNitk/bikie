@@ -72,6 +72,9 @@ export async function findFeaturedBikes(limit: number) {
 }
 
 export interface BikeSearchFilters {
+  /** ADR-117 — only bikes free for the whole [pickupAt, returnAt) window. */
+  pickupAt?: string;
+  returnAt?: string;
   location?: string;
   city?: string;
   category?: string;
@@ -91,9 +94,23 @@ export async function countBikesByCity() {
   return rows.map((r) => ({ city: r.city, count: r._count._all }));
 }
 
+/** ADR-117 — free for the whole window: no live booking and no owner block overlaps it, and the
+ * window's length (24-hour days, rounded up) fits the owner's min/max rental days. */
+export function freeForWindowWhere(pickupAt: Date, returnAt: Date): Prisma.BikeWhereInput {
+  const days = Math.max(1, Math.ceil((returnAt.getTime() - pickupAt.getTime()) / 86_400_000));
+  return {
+    bookings: { none: { status: { not: "CANCELLED" }, startDate: { lt: returnAt }, endDate: { gt: pickupAt } } },
+    blocks: { none: { startDate: { lt: returnAt }, endDate: { gt: pickupAt } } },
+    minRentalDays: { lte: days },
+    OR: [{ maxRentalDays: null }, { maxRentalDays: { gte: days } }],
+  };
+}
+
 export async function searchBikes(filters: BikeSearchFilters) {
+  const window =
+    filters.pickupAt && filters.returnAt ? freeForWindowWhere(new Date(filters.pickupAt), new Date(filters.returnAt)) : null;
   const where: Prisma.BikeWhereInput = {
-    AND: [publicBikeWhere()],
+    AND: [publicBikeWhere(), ...(window ? [window] : [])],
     ...(filters.location && {
       OR: [
         { city: { contains: filters.location, mode: "insensitive" } },
@@ -177,16 +194,48 @@ function decimalOrNull(value: Prisma.Decimal | null): number | null {
 export async function findBikeForBooking(id: string) {
   const bike = await prisma.bike.findFirst({
     where: { id, ...publicBikeWhere() },
-    select: { id: true, pricePerDay: true, instantBooking: true, minRentalDays: true, maxRentalDays: true },
+    select: {
+      id: true,
+      name: true,
+      ownerId: true,
+      pricePerDay: true,
+      instantBooking: true,
+      minRentalDays: true,
+      maxRentalDays: true,
+      // --- ADR-117: copied onto the booking and shown in the quote ---
+      securityDeposit: true,
+      deliveryAvailable: true,
+      deliveryCharge: true,
+      kmLimitPerDay: true,
+      extraKmRate: true,
+      lateChargePerHour: true,
+      helmetCount: true,
+    },
   });
   if (!bike) return null;
   return {
     id: bike.id,
+    name: bike.name,
+    ownerId: bike.ownerId,
     pricePerDay: bike.pricePerDay.toNumber(),
     instantBooking: bike.instantBooking,
     minRentalDays: bike.minRentalDays,
     maxRentalDays: bike.maxRentalDays,
+    securityDeposit: bike.securityDeposit.toNumber(),
+    deliveryCharge: bike.deliveryAvailable ? decimalOrNull(bike.deliveryCharge) : null,
+    rules: {
+      kmLimitPerDay: bike.kmLimitPerDay,
+      extraKmRate: decimalOrNull(bike.extraKmRate),
+      lateChargePerHour: decimalOrNull(bike.lateChargePerHour),
+      helmetCount: bike.helmetCount,
+    },
   };
+}
+
+/** ADR-117 — a public bike's id by slug (the availability calendar is slug-addressed). */
+export async function findPublicBikeIdBySlug(slug: string): Promise<string | null> {
+  const bike = await prisma.bike.findFirst({ where: { slug, ...publicBikeWhere() }, select: { id: true } });
+  return bike?.id ?? null;
 }
 
 /** The owner's own fleet — every status, never filtered by `publicBikeWhere`. ADR-116 adds the
@@ -426,12 +475,18 @@ export async function findAllBikesAdmin(now: Date = new Date()) {
 
 /** ADR-116 — admin takes a bike off the app (a complaint, a wrong listing). Only an admin can set
  * or clear HIDDEN; the owner's own status switch can't touch it. */
-export async function hideBikeByAdmin(bikeId: string, adminUserId: string, reason: string): Promise<boolean> {
+export async function hideBikeByAdmin(
+  bikeId: string,
+  adminUserId: string,
+  reason: string,
+): Promise<{ ownerId: string | null; name: string } | null> {
   const { count } = await prisma.bike.updateMany({
     where: { id: bikeId },
     data: { listingStatus: "HIDDEN", hiddenAt: new Date(), hiddenReason: reason, hiddenByUserId: adminUserId },
   });
-  return count > 0;
+  if (count === 0) return null;
+  // ADR-117: the caller tells the owner, so it needs who that is.
+  return prisma.bike.findUnique({ where: { id: bikeId }, select: { ownerId: true, name: true } });
 }
 
 /** ADR-116 — undoes `hideBikeByAdmin`: the bike goes back to LIVE. A bike that isn't HIDDEN is

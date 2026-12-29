@@ -85,6 +85,25 @@ enum BookingStatus {
   CANCELLED
 }
 
+/// ADR-117 — why a booking ended up CANCELLED. A reason, not a status: the five statuses stay.
+enum BookingCancelReason {
+  RIDER_CANCELLED
+  OWNER_DECLINED
+  OWNER_CANCELLED
+  NO_SHOW
+  TIMEOUT
+}
+
+/// ADR-117 — launch: the rider pays at the shop; the app only records it.
+enum BookingPaymentMethod {
+  PAY_AT_SHOP
+}
+
+enum BookingPaymentStatus {
+  UNPAID
+  PAID
+}
+
 enum TripType {
   WEEKEND
   ADVENTURE
@@ -319,6 +338,16 @@ enum NotificationType {
   GROUP_JOIN_REQUESTED
   GROUP_JOIN_REJECTED
   GROUP_MEMBER_REMOVED
+  // --- ADR-117: bike rental bookings ---
+  BOOKING_REQUESTED
+  BOOKING_CONFIRMED
+  BOOKING_DECLINED
+  BOOKING_CANCELLED
+  BOOKING_EXPIRED
+  BOOKING_REMINDER
+  BOOKING_LATE_RETURN
+  BIKE_HIDDEN
+  BIKE_DOCUMENT_EXPIRING
 }
 
 // --- Better Auth core models ---
@@ -636,6 +665,8 @@ model BikeDocument {
   filePublicId String
   fileFormat   String
   expiresAt    DateTime?
+  /// ADR-117 — when the owner was told this paper expires within 15 days; cleared on re-upload.
+  expiryReminderAt DateTime?
   createdAt    DateTime         @default(now())
   updatedAt    DateTime         @updatedAt
 
@@ -755,10 +786,31 @@ model Booking {
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
   review       Review?
+  // --- ADR-117 (all nullable or defaulted: bookings made before it keep working) ---
+  /// What the rider was quoted, copied at booking time so a later rate change never touches it.
+  dailyRate          Decimal?             @db.Decimal(10, 2)
+  rentalDays         Int?
+  securityDeposit    Decimal?             @db.Decimal(10, 2)
+  /// Rules shown at booking time: kmLimitPerDay, extraKmRate, lateChargePerHour, helmetCount.
+  rulesSnapshot      Json?
+  /// A PENDING request is cancelled (reason TIMEOUT) if the owner hasn't accepted by then.
+  acceptBy           DateTime?
+  cancelReason       BookingCancelReason?
+  cancelNote         String?
+  cancelledAt        DateTime?
+  licenceConfirmedAt DateTime?
+  paymentMethod      BookingPaymentMethod @default(PAY_AT_SHOP)
+  paymentStatus      BookingPaymentStatus @default(UNPAID)
+  pickupReminderAt   DateTime?
+  returnReminderAt   DateTime?
+  lateNoticeAt       DateTime?
 
   @@index([userId])
   @@index([bikeId])
   @@index([bikeId, startDate, endDate])
+  @@index([status, acceptBy])
+  @@index([status, startDate])
+  @@index([status, endDate])
 }
 
 model Review {

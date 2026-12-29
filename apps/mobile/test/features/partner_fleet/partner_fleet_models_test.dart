@@ -170,4 +170,54 @@ void main() {
       expect(apiDay(DateTime(2027, 1, 5)), '2027-01-05');
     });
   });
+
+  group('ADR-117 provider bookings', () {
+    PartnerBooking booking(String status, {DateTime? start, DateTime? end, String paid = 'UNPAID'}) => PartnerBooking.fromJson({
+          'id': 'bk1',
+          'status': status,
+          'startDate': (start ?? DateTime(2027, 1, 5, 10)).toUtc().toIso8601String(),
+          'endDate': (end ?? DateTime(2027, 1, 7, 18)).toUtc().toIso8601String(),
+          'totalPrice': 3000,
+          'pickupCity': 'Jaipur',
+          'bike': {'name': 'Wego', 'imageUrl': ''},
+          'renter': {'name': 'Asha'},
+          'paymentStatus': paid,
+          'acceptBy': '2027-01-04T08:30:00.000Z',
+          'cancelReason': 'OWNER_DECLINED',
+          'cancelNote': 'In service',
+          'securityDeposit': '2000',
+        });
+
+    test('each status lands in exactly one of the five tabs', () {
+      expect(PartnerBookingTab.forStatus('PENDING'), PartnerBookingTab.newRequests);
+      expect(PartnerBookingTab.forStatus('CONFIRMED'), PartnerBookingTab.upcoming);
+      expect(PartnerBookingTab.forStatus('ACTIVE'), PartnerBookingTab.onRide);
+      expect(PartnerBookingTab.forStatus('COMPLETED'), PartnerBookingTab.completed);
+      expect(PartnerBookingTab.forStatus('CANCELLED'), PartnerBookingTab.cancelled);
+      expect(PartnerBookingTab.values.map((t) => t.label), ['New', 'Upcoming', 'On ride', 'Completed', 'Cancelled']);
+    });
+
+    test('reads the deadline, cancel reason, payment and deposit', () {
+      final b = booking('CANCELLED');
+      expect(b.acceptBy, DateTime.parse('2027-01-04T08:30:00.000Z').toLocal());
+      expect(ownerCancelReasonLabel(b.cancelReason), 'You declined');
+      expect(b.cancelNote, 'In service');
+      expect(b.securityDeposit, 2000);
+      expect(b.isPaid, isFalse);
+      expect(ownerActionsFor('PENDING').first.label, 'Accept');
+    });
+
+    test('no-show only after pickup time; overdue only after return time; paid once confirmed', () {
+      final pickup = DateTime(2027, 1, 5, 10);
+      expect(canMarkNoShow(booking('CONFIRMED', start: pickup), DateTime(2027, 1, 5, 9)), isFalse);
+      expect(canMarkNoShow(booking('CONFIRMED', start: pickup), DateTime(2027, 1, 5, 10, 1)), isTrue);
+      expect(canMarkNoShow(booking('PENDING', start: pickup), DateTime(2027, 1, 6)), isFalse);
+      expect(isReturnOverdue(booking('ACTIVE'), DateTime(2027, 1, 7, 19)), isTrue);
+      expect(isReturnOverdue(booking('ACTIVE'), DateTime(2027, 1, 7, 17)), isFalse);
+      expect(canMarkPaid(booking('PENDING')), isFalse);
+      expect(canMarkPaid(booking('ACTIVE')), isTrue);
+      expect(canMarkPaid(booking('ACTIVE', paid: 'PAID')), isFalse);
+      expect(canMarkPaid(booking('CANCELLED')), isFalse);
+    });
+  });
 }

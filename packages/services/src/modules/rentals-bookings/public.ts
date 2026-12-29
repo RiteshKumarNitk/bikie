@@ -6,7 +6,9 @@ import {
   createBikeBlockAdapter,
   createBikeDocumentAdapter,
   createBikeLookupAdapter,
+  createBookingNotifierAdapter,
   createBookingRepositoryAdapter,
+  createBookingTasksAdapter,
   createBookingStatusAdapter,
   createFleetBikeRepositoryAdapter,
   createFleetPartnerLookupAdapter,
@@ -40,6 +42,8 @@ export function createRentalsBookingsModule(
     bikeBlocks: overrides.bikeBlocks ?? createBikeBlockAdapter(),
     bikeDocuments: overrides.bikeDocuments ?? createBikeDocumentAdapter(),
     privateFiles: overrides.privateFiles ?? createPrivateFileStorageAdapter(),
+    bookingTasks: overrides.bookingTasks ?? createBookingTasksAdapter(),
+    notifier: overrides.notifier ?? createBookingNotifierAdapter(),
   };
 
   return {
@@ -63,7 +67,19 @@ export function setRentalsBookingsModuleForTests(module: RentalsBookingsModule |
 }
 
 export type { RentalsBookingsPorts } from "./ports";
-export type { CreateBookingResult } from "./application/booking.application";
+export type { CreateBookingResult, QuoteResult } from "./application/booking.application";
+export { PAPER_REMINDER_DAYS } from "./application/booking.application";
+export {
+  ACCEPT_WINDOW_MS,
+  CANCELLATION_RULE,
+  MAX_BOOK_AHEAD_DAYS,
+  acceptDeadline,
+  checkBookingWindow,
+  formatBookingWindow,
+  isWholeDayRange,
+  mergeRanges,
+  priceFor,
+} from "./domain/booking-window";
 export type { CreateReviewResult } from "./application/review.application";
 export {
   computeBookingTotal,
@@ -80,6 +96,7 @@ export { generateBikeSlug } from "./application/fleet.application";
 export type {
   FleetFailureReason,
   BookingTransitionFailureReason,
+  BookingChangeOptions,
   ListingFailureReason,
   BlockFailureReason,
   DocumentFailureReason,

@@ -15,6 +15,22 @@ class BookingBikeRef with _$BookingBikeRef {
   factory BookingBikeRef.fromJson(Map<String, dynamic> json) => _$BookingBikeRefFromJson(json);
 }
 
+/// ADR-117 — where to pick the bike up. The server only sends it once the booking is CONFIRMED
+/// or ACTIVE.
+@freezed
+class BookingShop with _$BookingShop {
+  const factory BookingShop({
+    required String name,
+    String? address,
+    required String city,
+    String? phone,
+    double? latitude,
+    double? longitude,
+  }) = _BookingShop;
+
+  factory BookingShop.fromJson(Map<String, dynamic> json) => _$BookingShopFromJson(json);
+}
+
 /// Mirrors `packages/types/src/booking.ts` `BookingDTO`.
 @freezed
 class BookingModel with _$BookingModel {
@@ -28,6 +44,15 @@ class BookingModel with _$BookingModel {
     required String createdAt,
     required BookingBikeRef bike,
     required bool hasReview,
+    // --- ADR-117 (absent on older servers: all optional) ---
+    num? dailyRate,
+    int? rentalDays,
+    num? securityDeposit,
+    String? acceptBy,
+    String? cancelReason,
+    String? cancelNote,
+    @Default('UNPAID') String paymentStatus,
+    BookingShop? shop,
   }) = _BookingModel;
 
   factory BookingModel.fromJson(Map<String, dynamic> json) => _$BookingModelFromJson(json);

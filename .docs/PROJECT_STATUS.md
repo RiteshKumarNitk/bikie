@@ -6,8 +6,10 @@ updated, as part of every non-trivial change (see `AGENTS.md`'s future-feature w
 
 ## Current branch / latest commit
 
-- Branch: `master` (`31c8091`, ADR-115, live). Rental Phase 1 (ADR-116) is on branch
-  `rental-phase-1`, created from that commit, **not committed yet**.
+- Branch: `master` (`31c8091`, ADR-115, live). Rental Phase 1 (ADR-116) is committed on branch
+  `rental-phase-1` (`1238bb5`, pushed, not merged); Rental Phase 2 (ADR-117) is committed and pushed
+  on the same branch (2026-12-29), not merged. Neither phase's migration is applied to any shared
+  database.
 - Mobile app version: `12.0.8+20` (`apps/mobile/pubspec.yaml`) — versioning convention:
   `versionName` increments `12.0.1`, `12.0.2`, `12.0.3`, ... per release, build number (`+N`)
   increments alongside it; never a fixed version string.
@@ -66,8 +68,28 @@ what had actually shipped — that file's content is now merged into this matrix
 
 (Newest first — see `.docs/CHANGELOG.md` for full detail on each.)
 
-0. Rental Phase 1 (ADR-116, 2026-12-28), on branch `rental-phase-1`, **not committed, not
-   merged, not deployed**. From the owner's "BIKIE Rental: end-to-end plan" (Phase 0 report, then
+0. Rental Phase 2: booking (ADR-117, 2026-12-29), committed and pushed on branch `rental-phase-1`
+   on top of Phase 1, **not merged, not deployed**. Built with the owner's five defaults: real pickup
+   and return times (each started 24 hours = 1 day), a 2-hour accept window (never past pickup),
+   delivery charge shown only, older apps keep booking whole days without the licence tick, and
+   the web `BookingCard` books for real with no tax line. Adds: server price quote
+   (`POST /api/bookings/quote`), busy calendar (`GET /api/bikes/:slug/availability`), search by
+   pickup/return time, past-date/too-far/own-bike/licence guards, price snapshot on the booking,
+   automatic timeout of unanswered requests, cancel reasons (incl. no-show) and owner notes,
+   pay-at-shop "Mark paid", shop address/phone after confirmation, nine booking/bike notification
+   types, and a 5-minute `rental-tick` cron (timeouts, pickup/return/late reminders, 15-day paper
+   reminder). Mobile: new booking sheet (date range with busy days greyed, times, server price,
+   licence tick), dates chip on Bikes, five provider booking tabs. Needs a new migration,
+   `20261229000000_rental_booking_phase2` (additive only), **not applied to any shared
+   database** — applied on the local Docker PostGIS database only. The deploy workflow rebuilds
+   only `web`, so after deploying, the cron image must be rebuilt by hand on the VPS
+   (`docker compose build cron && docker compose up -d cron`) or `rental-tick` never runs. The
+   same gap likely applies to `membership-expiry-reminders` (added 2026-12-14); unconfirmed —
+   check `docker compose exec cron cat /etc/crontabs/root` on the VPS. Not verified on a phone,
+   a shared database, or with real push/cron on the VPS.
+
+0. Rental Phase 1 (ADR-116, 2026-12-28), committed on branch `rental-phase-1` (`1238bb5`,
+   pushed), **not merged, not deployed**. From the owner's "BIKIE Rental: end-to-end plan" (Phase 0 report, then
    Phase 1 with four approved defaults): listing status DRAFT/LIVE/PAUSED/HIDDEN (existing bikes
    stay LIVE); a publish rule (basics + 4 photos + registration number) that doesn't apply to old
    live bikes; rental rules on the bike and on the rider bike page; min/max rental days enforced
@@ -274,12 +296,11 @@ what had actually shipped — that file's content is now merged into this matrix
 
 ## Pending features / backlog
 
-- Rental Phase 2+ (from the owner's rental plan, after ADR-116): booking notifications to owner
-  and rider (none exist today), the 15-day paper-expiry reminder, a `PENDING` booking that blocks
-  its dates forever, past-date and own-bike guards on `POST /api/bookings`, weekly/monthly
-  pricing (columns exist, unused), wishlist applying the rider visibility rule, the web
-  `BookingCard` stub and its 5% tax line, and making partner ID documents private (they are
-  public Cloudinary URLs today).
+- Rental Phase 3+ (from the owner's rental plan, after ADR-117): weekly/monthly pricing (columns
+  exist, unused), delivery to the rider's address, shop opening hours, rental licence number,
+  online payment/deposits, provider actions on the web bookings page, wishlist applying the
+  rider visibility rule, and making partner ID documents private (they are public Cloudinary
+  URLs today).
 - A `PaymentTransaction` ledger for failed/pending/cancelled Razorpay payments (currently only
   `PAID`/`REFUNDED` are visible in admin reporting) — needs a migration + webhook wiring.
 - Extend the subscription-retry 5-minute grace-period fix (currently Rider-only) to
@@ -354,6 +375,13 @@ what had actually shipped — that file's content is now merged into this matrix
 
 ## Latest test results
 
+- 2026-12-29 (ADR-117, `rental-phase-1`): `vitest` 880/880 (842 prior + 38 new); `tsc --noEmit`
+  clean on `@bikie/types`, `@bikie/validation`, `@bikie/database`, `@bikie/services`, `apps/web`;
+  `next build` green; OpenAPI regenerated (213 routes). Migration applied on the local Docker
+  PostGIS database, plus 6 throwaway real-Postgres checks there (snapshot, busy ranges, dated
+  search, accept deadline, timeout, no-show, reminders, mark paid). Mobile: `flutter analyze` 0
+  issues; `flutter test` 1246/1246 (1229 prior + 17 new). Nothing exercised on a device, a
+  shared database or a deployed backend.
 - 2026-12-28 (ADR-116, `rental-phase-1`): `vitest` 842/842 (811 prior + 31 new); `tsc --noEmit`
   clean on `@bikie/validation`, `@bikie/types`, `@bikie/database`, `@bikie/services`, `apps/web`;
   `next build` green; OpenAPI regenerated (209 routes). Migration applied from scratch on a local

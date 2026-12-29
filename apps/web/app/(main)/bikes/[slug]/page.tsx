@@ -205,7 +205,14 @@ export default async function BikeDetailPage({ params }: { params: Promise<{ slu
           </div>
 
           <div>
-            <BookingCard bikeSlug={bike.slug} pricePerDay={bike.pricePerDay} securityDeposit={bike.securityDeposit} />
+            <BookingCard
+              bikeId={bike.id}
+              bikeSlug={bike.slug}
+              pricePerDay={bike.pricePerDay}
+              securityDeposit={bike.securityDeposit}
+              instantBooking={bike.instantBooking}
+              city={bike.city}
+            />
           </div>
         </div>
 

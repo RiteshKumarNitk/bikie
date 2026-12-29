@@ -39,4 +39,35 @@ describe("POST /api/bookings", () => {
     expect(res.status).toBe(409);
     expect((await res.json()).error).toBe("This bike isn't available for the selected dates");
   });
+
+  it("ADR-117: explains past dates, far-ahead dates, own bike and a missing licence tick", async () => {
+    requireSession.mockResolvedValue({ session: { user: { id: "u1" } }, error: null });
+    const cases = [
+      ["IN_THE_PAST", 400, "Pickup can't be in the past"],
+      ["TOO_FAR_AHEAD", 400, "Bookings open up to a year ahead"],
+      ["OWN_BIKE", 409, "You can't book your own bike"],
+      ["LICENCE_NOT_CONFIRMED", 400, "Please confirm you have a valid driving licence"],
+    ] as const;
+    for (const [reason, status, error] of cases) {
+      create.mockResolvedValueOnce({ ok: false, reason });
+      const res = await POST(post());
+      expect(res.status).toBe(status);
+      expect(await res.json()).toEqual({ error, code: reason });
+    }
+  });
+
+  it("ADR-117: passes the licence tick through and rejects a malformed body", async () => {
+    requireSession.mockResolvedValue({ session: { user: { id: "u1" } }, error: null });
+    create.mockResolvedValueOnce({ ok: true, booking: { id: "bk1" } });
+    const req = new Request("http://localhost", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ...body, licenceConfirmed: true }),
+    }) as unknown as NextRequest;
+    expect((await POST(req)).status).toBe(201);
+    expect(create).toHaveBeenCalledWith("u1", { ...body, licenceConfirmed: true });
+
+    const bad = new Request("http://localhost", { method: "POST", body: "not json" }) as unknown as NextRequest;
+    expect((await POST(bad)).status).toBe(400);
+  });
 });

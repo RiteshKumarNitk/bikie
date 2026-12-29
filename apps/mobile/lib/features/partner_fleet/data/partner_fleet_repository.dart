@@ -123,7 +123,23 @@ class PartnerFleetRepository {
     });
   }
 
-  Future<void> updateBookingStatus(String bookingId, String status) {
-    return apiGuard(() => _dio.patch('/api/partner/bookings/$bookingId', data: {'status': status}));
+  /// ADR-117: [noShow] marks a confirmed booking's rider as not turning up (after pickup time);
+  /// [note] is shown to the rider with a decline or cancel.
+  Future<void> updateBookingStatus(String bookingId, String status, {bool noShow = false, String? note}) {
+    return apiGuard(
+      () => _dio.patch(
+        '/api/partner/bookings/$bookingId',
+        data: {
+          'status': status,
+          if (noShow) 'reason': 'NO_SHOW',
+          if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+        },
+      ),
+    );
+  }
+
+  /// ADR-117 — record that the rider paid at the shop.
+  Future<void> markPaid(String bookingId) {
+    return apiGuard(() => _dio.post('/api/partner/bookings/$bookingId/paid'));
   }
 }

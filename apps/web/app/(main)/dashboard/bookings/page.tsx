@@ -8,6 +8,31 @@ import { EmptyState } from "@/components/shared/EmptyState";
 
 export const metadata: Metadata = { title: "My Bookings" };
 
+/** ADR-117 — status and cancel reasons in the rider's words. */
+const STATUS_LABEL: Record<string, string> = {
+  PENDING: "Waiting for the shop",
+  CONFIRMED: "Confirmed",
+  ACTIVE: "On ride",
+  COMPLETED: "Completed",
+  CANCELLED: "Cancelled",
+};
+const CANCEL_LABEL: Record<string, string> = {
+  RIDER_CANCELLED: "You cancelled",
+  OWNER_DECLINED: "The shop declined",
+  OWNER_CANCELLED: "The shop cancelled",
+  NO_SHOW: "Marked as no-show",
+  TIMEOUT: "The shop didn't respond in time",
+};
+const when = (iso: string) =>
+  new Date(iso).toLocaleString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "numeric",
+    month: "short",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  });
+
 const tabs = [
   { key: "", label: "All" },
   { key: "PENDING,CONFIRMED", label: "Upcoming" },
@@ -60,14 +85,38 @@ export default async function DashboardBookingsPage({
               <div className="min-w-0 flex-1">
                 <p className="font-medium">{booking.bike.name}</p>
                 <p className="text-sm text-foreground/60">
-                  {new Date(booking.startDate).toLocaleDateString("en-IN", { day: "numeric", month: "short" })} –{" "}
-                  {new Date(booking.endDate).toLocaleDateString("en-IN", { day: "numeric", month: "short" })} ·{" "}
-                  {booking.pickupCity}
+                  {when(booking.startDate)} – {when(booking.endDate)} · {booking.pickupCity}
                 </p>
+                {booking.status === "PENDING" && booking.acceptBy && (
+                  <p className="mt-1 text-xs text-foreground/60">The shop has until {when(booking.acceptBy)} to accept.</p>
+                )}
+                {booking.status === "CANCELLED" && booking.cancelReason && (
+                  <p className="mt-1 text-xs text-foreground/60">
+                    {CANCEL_LABEL[booking.cancelReason] ?? "Cancelled"}
+                    {booking.cancelNote ? `: "${booking.cancelNote}"` : ""}
+                  </p>
+                )}
+                {booking.shop && (
+                  <p className="mt-1 text-xs text-foreground/70">
+                    Pick up at {booking.shop.name}
+                    {booking.shop.address ? `, ${booking.shop.address}` : ""}, {booking.shop.city}
+                    {booking.shop.phone && (
+                      <>
+                        {" · "}
+                        <a href={`tel:${booking.shop.phone}`} className="font-medium text-accent-text hover:underline">
+                          Call {booking.shop.phone}
+                        </a>
+                      </>
+                    )}
+                  </p>
+                )}
               </div>
               <div className="text-right">
                 <p className="font-semibold">{formatCurrency(booking.totalPrice)}</p>
-                <span className="text-xs font-medium text-foreground/50">{booking.status}</span>
+                {booking.securityDeposit ? (
+                  <p className="text-xs text-foreground/50">+ {formatCurrency(booking.securityDeposit)} deposit</p>
+                ) : null}
+                <span className="text-xs font-medium text-foreground/50">{STATUS_LABEL[booking.status] ?? booking.status}</span>
               </div>
             </div>
           ))}

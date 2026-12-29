@@ -1,10 +1,74 @@
 # Changelog
 
 
+## 2026-12-29 — Rental Phase 2: booking with real times, server price, busy calendar, accept window, notifications (ADR-117)
+
+Branch `rental-phase-1`, on top of Phase 1, committed and pushed on 2026-12-29. **Not merged, not
+deployed; migration not applied to any shared database.**
+
+**Features**
+- Riders pick pickup and return date-times (each started 24 hours = 1 day). The price comes from
+  the server: rent, refundable deposit, delivery charge (shown only), and the total to pay at the
+  shop. Nothing is charged in the app.
+- Busy calendar: the date picker greys out fully booked or blocked days, and the booking sheet
+  says "Already booked from …" before Confirm. Confirm stays off until dates, price and the "I
+  have a valid driving licence" tick are all OK. The web bike page does the same and now books
+  for real (the fake 5% tax line is gone).
+- Bikes tab: a dates chip shows only bikes free for the whole window.
+- Requests for non-instant bikes must be accepted within 2 hours (or by pickup if sooner); after
+  that they're cancelled automatically and the dates are freed.
+- Cancelled bookings show why (rider, declined by shop, cancelled by shop, no-show, timed out)
+  and the shop's note. Riders see the shop's address and phone, with Call and Directions, once
+  the booking is confirmed.
+- Service Provider bookings: five tabs (New, Upcoming, On ride, Completed, Cancelled) with counts,
+  accept-by time, overdue flag, Decline/Cancel with an optional note, No-show (after pickup time),
+  and Mark paid.
+- Notifications: new request/booking, accepted, declined, cancelled, request expired, pickup
+  reminder (a day before), return reminder (2 hours before), return overdue, bike hidden by
+  BIKIE, and bike paper expiring in 15 days.
+
+**Technical changes**
+- New routes: `POST /api/bookings/quote` (public), `GET /api/bikes/:slug/availability` (public),
+  `POST /api/partner/bookings/:id/paid`, `GET /api/cron/rental-tick` (every 5 minutes in
+  `docker/cron/entrypoint.sh`). `GET /api/bikes` takes `pickupAt`/`returnAt`.
+  `POST /api/bookings` takes optional `licenceConfirmed` and refuses `IN_THE_PAST`,
+  `TOO_FAR_AHEAD`, `OWN_BIKE`, `LICENCE_NOT_CONFIRMED`. `PATCH /api/partner/bookings/:id` takes
+  optional `reason: "NO_SHOW"` and `note`.
+- Quote and booking share one evaluator, so they can't disagree. The booking stores rate, days,
+  deposit and rules at creation. Accept after the deadline, no-show before pickup, expiry and
+  every reminder are conditional updates (claim before you act).
+- Older apps keep working: whole-day bookings, no licence tick, same five statuses. They get no
+  return or overdue notices (no real return time).
+- `scripts/generate-openapi.mjs`: a route that reads the session only if present
+  (`getServerSession().catch(...)`) is labelled public, not session. OpenAPI regenerated (213
+  routes).
+- The deploy workflow rebuilds only `web`. The cron image has to be rebuilt by hand on the VPS
+  once (`docker compose build cron && docker compose up -d cron`) for `rental-tick` to run.
+
+**Migration**
+- `20261229000000_rental_booking_phase2` (hand-written, additive only): 9 new
+  `NotificationType` values; enums `BookingCancelReason`, `BookingPaymentMethod`,
+  `BookingPaymentStatus`; 14 new `Booking` columns (payment method/status with defaults, the
+  rest nullable); `BikeDocument.expiryReminderAt`; 3 indexes. Applied only to the local Docker
+  PostGIS test database.
+
+**Tests**
+- `vitest` 880/880 (38 new: booking window rules, quote, create guards, availability, owner
+  moves and notifications, scheduled tasks, new route tests, cron auth). `tsc --noEmit` clean on
+  types, validation, database, services and web; `next build` green.
+- Mobile `flutter analyze` 0 issues; `flutter test` 1246/1246 (17 new: booking calculator and
+  quote models, deep links, provider booking tabs model, booking sheet and provider bookings
+  widget tests).
+- 6 throwaway checks against the local Docker database (not committed): price snapshot and
+  defaults, busy ranges and dated search (half-open end), late accept refused, timeout expiry
+  once and dates freed, no-show before pickup refused, owner cancel with note, one-shot reminder
+  and paper claims, one-shot mark paid. Not tested on a phone, a shared database, or with real
+  push/cron.
+
 ## 2026-12-28 — Rental Phase 1: listing status, publish rule, blocked dates, bike papers, admin hide (ADR-116)
 
-Branch `rental-phase-1`. **Not committed, not deployed; migration not applied to any shared
-database.**
+Branch `rental-phase-1`, committed as `1238bb5` and pushed on 2026-12-29. **Not merged, not
+deployed; migration not applied to any shared database.**
 
 **Features**
 - Bikes now have a listing status: Draft, Live, Paused or Hidden (by BIKIE). Existing bikes stay

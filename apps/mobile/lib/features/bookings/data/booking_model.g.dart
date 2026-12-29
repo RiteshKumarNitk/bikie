@@ -23,6 +23,26 @@ Map<String, dynamic> _$$BookingBikeRefImplToJson(
   'brand': instance.brand,
 };
 
+_$BookingShopImpl _$$BookingShopImplFromJson(Map<String, dynamic> json) =>
+    _$BookingShopImpl(
+      name: json['name'] as String,
+      address: json['address'] as String?,
+      city: json['city'] as String,
+      phone: json['phone'] as String?,
+      latitude: (json['latitude'] as num?)?.toDouble(),
+      longitude: (json['longitude'] as num?)?.toDouble(),
+    );
+
+Map<String, dynamic> _$$BookingShopImplToJson(_$BookingShopImpl instance) =>
+    <String, dynamic>{
+      'name': instance.name,
+      'address': instance.address,
+      'city': instance.city,
+      'phone': instance.phone,
+      'latitude': instance.latitude,
+      'longitude': instance.longitude,
+    };
+
 _$BookingModelImpl _$$BookingModelImplFromJson(Map<String, dynamic> json) =>
     _$BookingModelImpl(
       id: json['id'] as String,
@@ -34,6 +54,16 @@ _$BookingModelImpl _$$BookingModelImplFromJson(Map<String, dynamic> json) =>
       createdAt: json['createdAt'] as String,
       bike: BookingBikeRef.fromJson(json['bike'] as Map<String, dynamic>),
       hasReview: json['hasReview'] as bool,
+      dailyRate: json['dailyRate'] as num?,
+      rentalDays: (json['rentalDays'] as num?)?.toInt(),
+      securityDeposit: json['securityDeposit'] as num?,
+      acceptBy: json['acceptBy'] as String?,
+      cancelReason: json['cancelReason'] as String?,
+      cancelNote: json['cancelNote'] as String?,
+      paymentStatus: json['paymentStatus'] as String? ?? 'UNPAID',
+      shop: json['shop'] == null
+          ? null
+          : BookingShop.fromJson(json['shop'] as Map<String, dynamic>),
     );
 
 Map<String, dynamic> _$$BookingModelImplToJson(_$BookingModelImpl instance) =>
@@ -47,4 +77,12 @@ Map<String, dynamic> _$$BookingModelImplToJson(_$BookingModelImpl instance) =>
       'createdAt': instance.createdAt,
       'bike': instance.bike,
       'hasReview': instance.hasReview,
+      'dailyRate': instance.dailyRate,
+      'rentalDays': instance.rentalDays,
+      'securityDeposit': instance.securityDeposit,
+      'acceptBy': instance.acceptBy,
+      'cancelReason': instance.cancelReason,
+      'cancelNote': instance.cancelNote,
+      'paymentStatus': instance.paymentStatus,
+      'shop': instance.shop,
     };

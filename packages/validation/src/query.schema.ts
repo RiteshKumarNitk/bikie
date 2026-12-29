@@ -26,6 +26,16 @@ export const bikeSearchQuerySchema = z.object({
   sort: z.enum(["price_asc", "price_desc", "rating"]).optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(48).default(12),
+  /** ADR-117 — only bikes free for this whole pickup → return window (ISO date-times; both or
+   * neither). */
+  pickupAt: z.string().datetime({ offset: true }).optional(),
+  returnAt: z.string().datetime({ offset: true }).optional(),
+}).refine((q) => (q.pickupAt === undefined) === (q.returnAt === undefined), {
+  message: "pickupAt and returnAt go together",
+  path: ["returnAt"],
+}).refine((q) => !q.pickupAt || !q.returnAt || new Date(q.returnAt) > new Date(q.pickupAt), {
+  message: "returnAt must be after pickupAt",
+  path: ["returnAt"],
 });
 
 // Query params commonly arrive as empty strings from unfilled HTML form fields

@@ -104,8 +104,10 @@ overlap for the same bike; reviews are only postable after a completed booking; 
 per-Rider.
 
 **Workflow**: Service Provider lists a bike (photos via Cloudinary, availability calendar) →
-Rider searches/filters → Rider requests booking → Service Provider accepts/declines → booking
-proceeds to pickup/return → Rider reviews.
+Rider searches/filters (optionally by pickup/return time) → Rider picks times, sees the price and
+ticks the licence box → instant bikes confirm at once, others wait up to 2 hours for the shop to
+accept (else cancelled automatically) → Rider sees the shop address → pickup, pay at the shop →
+return → Rider reviews.
 
 **Web implementation**: `apps/web/app/(dashboard)/bikes/*`, `apps/web/app/(dashboard)/bookings/*`.
 **Mobile implementation**: browse/detail/booking screens under `apps/mobile/lib/features/bikes/*`
@@ -162,32 +164,73 @@ bike's "Papers" screen (photo from camera or gallery; the API also accepts PDF u
 Files are private: the owner and admins get links that stop working after 5 minutes. Insurance,
 PUC and permit need the "valid till" date printed on them. Papers aren't needed to publish, but
 once an uploaded insurance, PUC or permit expires, riders can't see or book the bike until a new
-one is uploaded. No expiry reminder yet (planned for Phase 2 with booking notifications).
+one is uploaded. The owner gets a reminder 15 days before an uploaded paper expires (ADR-117).
+
+**Booking (ADR-117, rental Phase 2)**:
+- *Times and price*: pickup and return are real date-times (half-open). Each started 24 hours is
+  one day (25 hours = 2 days). Price = daily rate × days; the security deposit is separate; the
+  delivery charge is shown but not booked (pickup is from the shop). The rider pays at the shop at
+  pickup; nothing is charged in the app. The price comes from the server
+  (`POST /api/bookings/quote`, the same checks as the booking itself), and the booking stores
+  the rate, days, deposit and rules at that moment, so later owner changes don't affect it.
+- *Rules*: pickup not before today (India time) and at most 365 days ahead; return after pickup;
+  an owner can't book their own bike; the ADR-116 min/max rental days; the rider must tick "I
+  have a valid driving licence" (older app builds don't send the tick and aren't refused; they
+  also keep booking whole days, midnight to midnight).
+- *Calendar*: `GET /api/bikes/:slug/availability` gives the busy times (bookings that aren't
+  cancelled, plus owner blocks) for the next year, never who booked. The mobile date picker greys
+  out fully busy days and the sheet shows a clash ("Already booked from …") before Confirm; the
+  web card does the same. Confirm stays disabled until dates, price and licence tick are OK.
+  The Bikes tab has a dates chip that lists only bikes free for the whole window.
+- *Accept window*: a request (non-instant bike) must be accepted within 2 hours, or by pickup
+  time if sooner; after that it is cancelled automatically (reason "timeout") and the dates are
+  freed. A late Accept is refused.
+- *Cancelling*: statuses are unchanged (`PENDING`, `CONFIRMED`, `ACTIVE`, `COMPLETED`,
+  `CANCELLED`); a cancelled booking shows why: cancelled by rider, declined by shop, cancelled by
+  shop, no-show, or timed out, plus the shop's optional note. The rider can cancel before pickup
+  for free. The shop can mark a no-show only after the pickup time.
+- *After confirmation*: the rider sees the shop's name, address and phone with Call and
+  Directions buttons (not before).
+- *Provider (mobile)*: Bookings has five tabs (New, Upcoming, On ride, Completed, Cancelled) with
+  counts on New and On ride; each request shows its accept-by time (red under 30 minutes), an
+  overdue return is flagged, Decline/Cancel take an optional note, and "Mark paid" records the
+  shop payment. The web provider bookings page is still read-only.
+- *Notifications* (in-app + push): new request or booking (shop), accepted, declined, cancelled
+  (the other side), request expired (both), pickup reminder a day before (both; skipped if
+  booked less than a day ahead), return reminder 2 hours before (rider), return overdue 30
+  minutes after (both), bike hidden by BIKIE (shop, with reason), paper expiring (shop). Return
+  and overdue notices are skipped for older apps' whole-day bookings. Sent by the 5-minute
+  `rental-tick` cron job; each send is claimed first, so it never goes twice.
 
 **API endpoints**: `GET /api/bikes` (`city`, `location`, `category`, price, sort, `page`,
-`pageSize`), `GET /api/bikes/cities`, `GET /api/bikes/:id`, `POST /api/bookings`,
-`PATCH /api/bookings/:id`, `POST /api/bikes/:id/reviews`, `POST/DELETE /api/wishlist/:bikeId`;
+`pageSize`, `pickupAt` + `returnAt`), `GET /api/bikes/cities`, `GET /api/bikes/:id`,
+`GET /api/bikes/:slug/availability`, `POST /api/bookings/quote`, `POST /api/bookings`,
+`PATCH /api/bookings/:id`, `POST /api/bookings/:id/cancel`, `POST /api/bikes/:id/reviews`, `POST/DELETE /api/wishlist/:bikeId`;
 owner: `GET/POST /api/partner/bikes`, `GET/PATCH/DELETE /api/partner/bikes/:id`,
 `GET/POST /api/partner/bikes/:id/blocks`, `DELETE /api/partner/bikes/:id/blocks/:blockId`,
-`GET/POST /api/partner/bikes/:id/documents`, `DELETE /api/partner/bikes/:id/documents/:type`;
+`GET/POST /api/partner/bikes/:id/documents`, `DELETE /api/partner/bikes/:id/documents/:type`,
+`GET /api/partner/bookings`, `PATCH /api/partner/bookings/:id` (`status`, optional
+`reason: "NO_SHOW"`, `note`), `POST /api/partner/bookings/:id/paid`; cron:
+`GET /api/cron/rental-tick`;
 admin: `GET /api/admin/bikes`, `PATCH /api/admin/bikes/:id/visibility`,
 `GET /api/admin/bikes/:id/documents`.
 
 **DB dependencies**: `Bike`, `Booking`, `Review`, `WishlistItem`, `BikeImage`, `BikeBlock`,
-`BikeDocument` (migration `20261228000000_rental_listing_phase1`, **not yet applied to any shared
-database**).
+`BikeDocument` (migration `20261228000000_rental_listing_phase1`), and the booking lifecycle
+columns from migration `20261229000000_rental_booking_phase2` (both **not yet applied to any
+shared database**).
 
 **Edge cases**: no real cancellation-policy/security-deposit engine yet (open backlog item, see
 `.docs/PROJECT_STATUS.md`); double-booking is prevented by a `SELECT … FOR UPDATE` lock on the
 bike row plus an overlap check in the same transaction (`createBookingIfAvailable`), not by a DB
-constraint. Still open after Phase 1: no booking notifications; a `PENDING` booking blocks its
-dates until the owner acts; no past-date or own-bike guard on `POST /api/bookings`; the wishlist
-doesn't apply the rider visibility rule; the web `BookingCard` is a stub that adds a 5% tax line
-the server never charges.
+constraint. Still open after Phase 2: the wishlist doesn't apply the rider visibility rule;
+weekly/monthly prices are stored but unused; no delivery address, shop opening hours, rental
+licence number, online payment or hourly rentals; the web provider bookings page can't act on
+bookings.
 
 **Integration dependencies**: Cloudinary (images).
 
-**Related ADRs**: ADR-116 (rental Phase 1). The rest pre-dates most of the active ADR log; see the
+**Related ADRs**: ADR-116 (rental Phase 1), ADR-117 (rental Phase 2: booking). The rest pre-dates most of the active ADR log; see the
 early "Milestone 1/2" sections of `.docs/CHANGELOG.md` for its original build-out.
 
 ---

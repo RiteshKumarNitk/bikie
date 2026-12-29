@@ -68,6 +68,12 @@ void main() {
       expect(path, '/messages/convo-1');
     });
 
+    test('ADR-117: rental notifications open the rider bookings, provider bookings or fleet', () async {
+      expect(await resolver.resolve(entity: 'booking', entityId: 'bk-1'), '/bookings');
+      expect(await resolver.resolve(entity: 'partner_booking', entityId: 'bk-1'), '/partner/bookings');
+      expect(await resolver.resolve(entity: 'partner_bike', entityId: 'bike-1'), '/partner/fleet');
+    });
+
     test('an unrecognized or missing entity falls back to the notifications feed', () async {
       expect(await resolver.resolve(entity: null, entityId: null), '/notifications');
       expect(await resolver.resolve(entity: 'something_else', entityId: 'x'), '/notifications');

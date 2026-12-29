@@ -183,7 +183,14 @@ class _BikeDetailBody extends ConsumerWidget {
                     context.pushGuarded('/login');
                     return;
                   }
-                  final booking = await showCreateBookingSheet(context, bike);
+                  // ADR-117: start from the dates the rider searched with, if any.
+                  final search = ref.read(bikeSearchParamsProvider);
+                  final booking = await showCreateBookingSheet(
+                    context,
+                    bike,
+                    initialPickup: search.pickupAt,
+                    initialReturn: search.returnAt,
+                  );
                   if (booking != null && context.mounted) {
                     // '/bookings' is a ShellRoute tab (see AppShell's NavigationBar, which
                     // switches tabs with `context.go`, never `push`) — this screen lives outside
@@ -193,7 +200,9 @@ class _BikeDetailBody extends ConsumerWidget {
                     context.go('/bookings');
                     showAppToast(
                       context,
-                      'Booking request sent (${booking.status.toLowerCase()})',
+                      booking.status == 'CONFIRMED'
+                          ? 'Booking confirmed. The shop address is in your booking.'
+                          : 'Request sent. The shop has 2 hours to accept.',
                       variant: AppToastVariant.success,
                     );
                   }

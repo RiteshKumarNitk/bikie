@@ -27,8 +27,14 @@ const bikeInput = {
 
 function makePorts(overrides: Partial<RentalsBookingsPorts> = {}): RentalsBookingsPorts {
   return {
-    bikes: { findForBooking: vi.fn() },
-    bookings: { createIfAvailable: vi.fn(), findById: vi.fn(), findByUser: vi.fn(), findForPartner: vi.fn() },
+    bikes: { findForBooking: vi.fn(), findPublicIdBySlug: vi.fn(async () => null) },
+    bookings: {
+      createIfAvailable: vi.fn(),
+      findById: vi.fn(),
+      findByUser: vi.fn(),
+      findForPartner: vi.fn(),
+      findBusyRanges: vi.fn(async () => []),
+    },
     reviews: {
       findByBookingId: vi.fn(),
       create: vi.fn(),
@@ -44,10 +50,15 @@ function makePorts(overrides: Partial<RentalsBookingsPorts> = {}): RentalsBookin
       updateOwn: vi.fn(async () => null),
       deleteOwnIfUnbooked: vi.fn(async () => "DELETED" as const),
       setListingStatus: vi.fn(async () => true),
-      hideByAdmin: vi.fn(async () => true),
+      hideByAdmin: vi.fn(async () => ({ ownerId: "owner-1", name: "Bike" })),
       unhideByAdmin: vi.fn(async () => true),
     },
-    bookingStatus: { transition: vi.fn(async () => true), findForPartnerWithRenter: vi.fn(async () => []) },
+    bookingStatus: {
+      transition: vi.fn(async () => true),
+      findForPartnerWithRenter: vi.fn(async () => []),
+      findNotice: vi.fn(async () => null),
+      markPaid: vi.fn(async () => true),
+    },
     bikeBlocks: {
       listForOwnBike: vi.fn(async () => []),
       createIfFree: vi.fn(),
@@ -59,6 +70,15 @@ function makePorts(overrides: Partial<RentalsBookingsPorts> = {}): RentalsBookin
       downloadUrl: vi.fn((id: string) => `https://signed.example/${id}`),
       remove: vi.fn(async () => undefined),
     },
+    bookingTasks: {
+      findExpiredPendingIds: vi.fn(async () => []),
+      expirePending: vi.fn(async () => true),
+      findDueReminders: vi.fn(async () => []),
+      claimReminder: vi.fn(async () => true),
+      findDuePaperReminders: vi.fn(async () => []),
+      claimPaperReminder: vi.fn(async () => true),
+    },
+    notifier: { notify: vi.fn(async () => undefined) },
     ...overrides,
   };
 }
@@ -123,7 +143,7 @@ describe("fleet application", () => {
         updateOwn: vi.fn(async () => owned),
         deleteOwnIfUnbooked: vi.fn(async () => "DELETED" as const),
         setListingStatus: vi.fn(async () => true),
-        hideByAdmin: vi.fn(async () => true),
+        hideByAdmin: vi.fn(async () => ({ ownerId: "owner-1", name: "Bike" })),
         unhideByAdmin: vi.fn(async () => true),
       },
     });
@@ -146,20 +166,24 @@ describe("fleet application", () => {
     const ports = makePorts();
     const app = createFleetApplication(ports);
 
-    expect(await app.changeBookingStatus("OWNER", "owner-1", "bk1", "CONFIRMED")).toEqual({ ok: true });
+    const now = new Date("2027-01-04T06:00:00Z");
+    expect(await app.changeBookingStatus("OWNER", "owner-1", "bk1", "CONFIRMED", { now })).toEqual({ ok: true });
     expect(ports.bookingStatus.transition).toHaveBeenLastCalledWith({
       bookingId: "bk1",
       from: ["PENDING"],
       to: "CONFIRMED",
       ownerId: "owner-1",
+      // ADR-117: accepting only works while the accept deadline is still open.
+      acceptOpenAt: now,
     });
 
-    expect(await app.changeBookingStatus("RENTER", "rider-1", "bk1", "CANCELLED")).toEqual({ ok: true });
+    expect(await app.changeBookingStatus("RENTER", "rider-1", "bk1", "CANCELLED", { now })).toEqual({ ok: true });
     expect(ports.bookingStatus.transition).toHaveBeenLastCalledWith({
       bookingId: "bk1",
       from: ["PENDING", "CONFIRMED"],
       to: "CANCELLED",
       userId: "rider-1",
+      cancel: { reason: "RIDER_CANCELLED", note: null, at: now },
     });
   });
 

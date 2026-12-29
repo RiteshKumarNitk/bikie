@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/push/notification_deep_link.dart';
 import '../../../core/theme/app_theme.dart';
@@ -76,7 +77,14 @@ class _NotificationCard extends ConsumerWidget {
                 entity: notification.entity,
                 entityId: notification.entityId,
               );
-          if (path != '/notifications' && context.mounted) context.pushGuarded(path);
+          if (path == '/notifications' || !context.mounted) return;
+          // ADR-117: '/bookings' is a bottom-tab page that may already be in the stack; pushing it
+          // a second time collides on its page key, so switch to it instead.
+          if (path == '/bookings') {
+            context.go(path);
+          } else {
+            context.pushGuarded(path);
+          }
         },
         child: Padding(
           padding: const EdgeInsets.all(14),

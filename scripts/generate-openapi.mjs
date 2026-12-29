@@ -75,6 +75,9 @@ function detectAuth(src, openApiPath) {
   ) {
     return "session";
   }
+  // ADR-117: a route that reads the session only if there is one (`getServerSession().catch(...)`)
+  // works without login, e.g. the public booking quote.
+  if (/\bgetServerSession\s*\(\s*\)\s*\.catch\s*\(/.test(src)) return "public-or-unclassified";
   if (/\bgetServerSession\s*\(/.test(src)) return "session";
   return "public-or-unclassified";
 }

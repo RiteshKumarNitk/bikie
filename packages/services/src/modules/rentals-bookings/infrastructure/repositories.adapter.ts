@@ -7,11 +7,14 @@ import {
   reviewRepository,
   wishlistRepository,
 } from "@bikie/database";
+import { NotificationService } from "../../../notification.service";
 import { UploadService } from "../../../upload.service";
 import type {
   BikeBlockPort,
   BikeDocumentPort,
   BikeLookupPort,
+  BookingNotifierPort,
+  BookingTasksPort,
   PrivateFileStoragePort,
   BookingRepositoryPort,
   BookingStatusPort,
@@ -24,6 +27,7 @@ import type {
 export function createBikeLookupAdapter(): BikeLookupPort {
   return {
     findForBooking: (bikeId) => bikeRepository.findBikeForBooking(bikeId),
+    findPublicIdBySlug: (slug) => bikeRepository.findPublicBikeIdBySlug(slug),
   };
 }
 
@@ -42,6 +46,7 @@ export function createBookingRepositoryAdapter(): BookingRepositoryPort {
     },
     findByUser: (userId, status) => bookingRepository.findBookingsByUser(userId, status),
     findForPartner: (ownerId) => bookingRepository.findBookingsForPartnerBikes(ownerId),
+    findBusyRanges: (bikeId, from, to) => bookingRepository.findBusyRanges(bikeId, from, to),
   };
 }
 
@@ -115,5 +120,25 @@ export function createBookingStatusAdapter(): BookingStatusPort {
   return {
     transition: (params) => bookingRepository.transitionBookingStatus(params),
     findForPartnerWithRenter: (ownerId) => bookingRepository.findBookingsForPartnerBikesWithRenter(ownerId),
+    findNotice: (bookingId) => bookingRepository.findBookingNotice(bookingId),
+    markPaid: (bookingId, ownerId) => bookingRepository.markBookingPaid(bookingId, ownerId),
+  };
+}
+
+export function createBookingTasksAdapter(): BookingTasksPort {
+  return {
+    findExpiredPendingIds: (now) => bookingRepository.findExpiredPendingBookingIds(now),
+    expirePending: (id, now) => bookingRepository.expirePendingBooking(id, now),
+    findDueReminders: (kind, now) => bookingRepository.findDueBookingReminders(kind, now),
+    claimReminder: (id, kind, now) => bookingRepository.claimBookingReminder(id, kind, now),
+    findDuePaperReminders: (now, until) => bikeDocumentRepository.findDueExpiryReminders(now, until),
+    claimPaperReminder: (id, now) => bikeDocumentRepository.claimExpiryReminder(id, now),
+  };
+}
+
+export function createBookingNotifierAdapter(): BookingNotifierPort {
+  return {
+    notify: (userId, type, title, body, entity, entityId) =>
+      NotificationService.notify(userId, type, title, body, entity, entityId),
   };
 }

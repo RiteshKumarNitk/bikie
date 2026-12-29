@@ -1,4 +1,5 @@
 import { blockRangeFromDays } from "../domain/block-dates";
+import { formatBookingWindow } from "../domain/booking-window";
 import { allowedFromStatuses, type BookingActor, type BookingStatusValue } from "../domain/booking-transitions";
 import { missingForPublish, type PublishField } from "../domain/listing-rules";
 import { canListBikes } from "../domain/partner-features";
@@ -12,9 +13,12 @@ import type {
   PartnerBookingDTO,
   RentalsBookingsPorts,
 } from "../ports";
+import { createBookingTeller } from "./notify";
 
 export type FleetFailureReason = "NOT_A_PARTNER" | "WRONG_PARTNER_TYPE" | "NOT_FOUND" | "HAS_BOOKINGS";
 export type BookingTransitionFailureReason = "INVALID_TRANSITION" | "NOT_FOUND_OR_STALE";
+/** ADR-117 — options on an owner's move: a no-show reason and a note the rider sees. */
+export type BookingChangeOptions = { reason?: "NO_SHOW"; note?: string | null; now?: Date };
 /** ADR-116 */
 export type ListingFailureReason =
   | "NOT_FOUND"
@@ -252,7 +256,17 @@ export function createFleetApplication(ports: RentalsBookingsPorts, slugify = ge
 
     async adminHideBike(adminUserId: string, bikeId: string, reason: string): Promise<Result<object, "NOT_FOUND">> {
       const hidden = await ports.fleetBikes.hideByAdmin(bikeId, adminUserId, reason.trim());
-      return hidden ? { ok: true } : { ok: false, reason: "NOT_FOUND" };
+      if (!hidden) return { ok: false, reason: "NOT_FOUND" };
+      // ADR-117: the owner hears it from us, with the reason, instead of finding out later.
+      await tell(
+        hidden.ownerId,
+        "BIKE_HIDDEN",
+        "Bike hidden by BIKIE",
+        `${hidden.name} is hidden from riders: ${reason.trim()}. Fix this or contact BIKIE support to show it again.`,
+        "partner_bike",
+        bikeId,
+      );
+      return { ok: true };
     },
 
     async adminUnhideBike(bikeId: string): Promise<Result<object, "NOT_HIDDEN">> {
@@ -264,24 +278,155 @@ export function createFleetApplication(ports: RentalsBookingsPorts, slugify = ge
       return ports.bookingStatus.findForPartnerWithRenter(userId);
     },
 
-    /** OWNER moves a booking on their own bike; RENTER cancels their own booking. */
+    /** OWNER moves a booking on their own bike; RENTER cancels their own booking.
+     *
+     * ADR-117: accepting only works while the accept deadline is open; a cancel records why
+     * (rider cancelled, owner declined a request, owner cancelled a confirmed booking, or no-show
+     * once pickup time has passed); the other side is notified. Each attempt is one conditional
+     * UPDATE, so a double tap or a race with the timeout job can't apply two outcomes. */
     async changeBookingStatus(
       actor: BookingActor,
       userId: string,
       bookingId: string,
       to: BookingStatusValue,
+      options: BookingChangeOptions = {},
     ): Promise<Result<object, BookingTransitionFailureReason>> {
       const from = allowedFromStatuses(actor, to);
       if (from.length === 0) return { ok: false, reason: "INVALID_TRANSITION" };
-      const moved = await ports.bookingStatus.transition({
-        bookingId,
-        from,
-        to,
-        ...(actor === "OWNER" ? { ownerId: userId } : { userId }),
-      });
-      return moved ? { ok: true } : { ok: false, reason: "NOT_FOUND_OR_STALE" };
+      if (options.reason === "NO_SHOW" && (actor !== "OWNER" || to !== "CANCELLED")) {
+        return { ok: false, reason: "INVALID_TRANSITION" };
+      }
+      const now = options.now ?? new Date();
+      const note = options.note?.trim() ? options.note.trim() : null;
+      const who = actor === "OWNER" ? { ownerId: userId } : { userId };
+
+      let outcome: "CONFIRMED" | "ACTIVE" | "COMPLETED" | "RIDER_CANCELLED" | "OWNER_DECLINED" | "OWNER_CANCELLED" | "NO_SHOW" | null =
+        null;
+      if (to !== "CANCELLED") {
+        const moved = await ports.bookingStatus.transition({
+          bookingId,
+          from,
+          to,
+          ...who,
+          ...(to === "CONFIRMED" && { acceptOpenAt: now }),
+        });
+        if (moved) outcome = to as "CONFIRMED" | "ACTIVE" | "COMPLETED";
+      } else if (actor === "RENTER") {
+        const moved = await ports.bookingStatus.transition({
+          bookingId,
+          from,
+          to,
+          ...who,
+          cancel: { reason: "RIDER_CANCELLED", note: null, at: now },
+        });
+        if (moved) outcome = "RIDER_CANCELLED";
+      } else if (options.reason === "NO_SHOW") {
+        const moved = await ports.bookingStatus.transition({
+          bookingId,
+          from: ["CONFIRMED"],
+          to,
+          ...who,
+          pickupPassedAt: now,
+          cancel: { reason: "NO_SHOW", note, at: now },
+        });
+        if (moved) outcome = "NO_SHOW";
+      } else {
+        // A request is "declined", a confirmed booking is "cancelled" — try each conditionally.
+        if (
+          await ports.bookingStatus.transition({
+            bookingId,
+            from: ["PENDING"],
+            to,
+            ...who,
+            cancel: { reason: "OWNER_DECLINED", note, at: now },
+          })
+        ) {
+          outcome = "OWNER_DECLINED";
+        } else if (
+          await ports.bookingStatus.transition({
+            bookingId,
+            from: ["CONFIRMED"],
+            to,
+            ...who,
+            cancel: { reason: "OWNER_CANCELLED", note, at: now },
+          })
+        ) {
+          outcome = "OWNER_CANCELLED";
+        }
+      }
+      if (!outcome) return { ok: false, reason: "NOT_FOUND_OR_STALE" };
+      await notifyBookingChange(bookingId, outcome);
+      return { ok: true };
+    },
+
+    /** ADR-117 — the owner records that the rider paid at the shop (launch: pay at shop only). */
+    async markBookingPaid(userId: string, bookingId: string): Promise<Result<object, "NOT_FOUND_OR_STALE">> {
+      const marked = await ports.bookingStatus.markPaid(bookingId, userId);
+      return marked ? { ok: true } : { ok: false, reason: "NOT_FOUND_OR_STALE" };
     },
   };
+
+  const tell = createBookingTeller(ports);
+
+  async function notifyBookingChange(
+    bookingId: string,
+    outcome: "CONFIRMED" | "ACTIVE" | "COMPLETED" | "RIDER_CANCELLED" | "OWNER_DECLINED" | "OWNER_CANCELLED" | "NO_SHOW",
+  ): Promise<void> {
+    // Hand-over and return happen face to face at the shop: no notification for those.
+    if (outcome === "ACTIVE" || outcome === "COMPLETED") return;
+    const n = await ports.bookingStatus.findNotice(bookingId).catch(() => null);
+    if (!n) return;
+    const window = formatBookingWindow(n.startDate, n.endDate);
+    const withNote = (text: string) => (n.cancelNote ? `${text} Note from the shop: "${n.cancelNote}"` : text);
+    switch (outcome) {
+      case "CONFIRMED":
+        return tell(
+          n.renterId,
+          "BOOKING_CONFIRMED",
+          "Booking confirmed",
+          `${n.bikeName} is booked for ${window}. Open the booking for the shop's address and phone. Pay at the shop at pickup.`,
+          "booking",
+          bookingId,
+        );
+      case "OWNER_DECLINED":
+        return tell(
+          n.renterId,
+          "BOOKING_DECLINED",
+          "Booking request declined",
+          withNote(`The shop can't give you ${n.bikeName} for ${window}. Nothing was charged.`),
+          "booking",
+          bookingId,
+        );
+      case "OWNER_CANCELLED":
+        return tell(
+          n.renterId,
+          "BOOKING_CANCELLED",
+          "Booking cancelled by the shop",
+          withNote(`Your booking of ${n.bikeName} for ${window} was cancelled by the shop. Nothing was charged.`),
+          "booking",
+          bookingId,
+        );
+      case "NO_SHOW":
+        return tell(
+          n.renterId,
+          "BOOKING_CANCELLED",
+          "Booking marked as no-show",
+          withNote(`The shop marked your ${n.bikeName} booking (${window}) as a no-show, so it was cancelled.`),
+          "booking",
+          bookingId,
+        );
+      case "RIDER_CANCELLED":
+        return tell(
+          n.ownerId,
+          "BOOKING_CANCELLED",
+          "Booking cancelled",
+          `${n.renterName} cancelled ${n.bikeName} for ${window}. Those dates are free again.`,
+          "partner_booking",
+          bookingId,
+        );
+    }
+  }
+
   return app;
 }
 

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/network/api_exception.dart';
 import '../../../core/widgets/app_toast.dart';
@@ -11,6 +13,27 @@ import '../../partner_fleet/data/partner_fleet_models.dart' show renterCanCancel
 import '../data/booking_model.dart';
 import '../data/booking_repository.dart';
 import '../domain/booking_providers.dart';
+
+/// ADR-117 — the status and cancel reason in the rider's words.
+String riderBookingStatusLabel(String status) => switch (status) {
+      'PENDING' => 'Waiting for the shop',
+      'CONFIRMED' => 'Confirmed',
+      'ACTIVE' => 'On ride',
+      'COMPLETED' => 'Completed',
+      'CANCELLED' => 'Cancelled',
+      _ => status,
+    };
+
+String? cancelReasonLabel(String? reason) => switch (reason) {
+      'RIDER_CANCELLED' => 'You cancelled',
+      'OWNER_DECLINED' => 'The shop declined',
+      'OWNER_CANCELLED' => 'The shop cancelled',
+      'NO_SHOW' => 'Marked as no-show',
+      'TIMEOUT' => "The shop didn't respond in time",
+      _ => null,
+    };
+
+final _when = DateFormat('d MMM, h:mm a');
 
 const _statusColors = {
   'PENDING': Colors.amber,
@@ -107,10 +130,26 @@ class _BookingCard extends ConsumerWidget {
                   Text(booking.bike.name, style: Theme.of(context).textTheme.titleMedium),
                   const SizedBox(height: 4),
                   Text(
-                    '${booking.startDate.split('T').first} → ${booking.endDate.split('T').first}',
+                    '${_when.format(DateTime.parse(booking.startDate).toLocal())} → ${_when.format(DateTime.parse(booking.endDate).toLocal())}',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                   Text(booking.pickupCity, style: Theme.of(context).textTheme.bodySmall),
+                  if (booking.status == 'PENDING' && booking.acceptBy != null)
+                    Text(
+                      'The shop has until ${_when.format(DateTime.parse(booking.acceptBy!).toLocal())} to accept.',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  if (booking.status == 'CANCELLED' && cancelReasonLabel(booking.cancelReason) != null)
+                    Text(
+                      booking.cancelNote == null
+                          ? cancelReasonLabel(booking.cancelReason)!
+                          : '${cancelReasonLabel(booking.cancelReason)}: "${booking.cancelNote}"',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  if (booking.shop != null) ...[
+                    const SizedBox(height: 6),
+                    BookingShopBlock(shop: booking.shop!),
+                  ],
                   const SizedBox(height: 8),
                   Row(
                     children: [
@@ -121,7 +160,7 @@ class _BookingCard extends ConsumerWidget {
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: Text(
-                          booking.status,
+                          riderBookingStatusLabel(booking.status),
                           style: TextStyle(
                             color: _statusColors[booking.status] ?? Colors.grey,
                             fontWeight: FontWeight.bold,
@@ -130,7 +169,17 @@ class _BookingCard extends ConsumerWidget {
                         ),
                       ),
                       const Spacer(),
-                      Text('₹${booking.totalPrice.toStringAsFixed(0)}', style: Theme.of(context).textTheme.titleSmall),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text('₹${booking.totalPrice.toStringAsFixed(0)}', style: Theme.of(context).textTheme.titleSmall),
+                          if ((booking.securityDeposit ?? 0) > 0)
+                            Text(
+                              '+ ₹${booking.securityDeposit!.toStringAsFixed(0)} deposit',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                        ],
+                      ),
                     ],
                   ),
                   if (renterCanCancel(booking.status)) ...[
@@ -158,6 +207,63 @@ class _BookingCard extends ConsumerWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// ADR-117 — where to pick the bike up, with Call and Directions. Only shown once the shop has
+/// confirmed (the server sends `shop` for CONFIRMED and ACTIVE bookings only).
+class BookingShopBlock extends StatelessWidget {
+  const BookingShopBlock({super.key, required this.shop});
+
+  final BookingShop shop;
+
+  Future<void> _open(BuildContext context, Uri uri) async {
+    final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!ok && context.mounted) showAppToast(context, "Couldn't open that on this phone", variant: AppToastVariant.error);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final address = [shop.address, shop.city].whereType<String>().where((s) => s.trim().isNotEmpty).join(', ');
+    final hasPin = shop.latitude != null && shop.longitude != null;
+    return Container(
+      key: const Key('booking-shop'),
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.primary.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Pick up at ${shop.name}', style: theme.textTheme.labelLarge),
+          if (address.isNotEmpty) Text(address, style: theme.textTheme.bodySmall),
+          Wrap(
+            spacing: 4,
+            children: [
+              if (shop.phone != null)
+                TextButton.icon(
+                  onPressed: () => _open(context, Uri(scheme: 'tel', path: shop.phone)),
+                  icon: const Icon(Icons.call_outlined, size: 18),
+                  label: const Text('Call shop'),
+                ),
+              TextButton.icon(
+                onPressed: () => _open(
+                  context,
+                  Uri.https('www.google.com', '/maps/search/', {
+                    'api': '1',
+                    'query': hasPin ? '${shop.latitude},${shop.longitude}' : '${shop.name}, $address',
+                  }),
+                ),
+                icon: const Icon(Icons.directions_outlined, size: 18),
+                label: const Text('Directions'),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

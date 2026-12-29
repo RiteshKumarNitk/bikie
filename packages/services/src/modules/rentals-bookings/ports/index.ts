@@ -1,4 +1,5 @@
-import type { BookingDTO, ReviewDTO, WishlistItemDTO } from "@bikie/types";
+import type { BookingCancelReason, BookingDTO, NotificationType, ReviewDTO, WishlistItemDTO } from "@bikie/types";
+import type { BookingRules } from "../domain/booking-window";
 
 export type BikeForBooking = {
   id: string;
@@ -7,6 +8,14 @@ export type BikeForBooking = {
   /** ADR-116 — rental-length limits (inclusive). Older bikes: 1 and null. */
   minRentalDays: number;
   maxRentalDays: number | null;
+  // --- ADR-117 (optional so older test fakes keep compiling; the real adapter always sets them) ---
+  name?: string;
+  /** Null for BIKIE-owned stock. */
+  ownerId?: string | null;
+  securityDeposit?: number;
+  /** Only when the bike offers delivery. */
+  deliveryCharge?: number | null;
+  rules?: BookingRules;
 };
 
 export type BookingRecord = {
@@ -24,10 +33,19 @@ export type CreateBookingData = {
   pickupCity: string;
   totalPrice: number;
   status: "PENDING" | "CONFIRMED";
+  // --- ADR-117 ---
+  dailyRate?: number;
+  rentalDays?: number;
+  securityDeposit?: number;
+  rulesSnapshot?: BookingRules;
+  acceptBy?: Date | null;
+  licenceConfirmedAt?: Date | null;
 };
 
 export interface BikeLookupPort {
   findForBooking(bikeId: string): Promise<BikeForBooking | null>;
+  /** ADR-117 — a publicly listed bike's id by slug, else null. */
+  findPublicIdBySlug(slug: string): Promise<string | null>;
 }
 
 export interface BookingRepositoryPort {
@@ -35,6 +53,53 @@ export interface BookingRepositoryPort {
   findById(id: string): Promise<BookingRecord | null>;
   findByUser(userId: string, status?: string): Promise<BookingDTO[]>;
   findForPartner(ownerId: string): Promise<BookingDTO[]>;
+  /** ADR-117 — raw busy ranges (live bookings + owner blocks) overlapping [from, to). */
+  findBusyRanges(bikeId: string, from: Date, to: Date): Promise<{ start: Date; end: Date }[]>;
+}
+
+/** ADR-117 — what a booking notification needs to know. */
+export type BookingNotice = {
+  id: string;
+  status: string;
+  renterId: string;
+  renterName: string;
+  ownerId: string | null;
+  bikeName: string;
+  startDate: Date;
+  endDate: Date;
+  acceptBy: Date | null;
+  cancelNote: string | null;
+};
+
+export type BookingReminderKind = "PICKUP" | "RETURN" | "LATE";
+
+export type DueBookingReminder = {
+  id: string;
+  renterId: string;
+  ownerId: string | null;
+  bikeName: string;
+  startDate: Date;
+  endDate: Date;
+  createdAt: Date;
+};
+
+/** ADR-117 — the five-minute rental job's reads and claims. Every write is conditional, so two
+ * overlapping runs never send the same notice twice. */
+export interface BookingTasksPort {
+  findExpiredPendingIds(now: Date): Promise<string[]>;
+  expirePending(id: string, now: Date): Promise<boolean>;
+  findDueReminders(kind: BookingReminderKind, now: Date): Promise<DueBookingReminder[]>;
+  claimReminder(id: string, kind: BookingReminderKind, now: Date): Promise<boolean>;
+  findDuePaperReminders(
+    now: Date,
+    until: Date,
+  ): Promise<{ id: string; type: string; expiresAt: Date; bikeId: string; bikeName: string; ownerId: string }[]>;
+  claimPaperReminder(id: string, now: Date): Promise<boolean>;
+}
+
+/** ADR-117 — in-app + push notification (NotificationService). */
+export interface BookingNotifierPort {
+  notify(userId: string, type: NotificationType, title: string, body: string, entity: string, entityId: string): Promise<void>;
 }
 
 export interface ReviewRepositoryPort {
@@ -155,7 +220,8 @@ export interface FleetBikeRepositoryPort {
   deleteOwnIfUnbooked(bikeId: string, ownerId: string): Promise<"DELETED" | "NOT_FOUND" | "HAS_BOOKINGS">;
   /** ADR-116 — conditional status switch; false when the bike isn't in one of `from` any more. */
   setListingStatus(bikeId: string, ownerId: string, from: OwnerListingStatus[], to: OwnerListingStatus): Promise<boolean>;
-  hideByAdmin(bikeId: string, adminUserId: string, reason: string): Promise<boolean>;
+  /** ADR-117: returns the bike's owner and name (to tell them), or null when no such bike. */
+  hideByAdmin(bikeId: string, adminUserId: string, reason: string): Promise<{ ownerId: string | null; name: string } | null>;
   unhideByAdmin(bikeId: string): Promise<boolean>;
 }
 
@@ -210,8 +276,17 @@ export interface BookingStatusPort {
     to: OwnerBikeStatus;
     ownerId?: string;
     userId?: string;
+    /** ADR-117 — only while the accept deadline is still open at this instant. */
+    acceptOpenAt?: Date;
+    /** ADR-117 — only once pickup time has come (no-show). */
+    pickupPassedAt?: Date;
+    /** ADR-117 — recorded with a CANCELLED move. */
+    cancel?: { reason: BookingCancelReason; note: string | null; at: Date };
   }): Promise<boolean>;
   findForPartnerWithRenter(ownerId: string): Promise<PartnerBookingDTO[]>;
+  /** ADR-117 */
+  findNotice(bookingId: string): Promise<BookingNotice | null>;
+  markPaid(bookingId: string, ownerId: string): Promise<boolean>;
 }
 
 export interface RentalsBookingsPorts {
@@ -225,4 +300,6 @@ export interface RentalsBookingsPorts {
   bikeBlocks: BikeBlockPort;
   bikeDocuments: BikeDocumentPort;
   privateFiles: PrivateFileStoragePort;
+  bookingTasks: BookingTasksPort;
+  notifier: BookingNotifierPort;
 }

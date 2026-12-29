@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 
 import '../../../core/providers.dart';
 import '../../../core/widgets/async_value_view.dart';
@@ -13,6 +14,33 @@ class BikesListScreen extends ConsumerWidget {
 
   void _setParams(WidgetRef ref, BikeSearchParams params) {
     ref.read(bikeSearchParamsProvider.notifier).state = params;
+  }
+
+  static final _chipDate = DateFormat('d MMM, h a');
+
+  /// ADR-117 — pickup/return days, then a pickup time; the return time matches the pickup time
+  /// (the booking sheet lets the rider change both).
+  Future<void> _pickDates(BuildContext context, WidgetRef ref, BikeSearchParams params) async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final range = await showDateRangePicker(
+      context: context,
+      firstDate: today,
+      lastDate: today.add(const Duration(days: 365)),
+      helpText: 'Pickup and return days',
+    );
+    if (range == null || !context.mounted) return;
+    final time = await showTimePicker(
+      context: context,
+      initialTime: params.pickupAt != null ? TimeOfDay.fromDateTime(params.pickupAt!) : const TimeOfDay(hour: 10, minute: 0),
+      helpText: 'Pickup time',
+    );
+    if (time == null) return;
+    var pickup = DateTime(range.start.year, range.start.month, range.start.day, time.hour, time.minute);
+    if (pickup.isBefore(now)) pickup = now;
+    var ret = DateTime(range.end.year, range.end.month, range.end.day, time.hour, time.minute);
+    if (!ret.isAfter(pickup)) ret = pickup.add(const Duration(days: 1));
+    _setParams(ref, params.copyWith(pickupAt: pickup, returnAt: ret, page: 1));
   }
 
   Future<void> _pickCity(BuildContext context, WidgetRef ref, BikeSearchParams params) async {
@@ -58,6 +86,23 @@ class BikesListScreen extends ConsumerWidget {
                   onPressed: () => _pickCity(context, ref, params),
                 ),
                 const SizedBox(width: 8),
+                // ADR-117: only bikes free for the whole pickup → return window.
+                InputChip(
+                  key: const Key('bikes-dates-chip'),
+                  avatar: const Icon(Icons.event_outlined, size: 18),
+                  label: Text(
+                    params.hasDates
+                        ? '${_chipDate.format(params.pickupAt!)} → ${_chipDate.format(params.returnAt!)}'
+                        : 'Any dates',
+                  ),
+                  selected: params.hasDates,
+                  showCheckmark: false,
+                  onPressed: () => _pickDates(context, ref, params),
+                  onDeleted: params.hasDates
+                      ? () => _setParams(ref, params.copyWith(clearDates: true, page: 1))
+                      : null,
+                ),
+                const SizedBox(width: 8),
                 _SortChip(
                   label: 'Rating',
                   selected: params.sort == 'rating',
@@ -88,6 +133,8 @@ class BikesListScreen extends ConsumerWidget {
                       sort: params.sort,
                       instantBooking: params.instantBooking == true ? null : true,
                       page: 1,
+                      pickupAt: params.pickupAt,
+                      returnAt: params.returnAt,
                     ),
                   ),
                 ),
@@ -101,6 +148,13 @@ class BikesListScreen extends ConsumerWidget {
               onRetry: () => ref.invalidate(bikeListProvider),
               data: (data) {
                 if (data.bikes.isEmpty) {
+                  if (params.hasDates) {
+                    return EmptyState(
+                      icon: Icons.event_busy_outlined,
+                      title: 'No bikes free for these dates',
+                      message: 'Try other dates, or clear the dates filter.',
+                    );
+                  }
                   return EmptyState(
                     icon: Icons.two_wheeler_outlined,
                     title: params.city == null ? 'No bikes found' : 'No bikes in ${params.city} yet',

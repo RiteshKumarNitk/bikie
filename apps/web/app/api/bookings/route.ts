@@ -16,7 +16,7 @@ export async function POST(req: NextRequest) {
   const { session, error } = await requireSession();
   if (error) return error;
 
-  const body = await req.json();
+  const body = await req.json().catch(() => null);
   const parsed = createBookingSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
@@ -47,6 +47,22 @@ export async function POST(req: NextRequest) {
           minRentalDays: min,
           maxRentalDays: max,
         },
+        { status: 400 },
+      );
+    }
+    // --- ADR-117 ---
+    if (result.reason === "IN_THE_PAST") {
+      return NextResponse.json({ error: "Pickup can't be in the past", code: "IN_THE_PAST" }, { status: 400 });
+    }
+    if (result.reason === "TOO_FAR_AHEAD") {
+      return NextResponse.json({ error: "Bookings open up to a year ahead", code: "TOO_FAR_AHEAD" }, { status: 400 });
+    }
+    if (result.reason === "OWN_BIKE") {
+      return NextResponse.json({ error: "You can't book your own bike", code: "OWN_BIKE" }, { status: 409 });
+    }
+    if (result.reason === "LICENCE_NOT_CONFIRMED") {
+      return NextResponse.json(
+        { error: "Please confirm you have a valid driving licence", code: "LICENCE_NOT_CONFIRMED" },
         { status: 400 },
       );
     }
