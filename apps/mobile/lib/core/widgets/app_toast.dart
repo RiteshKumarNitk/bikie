@@ -33,6 +33,10 @@ void showAppToast(
     SnackBar(
       backgroundColor: background,
       duration: const Duration(seconds: 4),
+      // Flutter 3.35+ makes a SnackBar with an action persistent by default (`persist` defaults to
+      // `action != null`), so the "Dismiss" button below had turned every toast into one that
+      // never went away on its own. Toasts auto-close after [duration]; Dismiss closes one early.
+      persist: false,
       content: Row(
         children: [
           Icon(icon, color: Colors.white, size: 20),

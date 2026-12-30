@@ -8,6 +8,7 @@ import 'core/push/push_bootstrap.dart';
 import 'core/router/app_router.dart';
 import 'core/storage/app_preferences.dart';
 import 'core/theme/app_theme.dart';
+import 'core/update/play_store_update.dart';
 import 'core/widgets/responsive_frame.dart';
 import 'features/auth/domain/auth_controller.dart';
 import 'features/auth/domain/auth_state.dart';
@@ -92,6 +93,9 @@ class BikieApp extends ConsumerWidget {
         children: [
           if (child != null) ResponsiveFrame(child: child),
           const Msg91WidgetHost(),
+          // Google Play in-app updates: offers a newer release as soon as it's live (release
+          // builds installed from Play only; a no-op everywhere else).
+          const PlayStoreUpdateChecker(),
         ],
       ),
     );

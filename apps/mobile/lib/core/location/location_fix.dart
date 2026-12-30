@@ -132,6 +132,10 @@ void showLocationFailure(BuildContext context, LocationFailure failure) {
   ScaffoldMessenger.of(context).showSnackBar(
     SnackBar(
       content: Text(failure.message),
+      // Auto-closes like every other toast (a SnackBar with an action would otherwise stay up
+      // until tapped); a little longer so there's time to reach "Open Settings".
+      duration: const Duration(seconds: 6),
+      persist: false,
       action: failure.needsSettings
           ? SnackBarAction(label: 'Open Settings', onPressed: () => openLocationSettingsFor(failure))
           : null,

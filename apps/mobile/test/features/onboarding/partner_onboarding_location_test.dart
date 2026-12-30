@@ -70,7 +70,9 @@ void main() {
     WidgetTester tester, {
     PartnerProfileSummary? initialProfile,
     ({double latitude, double longitude})? gpsFix = _gps,
+    UserModel? user,
   }) async {
+    final account = user ?? _serviceProvider;
     // Wide because the test font renders glyphs as full squares (flutter_map's attribution row
     // would otherwise overflow), tall so the whole form fits without scrolling. Layout at phone
     // sizes is covered by the picker's own tests.
@@ -91,7 +93,7 @@ void main() {
         authRepositoryProvider.overrideWithValue(authRepository),
         authControllerProvider.overrideWith(
           (ref) => AuthController(authRepository, _MockPush(), _MockFindability())
-            ..state = AuthState.authenticated(_serviceProvider),
+            ..state = AuthState.authenticated(account),
         ),
         partnerProfileRepositoryProvider.overrideWithValue(partnerRepository),
         geocodingRepositoryProvider.overrideWithValue(geocoding),
@@ -122,6 +124,45 @@ void main() {
 
   PartnerProfileInput savedInput() =>
       verify(() => partnerRepository.save(captureAny())).captured.single as PartnerProfileInput;
+
+  group('contact details from the account', () {
+    String fieldText(WidgetTester tester, String label) =>
+        tester.widget<TextField>(find.widgetWithText(TextField, label)).controller!.text;
+
+    testWidgets('business mobile and email start as the account\'s own login number and email', (tester) async {
+      await pumpScreen(
+        tester,
+        user: UserModel.fromJson(const {
+          'id': 'sp-2',
+          'name': '+919812345678',
+          'email': 'owner@goamoto.com',
+          'role': 'PARTNER',
+          'accountType': 'SERVICE_PROVIDER',
+          'phoneNumber': '+919812345678',
+        }),
+      );
+      expect(fieldText(tester, 'Business mobile *'), '9812345678');
+      expect(fieldText(tester, 'Business email *'), 'owner@goamoto.com');
+      // The phone number a phone signup starts with as its name is not offered as a name.
+      expect(fieldText(tester, 'Full name'), isEmpty);
+    });
+
+    testWidgets('the placeholder email of a phone signup is never prefilled', (tester) async {
+      await pumpScreen(
+        tester,
+        user: UserModel.fromJson(const {
+          'id': 'sp-3',
+          'name': 'Asha',
+          'email': 'phone-919812345678@bikie.local',
+          'role': 'PARTNER',
+          'accountType': 'SERVICE_PROVIDER',
+          'phoneNumber': '+919812345678',
+        }),
+      );
+      expect(fieldText(tester, 'Business mobile *'), '9812345678');
+      expect(fieldText(tester, 'Business email *'), isEmpty);
+    });
+  });
 
   group('new Service Provider', () {
     testWidgets('requests GPS on open and saves the confirmed GPS location', (tester) async {

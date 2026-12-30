@@ -10,6 +10,7 @@ import '../../auth/domain/auth_controller.dart';
 import '../../partner_fleet/domain/partner_fleet_providers.dart';
 import '../../sos/domain/sos_providers.dart';
 import '../data/geocoding_repository.dart';
+import '../../auth/domain/user_display.dart';
 import '../data/partner_profile_model.dart';
 import '../data/partner_profile_repository.dart';
 import 'location_picker_field.dart';
@@ -83,13 +84,21 @@ class _PartnerOnboardingScreenState extends ConsumerState<PartnerOnboardingScree
     // Pre-fill from the existing account — a common path here is an approved Account Type
     // Change Request (Rider -> Service Provider), where the name is already known.
     final accountName = ref.read(authControllerProvider).user?.name;
-    if (accountName != null && accountName.isNotEmpty) _fullName.text = accountName;
+    // Never the phone-number placeholder a phone signup starts with (see `hasRealName`).
+    if (accountName != null && hasRealName(accountName)) _fullName.text = accountName.trim();
+    // The account already has a verified mobile (and often an email): use them as the business
+    // contact by default instead of asking for both again on the first screen after login. The
+    // saved profile's own values below win when they exist; the placeholder email a phone signup
+    // gets (`phone-…@bikie.local`) is never used.
+    final account = ref.read(authControllerProvider).user;
+    _businessMobile.text = nationalMobileNumber(account?.phoneNumber) ?? '';
+    _businessEmail.text = account == null ? '' : (displayableEmail(account.email) ?? '');
 
     final profile = widget.initialProfile;
     if (profile != null) {
       _businessName.text = profile.businessName;
-      _businessMobile.text = profile.businessMobile ?? '';
-      _businessEmail.text = profile.businessEmail ?? '';
+      if (profile.businessMobile?.trim().isNotEmpty ?? false) _businessMobile.text = profile.businessMobile!.trim();
+      if (profile.businessEmail?.trim().isNotEmpty ?? false) _businessEmail.text = profile.businessEmail!.trim();
       _type = profile.type;
       _city.text = profile.city ?? '';
       _addressLine.text = profile.addressLine ?? '';

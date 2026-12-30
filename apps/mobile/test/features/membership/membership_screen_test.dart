@@ -19,6 +19,7 @@ class _MockDio extends Mock implements Dio {}
 /// itself calls through (`launchUrl()` → `UrlLauncherPlatform.instance.launchUrl(...)`).
 class _FakeUrlLauncherPlatform extends UrlLauncherPlatform {
   String? lastLaunchedUrl;
+  PreferredLaunchMode? lastMode;
 
   @override
   LinkDelegate? get linkDelegate => null;
@@ -26,6 +27,7 @@ class _FakeUrlLauncherPlatform extends UrlLauncherPlatform {
   @override
   Future<bool> launchUrl(String url, LaunchOptions options) async {
     lastLaunchedUrl = url;
+    lastMode = options.mode;
     return true;
   }
 }
@@ -118,7 +120,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Set up AutoPay'), findsOneWidget);
-      expect(find.textContaining("You'll approve AutoPay"), findsOneWidget);
+      expect(find.textContaining('approve AutoPay for your ₹149/year membership'), findsOneWidget);
+      expect(find.textContaining('tap ✕ at the top or press Back to return'), findsOneWidget);
       expect(fakeLauncher.lastLaunchedUrl, isNull);
       verifyNever(() => dio.post('/api/membership/subscription', data: any(named: 'data')));
     });
@@ -136,7 +139,7 @@ void main() {
       verifyNever(() => dio.post('/api/membership/subscription', data: any(named: 'data')));
     });
 
-    testWidgets('Continue starts the subscription and opens the in-app payment screen with the existing short_url',
+    testWidgets('Continue starts the subscription and opens the existing short_url in a Custom Tab (ADR-122)',
         (tester) async {
       when(() => dio.post('/api/membership/subscription', data: {'planId': 'plan-rider-yearly'})).thenAnswer(
         (_) async => _ok('/api/membership/subscription', {
@@ -149,27 +152,16 @@ void main() {
       await tester.tap(find.text('Start Yearly Membership — ₹149/year'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Continue'));
-      // Not pumpAndSettle(): the fake platform never fires onPageFinished, so the WebView
-      // screen's loading spinner animates indefinitely by design — same reasoning as the
-      // pending-subscription card elsewhere in this file.
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
 
-      // Never launches an external browser — the whole point of this change.
-      expect(fakeLauncher.lastLaunchedUrl, isNull);
       verify(() => dio.post('/api/membership/subscription', data: {'planId': 'plan-rider-yearly'})).called(1);
-      final webview = tester.widget<InAppPaymentWebViewScreen>(find.byType(InAppPaymentWebViewScreen));
-      expect(webview.url, 'https://rzp.io/rzp/testlink');
-      expect(fakeWebView.loadedUrls, contains('https://rzp.io/rzp/testlink'));
-
-      // Close it — exercises the "returns and refreshes" path the same way a real Rider closing
-      // the payment screen would.
-      await tester.tap(find.byIcon(Icons.close));
-      await tester.pump();
-      // Lets the pop's page-transition animation finish (bounded, not pumpAndSettle — the
-      // destination screen's own pending-card spinner can still be live).
-      await tester.pump(const Duration(milliseconds: 400));
+      // A Custom Tab over BIKIE: Razorpay shows UPI there (it hides it in an embedded WebView), and
+      // ✕/Back returns to the app (the separate Chrome app used to leave the Rider stranded).
+      expect(fakeLauncher.lastLaunchedUrl, 'https://rzp.io/rzp/testlink');
+      expect(fakeLauncher.lastMode, PreferredLaunchMode.inAppBrowserView);
       expect(find.byType(InAppPaymentWebViewScreen), findsNothing);
+      expect(fakeWebView.loadedUrls, isEmpty);
     });
   });
 

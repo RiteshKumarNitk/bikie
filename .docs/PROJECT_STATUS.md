@@ -15,7 +15,7 @@ updated, as part of every non-trivial change (see `AGENTS.md`'s future-feature w
   is **not** rebuilt by the deploy workflow — rental reminders, the 2-hour accept timeout and the
   late-return notice start only after `docker compose build cron && docker compose up -d cron` on
   the VPS.
-- Mobile app version: `12.0.9+21` (`apps/mobile/pubspec.yaml`) — versioning convention:
+- Mobile app version: `12.0.13+25` on `master` (`apps/mobile/pubspec.yaml`) — versioning convention:
   `versionName` increments `12.0.1`, `12.0.2`, `12.0.3`, ... per release, build number (`+N`)
   increments alongside it; never a fixed version string.
 - Web: `apps/web`'s `next build` is green; backend `vitest` was last reported **610/611**
@@ -73,6 +73,18 @@ what had actually shipped — that file's content is now merged into this matrix
 
 (Newest first — see `.docs/CHANGELOG.md` for full detail on each.)
 
+0. Profile, toasts, club picker, Play Store updates, AutoPay in a Custom Tab
+   (ADR-121, ADR-122, 2026-12-30), branch `profile-fixes`,
+   merged to `master`; release APK built, **not yet tested on a phone or uploaded to Play**. Mobile only, no server change. Profile shows the registered
+   mobile number (it was always blank: it read `user.phone`, which the session never carries), the
+   photo, and grouped sections; name fields no longer prefill the phone number; the Service Provider Business
+   Profile form prefills business mobile/email from the account; Rider and Service Provider AutoPay open
+   in a Chrome Custom Tab so UPI shows again and ✕/Back returns to BIKIE; toasts auto-close
+   (Flutter 3.35+ made SnackBars with an action persistent); "Club member" in Rider Details lists
+   and joins existing clubs; Google Play in-app updates. Checked against a local server: name/photo
+   save then session reload, rider-profile reload, club list/join/my-groups. Not tried on a phone;
+   the update flow needs two builds on a Play testing track. `flutter test` 1276/1276, `flutter
+   analyze` clean. Mobile `12.0.13+25`.
 0. Rental Phase 3 + shared bike model list (ADR-119, ADR-120, 2026-12-29), on branch
    `rental-phase-1` on top of Phase 2, **merged to `master` 2026-12-30**. Phase 3 was
    first built with photos and automatic charges, then slimmed down at the owner's request

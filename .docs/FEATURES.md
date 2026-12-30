@@ -72,6 +72,32 @@ mid-flow: Signup applies the chosen account type, then opens Rider onboarding (h
 or Service Provider onboarding; Login can show the "already registered as …" step. Profile hides the
 phone-signup placeholder email (`phone-…@bikie.local`) and a name that is just the phone number.
 
+**Mobile Profile screen (2026-12-30).** A header card shows the photo (`user.image`, initial or
+icon underneath if it fails to load), the name, the registered mobile number (`user.phoneNumber`,
+the login number, formatted `+91 98765 43210`, read-only) and any real email, with one "Edit
+profile" button (Rider Details for a Rider, Business Profile for a Service Provider). Below it,
+grouped sections: Account (details, membership, payment history), Explore/More, Notifications,
+Help & legal. The old editable "Phone number" field read `user.phone`, a separate optional contact
+column the session never carries, so it was always blank; it now appears only for an account with
+no registered mobile (labelled "Contact number"). Rider Details and the Business Profile form no
+longer prefill the name field with the phone number a phone signup starts with (it looked filled in,
+was saved unchanged, and Profile kept saying "Add your name"). The Business Profile form, the first
+screen a new Service Provider sees after login, now starts with "Business mobile" set to the
+account's login number (10 digits) and "Business email" set to the account's email unless it is the
+phone-signup placeholder; a saved profile's own values win. Both stay required and editable.
+
+**Toasts.** `showAppToast` closes itself after 4 seconds; "Dismiss" closes it early. Flutter 3.35+
+keeps a SnackBar with an action on screen until tapped (`persist` defaults to `action != null`), so
+the helper sets `persist: false`; the location "Open Settings" and SOS "Subscribe" SnackBars do the
+same (6 seconds).
+
+**App updates from Google Play (ADR-121).** On launch and on every return to the foreground, a
+release build installed from Google Play asks Play whether a newer release is live
+(`in_app_update`). A normal update downloads in the background and then offers "Restart"; an update
+rolled out with in-app update priority 4–5, or one the user has ignored for 7 days, uses Play's
+full-screen update flow. Sideloaded APKs, debug builds and iOS skip the check. Only testable with a
+build installed from a Play testing track.
+
 **Edge cases**: unrecognized/legacy account-type values now fail loudly instead of silently
 becoming Rider (ADR-082); store-review bypass must never activate without the operator explicitly
 setting its env vars. The post-login `?next=` redirect is validated against a same-origin,
@@ -594,6 +620,13 @@ with a 5-minute grace period (Rider-side only so far — Service Provider's equi
 **Mobile implementation**: `apps/mobile/lib/features/membership/*` — checkout via in-app browser
 tab with double-tap protection, a "payment pending" UI state with bounded polling, and a fix for
 a retry-mid-authorization race that could previously cancel an in-flight subscription.
+**AutoPay page on mobile (ADR-122).** Unless the server enables in-app Checkout
+(`RAZORPAY_SUBSCRIPTION_CHECKOUT_MODE=native`), the Razorpay hosted AutoPay page (`short_url`)
+opens in a Chrome Custom Tab over BIKIE for both Riders and Service Providers (since 2026-12-30).
+Razorpay offers UPI apps, UPI ID, card and bank there; ✕ or Back closes the tab straight back to
+the membership screen, which refreshes on resume. (The embedded `InAppPaymentWebViewScreen` it
+replaced showed only card and eMandate; the separate Chrome app before that left people in Chrome
+after approving.)
 
 **API endpoints**: `POST /api/membership/checkout`, `POST /api/webhooks/razorpay`,
 `GET /api/membership/status`, `GET /api/admin/revenue`, `GET /api/admin/transactions`,
@@ -848,6 +881,13 @@ any new doc.
 > **Status at a glance**: backend implemented and unit-tested; **no web or mobile UI exists for
 > this feature as of this consolidation pass**. Do not treat this as a shipped, user-facing
 > feature — see the granular status table below before reporting it as "done" anywhere.
+>
+> **Mobile club picker (2026-12-30).** The one place the app uses Groups: in Rider Details, picking
+> "Club member" lists the public clubs on BIKIE (`GET /api/groups?type=CLUB`, with search; clubs the
+> Rider is already in come first, from `GET /api/my-groups`). "Join" calls
+> `POST /api/groups/{id}/join` and fills the "Club name" field; a club the Rider is in can be
+> picked with "Select". The free-text "Club name" field stays for clubs not on BIKIE. Creating or
+> managing clubs is still web/admin only.
 
 **Purpose**: let Riders create, discover, join, and leave Groups/Clubs (communities) themselves,
 rather than relying on admin-seeded Groups only. Wraps the pre-existing admin-only Group CRUD

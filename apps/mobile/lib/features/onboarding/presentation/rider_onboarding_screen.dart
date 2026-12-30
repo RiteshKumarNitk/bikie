@@ -10,6 +10,8 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_toast.dart';
 import '../../auth/data/auth_repository.dart';
 import '../../auth/domain/auth_controller.dart';
+import '../../auth/domain/user_display.dart';
+import '../../clubs/presentation/club_picker.dart';
 import '../data/rider_profile_model.dart';
 import '../data/rider_profile_repository.dart';
 import 'onboarding_widgets.dart';
@@ -105,7 +107,10 @@ class _RiderOnboardingScreenState extends ConsumerState<RiderOnboardingScreen> {
     final user = ref.read(authControllerProvider).user;
     if (user != null && mounted) {
       setState(() {
-        _fullName.text = user.name;
+        // A phone signup's name starts out as the phone number itself. Prefilling that made the
+        // field look already filled in, so it was saved unchanged and Profile kept saying
+        // "Add your name". Leave the field empty until there's a real name.
+        _fullName.text = hasRealName(user.name) ? user.name.trim() : '';
         _photoUrl = user.image;
       });
     }
@@ -546,10 +551,16 @@ class _RiderOnboardingScreenState extends ConsumerState<RiderOnboardingScreen> {
                         ),
                         if (_ridingClubType == 'CLUB_MEMBER') ...[
                           const SizedBox(height: 12),
+                          ClubPicker(
+                            selectedClubName: _clubName.text,
+                            enabled: _editing,
+                            onClubSelected: (name) => setState(() => _clubName.text = name),
+                          ),
+                          const SizedBox(height: 12),
                           OnboardingTextField(
                             controller: _clubName,
                             label: 'Club name',
-                            hint: 'e.g. Himalayan Riders Collective',
+                            hint: 'Pick a club above, or type one that isn’t on BIKIE',
                             enabled: _editing,
                           ),
                         ],

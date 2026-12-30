@@ -87,21 +87,11 @@ void main() {
     if (originalWebViewPlatform != null) WebViewPlatform.instance = originalWebViewPlatform!;
   });
 
-  /// The hosted page opens in `InAppPaymentWebViewScreen`, whose loading spinner never settles
-  /// with the fake platform — bounded pumps instead of pumpAndSettle().
+  /// Bounded pumps instead of pumpAndSettle() while the subscription request and toast run.
   Future<void> pumpFrames(WidgetTester tester) async {
     // Long enough for the dialog to close, the request to return and the page transition to
     // finish (taps are ignored while a route is still animating in).
     for (var i = 0; i < 10; i++) {
-      await tester.pump(const Duration(milliseconds: 100));
-    }
-  }
-
-  Future<void> closePaymentPage(WidgetTester tester) async {
-    await tester.tap(find.byIcon(Icons.close));
-    await tester.pump();
-    // The default Android page transition outlasts 400ms — wait for the route to fully close.
-    for (var i = 0; i < 12; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
   }
@@ -153,11 +143,10 @@ void main() {
     await pumpFrames(tester);
 
     verify(() => dio.post('/api/partner-membership/subscription', data: {'planId': 'plan-sp-monthly'})).called(1);
-    expect(find.byType(InAppPaymentWebViewScreen), findsOneWidget);
-    expect(fakeWebView.loadedUrls.where((u) => u == 'https://rzp.io/rzp/sptestlink'), hasLength(1));
+    expect(launcher.launches.where((l) => l.$1 == 'https://rzp.io/rzp/sptestlink'), hasLength(1));
   });
 
-  testWidgets('Continue opens the unchanged short_url inside BIKIE (no external browser), then checks status on close', (tester) async {
+  testWidgets('Continue opens the unchanged short_url in a Custom Tab (not a WebView, which hides UPI), then checks status', (tester) async {
     final launcher = _FakeUrlLauncherPlatform();
     UrlLauncherPlatform.instance = launcher;
     await pumpScreen(tester);
@@ -167,12 +156,9 @@ void main() {
     await tester.tap(find.text('Continue'));
     await pumpFrames(tester);
 
-    final webview = tester.widget<InAppPaymentWebViewScreen>(find.byType(InAppPaymentWebViewScreen));
-    expect(webview.url, 'https://rzp.io/rzp/sptestlink');
-    expect(launcher.launches, isEmpty);
-
-    await closePaymentPage(tester);
+    expect(launcher.launches, [('https://rzp.io/rzp/sptestlink', PreferredLaunchMode.inAppBrowserView)]);
     expect(find.byType(InAppPaymentWebViewScreen), findsNothing);
+    expect(fakeWebView.loadedUrls, isEmpty);
     expect(find.textContaining('Checking your payment status'), findsOneWidget);
   });
 
@@ -271,9 +257,8 @@ void main() {
       await tester.tap(find.text('Continue'));
       await pumpFrames(tester);
 
-      // Same subscription's hosted page, inside BIKIE — and no second subscription request.
-      expect(tester.widget<InAppPaymentWebViewScreen>(find.byType(InAppPaymentWebViewScreen)).url, 'https://rzp.io/rzp/sptestlink');
-      expect(launcher.launches, isEmpty);
+      // Same subscription's hosted page, in a Custom Tab — and no second subscription request.
+      expect(launcher.launches, [('https://rzp.io/rzp/sptestlink', PreferredLaunchMode.inAppBrowserView)]);
       verify(() => dio.post('/api/partner-membership/subscription', data: {'planId': 'plan-sp-monthly'})).called(1);
     });
   });

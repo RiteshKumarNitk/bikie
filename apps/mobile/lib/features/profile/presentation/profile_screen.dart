@@ -14,24 +14,19 @@ import '../../legal/presentation/legal_document_sheet.dart';
 import '../../notifications/domain/notification_providers.dart';
 import '../../onboarding/domain/rider_profile_providers.dart';
 import '../../onboarding/data/partner_profile_repository.dart';
+import '../../auth/domain/user_display.dart';
 import '../data/profile_repository.dart';
 import '../../../core/router/guarded_navigation.dart';
 
-/// Phone-OTP accounts are created server-side with a placeholder `phone-<digits>@bikie.local`
-/// email (`tempEmailForPhone` in `@bikie/auth`) that is never meant to be shown. Returns null for
-/// that placeholder (or an empty email) so the Profile header hides it.
-String? displayableEmail(String email) {
-  final trimmed = email.trim();
-  if (trimmed.isEmpty || trimmed.toLowerCase().endsWith('@bikie.local')) return null;
-  return trimmed;
-}
+export '../../auth/domain/user_display.dart' show displayableEmail, hasRealName;
 
-/// Phone-OTP accounts start with `name` set to the raw phone number until onboarding sets a real
-/// one. True only for a name worth showing as the person's name.
-bool hasRealName(String name) {
-  final trimmed = name.trim();
-  if (trimmed.isEmpty) return false;
-  return !RegExp(r'^[+\d\s()-]+$').hasMatch(trimmed);
+/// The registered mobile number in a readable form: `+919876543210` → `+91 98765 43210`.
+/// Anything that isn't a 10-digit Indian mobile is shown as stored.
+String formatProfilePhone(String phone) {
+  final digits = phone.replaceAll(RegExp(r'[^0-9]'), '');
+  final national = digits.length == 12 && digits.startsWith('91') ? digits.substring(2) : digits;
+  if (national.length == 10) return '+91 ${national.substring(0, 5)} ${national.substring(5)}';
+  return phone.trim();
 }
 
 class ProfileScreen extends ConsumerWidget {
@@ -47,43 +42,45 @@ class ProfileScreen extends ConsumerWidget {
     // ADR-053 — server-authoritative, mutually exclusive: this account IS a Service Provider or
     // it isn't, no "mode" to resolve.
     final isPartnerMode = isServiceProviderAccountType(user.accountType);
+    // The login number (Better Auth phone plugin). `user.phone` is a separate, optional contact
+    // column that the session never carries, which is why the old field here was always blank.
+    final registeredPhone = user.phoneNumber?.trim();
+    final hasRegisteredPhone = registeredPhone != null && registeredPhone.isNotEmpty;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Profile')),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
         children: [
-          Center(
-            child: CircleAvatar(
-              radius: 36,
-              child: hasRealName(user.name)
-                  ? Text(user.name.trim()[0].toUpperCase(), style: const TextStyle(fontSize: 28))
-                  : const Icon(Icons.person, size: 36),
-            ),
+          _ProfileHeader(isPartner: isPartnerMode),
+          if (!hasRegisteredPhone) ...[
+            const SizedBox(height: 16),
+            _PhoneField(initialPhone: user.phone),
+          ],
+          const _SectionHeader('Account'),
+          if (isPartnerMode) const _PartnerProfileSection() else const _RiderProfileSection(),
+          _ProfileTile(
+            icon: Icons.receipt_long_outlined,
+            label: 'Payment history',
+            onTap: () => context.pushGuarded('/billing'),
           ),
-          const SizedBox(height: 12),
-          Text(
-            hasRealName(user.name) ? user.name.trim() : 'Add your name',
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.titleLarge,
-          ),
-          if (!hasRealName(user.name))
-            Text(
-              isPartnerMode ? 'Set it in Business Profile below' : 'Set it in Rider Details below',
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodySmall,
+          _SectionHeader(isPartnerMode ? 'More' : 'Explore'),
+          if (!isPartnerMode) ...[
+            _ProfileTile(
+              icon: Icons.storefront_outlined,
+              label: 'Service Providers',
+              onTap: () => context.pushGuarded('/partners'),
             ),
-          if (displayableEmail(user.email) case final email?)
-            Text(
-              email,
-              textAlign: TextAlign.center,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.bodyMedium,
+            _ProfileTile(icon: Icons.favorite_border, label: 'Wishlist', onTap: () => context.pushGuarded('/wishlist')),
+            _ProfileTile(
+              icon: Icons.landscape_outlined,
+              label: 'Destinations',
+              onTap: () => context.pushGuarded('/destinations'),
             ),
-          const SizedBox(height: 24),
-          _PhoneField(initialPhone: user.phone),
-          const SizedBox(height: 24),
+          ],
+          _ProfileTile(icon: Icons.chat_bubble_outline, label: 'Messages', onTap: () => context.pushGuarded('/messages')),
+          _ProfileTile(icon: Icons.card_giftcard, label: 'Referrals', onTap: () => context.pushGuarded('/referrals')),
+          const _SectionHeader('Notifications'),
           _ProfileTile(
             icon: Icons.notifications_none,
             label: 'Notifications',
@@ -91,9 +88,13 @@ class ProfileScreen extends ConsumerWidget {
             onTap: () => context.pushGuarded('/notifications'),
           ),
           const _PushNotificationsTile(),
-          if (isPartnerMode) ...const [_PartnerProfileSection()] else ...const [_RiderProfileSection()],
-          _ProfileTile(icon: Icons.chat_bubble_outline, label: 'Messages', onTap: () => context.pushGuarded('/messages')),
-          _ProfileTile(icon: Icons.card_giftcard, label: 'Referrals', onTap: () => context.pushGuarded('/referrals')),
+          const _SectionHeader('Help & legal'),
+          _ProfileTile(
+            icon: Icons.support_agent_outlined,
+            label: 'Customer Support',
+            subtitle: 'Request an account type change',
+            onTap: () => context.pushGuarded('/account-type-request'),
+          ),
           const _LegalDocumentsSection(),
           const SizedBox(height: 24),
           const _SignOutButton(),
@@ -104,6 +105,122 @@ class ProfileScreen extends ConsumerWidget {
         ],
       ),
     );
+  }
+}
+
+/// Photo, name, registered mobile number and email, with one "Edit profile" action — Rider
+/// Details for a Rider, the Business Profile form for a Service Provider.
+class _ProfileHeader extends ConsumerWidget {
+  const _ProfileHeader({required this.isPartner});
+
+  final bool isPartner;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final user = ref.watch(authControllerProvider).user;
+    if (user == null) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    final name = hasRealName(user.name) ? user.name.trim() : null;
+    final image = user.image?.trim();
+    final phone = user.phoneNumber?.trim();
+    final email = displayableEmail(user.email);
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          children: [
+            CircleAvatar(
+              radius: 40,
+              // `foregroundImage` sits over the initial, so a photo that fails to load still
+              // leaves the initial/icon visible instead of an empty circle.
+              foregroundImage: image != null && image.isNotEmpty ? NetworkImage(image) : null,
+              child: name != null
+                  ? Text(name[0].toUpperCase(), style: const TextStyle(fontSize: 30))
+                  : const Icon(Icons.person, size: 40),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              name ?? 'Add your name',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.titleLarge,
+            ),
+            if (phone != null && phone.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              // Wrap, not Row: on a 320px phone with large text the number has to be able to move
+              // to its own line instead of overflowing.
+              Wrap(
+                alignment: WrapAlignment.center,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 4,
+                children: [
+                  Icon(Icons.phone_iphone, size: 16, color: theme.hintColor),
+                  Text(formatProfilePhone(phone), style: theme.textTheme.bodyMedium),
+                  Icon(Icons.verified, size: 16, color: theme.colorScheme.primary),
+                ],
+              ),
+            ],
+            if (email != null) ...[
+              const SizedBox(height: 2),
+              Text(
+                email,
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: () => isPartner ? openBusinessProfile(context, ref) : context.pushGuarded('/onboarding'),
+              icon: const Icon(Icons.edit_outlined, size: 18),
+              label: Text(name == null ? 'Complete your profile' : 'Edit profile'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader(this.title);
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 20, 4, 4),
+      child: Text(
+        title.toUpperCase(),
+        style: Theme.of(context).textTheme.labelMedium?.copyWith(
+              color: Theme.of(context).hintColor,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.8,
+            ),
+      ),
+    );
+  }
+}
+
+/// Opens the Service Provider's business-details form, pre-filled. With no Partner row yet
+/// (freshly approved Account Type Change Request, or abandoned signup onboarding), the
+/// capability-gated `/api/partner/profile` would 403, so it goes straight to the empty form.
+Future<void> openBusinessProfile(BuildContext context, WidgetRef ref) async {
+  final partnerStatus = ref.read(authControllerProvider).user?.partnerStatus;
+  if (partnerStatus == null) {
+    await context.pushGuarded('/partner-onboarding');
+    ref.invalidate(partnerProfileSummaryProvider);
+    return;
+  }
+  try {
+    final profile = await ref.read(partnerProfileRepositoryProvider).getProfile();
+    if (!context.mounted) return;
+    await context.pushGuarded('/partner-onboarding', extra: profile);
+    ref.invalidate(partnerProfileSummaryProvider);
+  } on ApiException catch (e) {
+    if (context.mounted) showAppToast(context, e.message, variant: AppToastVariant.error);
   }
 }
 
@@ -226,7 +343,7 @@ class _DeleteAccountButtonState extends ConsumerState<_DeleteAccountButton> {
   }
 }
 
-/// The Rider-specific tiles, shown whenever the account's `accountType` is RIDER.
+/// The Rider's account tiles: profile details and membership.
 class _RiderProfileSection extends ConsumerWidget {
   const _RiderProfileSection();
 
@@ -242,26 +359,9 @@ class _RiderProfileSection extends ConsumerWidget {
           onTap: () => context.pushGuarded('/onboarding'),
         ),
         _ProfileTile(
-          icon: Icons.storefront_outlined,
-          label: 'Service Providers',
-          onTap: () => context.pushGuarded('/partners'),
-        ),
-        _ProfileTile(icon: Icons.favorite_border, label: 'Wishlist', onTap: () => context.pushGuarded('/wishlist')),
-        _ProfileTile(
-          icon: Icons.landscape_outlined,
-          label: 'Destinations',
-          onTap: () => context.pushGuarded('/destinations'),
-        ),
-        _ProfileTile(
           icon: Icons.workspace_premium_outlined,
           label: 'Membership',
           onTap: () => context.pushGuarded('/membership'),
-        ),
-        _ProfileTile(
-          icon: Icons.support_agent_outlined,
-          label: 'Customer Support',
-          subtitle: 'Request an account type change',
-          onTap: () => context.pushGuarded('/account-type-request'),
         ),
       ],
     );
@@ -283,28 +383,9 @@ class _PartnerProfileSectionState extends ConsumerState<_PartnerProfileSection> 
   bool _loading = false;
 
   Future<void> _openBusinessProfile() async {
-    // No Partner row yet (freshly-approved Account Type Change Request, or an abandoned signup
-    // onboarding) — `getProfile()` hits the capability-gated `/api/partner/profile`, which 403s
-    // with "requires an active Service Provider profile" for exactly this case. Skip the network
-    // call entirely and go straight to the (empty) creation form instead of surfacing that error.
-    final partnerStatus = ref.read(authControllerProvider).user?.partnerStatus;
-    if (partnerStatus == null) {
-      await context.pushGuarded('/partner-onboarding');
-      ref.invalidate(partnerProfileSummaryProvider);
-      return;
-    }
-
     setState(() => _loading = true);
     try {
-      final profile = await ref.read(partnerProfileRepositoryProvider).getProfile();
-      if (mounted) {
-        await context.pushGuarded('/partner-onboarding', extra: profile);
-        ref.invalidate(partnerProfileSummaryProvider);
-      }
-    } on ApiException catch (e) {
-      if (mounted) {
-        showAppToast(context, e.message, variant: AppToastVariant.error);
-      }
+      await openBusinessProfile(context, ref);
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -353,12 +434,6 @@ class _PartnerProfileSectionState extends ConsumerState<_PartnerProfileSection> 
           icon: Icons.workspace_premium_outlined,
           label: 'Membership',
           onTap: () => context.pushGuarded('/partner-membership'),
-        ),
-        _ProfileTile(
-          icon: Icons.support_agent_outlined,
-          label: 'Customer Support',
-          subtitle: 'Request an account type change',
-          onTap: () => context.pushGuarded('/account-type-request'),
         ),
       ],
     );
@@ -503,7 +578,10 @@ class _PhoneFieldState extends ConsumerState<_PhoneField> {
           child: TextField(
             controller: _controller,
             keyboardType: TextInputType.phone,
-            decoration: const InputDecoration(labelText: 'Phone number'),
+            decoration: const InputDecoration(
+              labelText: 'Contact number',
+              helperText: 'No mobile number is linked to this account yet',
+            ),
           ),
         ),
         const SizedBox(width: 8),

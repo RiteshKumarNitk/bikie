@@ -1,5 +1,42 @@
 # Changelog
 
+## 2026-12-30 — Profile fixes, auto-closing toasts, club picker, Google Play in-app updates, UPI back in AutoPay (ADR-121, ADR-122)
+
+Branch `profile-fixes`, committed and fast-forwarded to `master`. Mobile only; no server change, no migration.
+
+- **Profile phone was always blank.** The field read `user.phone`, a separate contact column that
+  the session never includes; the login number is `user.phoneNumber`. Profile now shows that number
+  (read-only, verified icon). The editable field remains only for accounts with no mobile number.
+- **Photo never shown.** Profile only ever drew an initial; it now shows `user.image`.
+- **"Add your name" after filling the form.** Rider Details and the Business Profile form prefilled
+  the name with the phone number a phone signup starts with, so it looked filled and was saved
+  unchanged. The field now starts empty until there's a real name. The save itself was checked on a
+  local server: `update-user` then `get-session` returns the new name and photo.
+- **Service Provider asked for phone and email again after login.** The Business Profile form
+  (first screen for a new Service Provider) required "Business mobile" and "Business email" but
+  started them empty. They now start as the account's login number and email (never the
+  `phone-…@bikie.local` placeholder); a saved profile's values win.
+- **AutoPay showed only card and eMandate (ADR-122).** Since `2cd6ba8` (2026-11-06) the hosted
+  Razorpay page opened in an embedded WebView, where Razorpay hides UPI. It had been added because
+  the separate Chrome app used before it left people in Chrome after paying. Both the Rider and the
+  Service Provider screens now open it in a Chrome Custom Tab over BIKIE: UPI apps and UPI ID are
+  back, and ✕/Back returns to BIKIE. Rider change made at the owner's request despite the Rider
+  AutoPay freeze (mobile only; frozen server code untouched).
+- **Profile layout.** Header card (photo, name, mobile, email, Edit profile) and grouped sections:
+  Account, Explore/More, Notifications, Help & legal; Payment history added.
+- **Toasts didn't close.** Flutter 3.35+ keeps a SnackBar with an action until tapped; toasts now
+  set `persist: false` and close after 4 s (location and SOS-subscribe SnackBars after 6 s).
+- **Club picker.** "Club member" in Rider Details lists public clubs on BIKIE with search and Join,
+  clubs already joined first; joining fills "Club name". Checked on a local server: list, join
+  (APPROVED), my-groups.
+- **Google Play in-app updates (ADR-121).** `in_app_update` 5.0.0: background download and
+  "Restart" for normal updates, full-screen for priority 4–5 or after 7 days ignored.
+- **Tests:** new club picker widget test, update-decision tests, phone format and rider-profile
+  parse tests. The first full run caught the new header overflowing by 5.8 px at 320 px wide
+  (12 layout cases); the phone line now wraps. `flutter test` 1276/1276, `flutter analyze` clean.
+  Not tried on a phone; the update flow needs a Play testing track.
+- Mobile version `12.0.13+25`.
+
 ## 2026-12-30 — Rental Phases 1–3 merged to master; mobile 12.0.9+21
 
 `rental-phase-1` (ADR-116, ADR-117, ADR-119, ADR-120) fast-forwarded into `master` at the owner's

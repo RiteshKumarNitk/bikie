@@ -6395,3 +6395,69 @@ Pulsar), which are most of the rental fleet in India.
   never blocked ("Other"). A typed-in ("Other") bike has no model, so it shows the icon.
 - At most one photo per model is stored on Cloudinary (about 114 today), nothing per listing.
 - Not verified on a shared database or a real phone.
+
+## ADR-121: Google Play in-app updates
+
+**Status.** Accepted, 2026-12-30 (owner: "check karo app update available on playstore work karta
+hai ya nahi jab bhi app update aata hai"). Mobile only, branch `profile-fixes`.
+
+**Context.** The app had no update check of any kind. A new release reached users only through
+Google Play's own auto-update, which depends on each phone's Play settings (often Wi-Fi only, or
+off), so a fix could take days or weeks to reach people, and nothing in the app said an update
+existed.
+
+**Decision.** Use Google Play's In-App Updates API through the `in_app_update` Flutter plugin
+(`com.google.android.play:app-update`). `PlayStoreUpdateChecker`, mounted once above every route,
+checks on launch and on every return to the foreground. A normal update is downloaded in the
+background (flexible flow) and then a "Restart" SnackBar installs it. An update published with
+in-app update priority 4–5, or ignored for 7 days (`clientVersionStalenessDays`), uses the
+immediate (full-screen) flow. The choice is a pure function (`decidePlayUpdateAction`) with unit
+tests. Only release builds on Android run it; the API throws for installs that didn't come from
+Play, and that is ignored.
+
+**Not chosen.** A server-side "minimum app version" endpoint with our own blocking screen: it would
+need a server change, a release process step to keep the number current, and it duplicates what
+Play already provides. It can still be added later for a hard cut-off.
+
+**Consequences.** Priority is set per release when it is rolled out (Play Developer API or a
+publishing tool that exposes `inAppUpdatePriority`); the Play Console web UI has no field for it,
+so by default every update is the background kind. Verifying the flow needs two builds on a Play
+testing track (install the older one from Play, publish the newer one); a sideloaded APK can't.
+
+## ADR-122: AutoPay page opens in a Custom Tab, not an embedded WebView or the Chrome app
+
+**Status.** Accepted, 2026-12-30 (owner: "pehle payment options mein saare payment options aate
+the, abhi sirf 2 hi kyu hai, cards and emandate… where is QR, PhonePe and other apps").
+Mobile only, branch `profile-fixes`. Applied to the Service Provider screen first, then the same
+day to the Rider screen at the owner's request ("dono ko thik kar do") — an explicit exception to
+the Rider AutoPay freeze for this mobile change only; the frozen server code is untouched.
+
+**Context.** Commit `2cd6ba8` (2026-11-06) moved the hosted Razorpay AutoPay page from the
+browser into `InAppPaymentWebViewScreen`, an embedded `webview_flutter` WebView, to keep people
+"inside BIKIE". ADR-075 had already found that Razorpay Checkout hides UPI inside an embedded
+WebView. The same happened here: the page showed only card and eMandate, with no UPI apps and no
+UPI ID. Before that commit the page opened in the separate Chrome app
+(`LaunchMode.externalApplication`) and listed UPI, but after approving, people were left in Chrome
+with no way back to BIKIE except the app switcher; that is why the owner had the WebView added.
+
+**Decision.** Both membership screens use the default `openSubscriptionAuthorizationPage`: a
+Chrome Custom Tab (`LaunchMode.inAppBrowserView`), falling back to the external browser only if a
+tab can't open. It is a real browser, so Razorpay offers UPI AutoPay and UPI app hand-off works;
+and it runs inside BIKIE's own task, so ✕ or Back returns straight to the membership screen (the
+"Set up AutoPay" dialog says so). The page URL is
+unchanged. When the person comes back, the existing resume refresh and 1-minute polling pick up
+the webhook-confirmed membership.
+
+**Not chosen.** Keeping the WebView and handling `upi://`/`intent://` links ourselves: Razorpay
+doesn't render the UPI options at all there, so there is nothing to intercept. Switching the server
+to in-app Checkout (`RAZORPAY_SUBSCRIPTION_CHECKOUT_MODE=native`) also lists UPI apps and prefills
+phone and email, and it returns to the app on its own when the payment finishes — the best
+experience — but it needs a Razorpay test-mode check first and is a production setting; it
+remains the owner's option. A Custom Tab can't be closed by the app, so one tap on ✕/Back is
+still needed.
+
+**Consequences.** The Custom Tab call returns as soon as the tab opens, so "Checking your payment
+status…" shows straight away and the status refresh relies on the app resuming. Which UPI apps and
+methods appear is still decided by Razorpay and the account's enabled AutoPay methods. Not yet
+tried on a phone.
+

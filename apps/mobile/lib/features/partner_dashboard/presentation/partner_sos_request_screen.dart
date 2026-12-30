@@ -123,6 +123,8 @@ class _PartnerSosRequestScreenState extends ConsumerState<PartnerSosRequestScree
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(e.message),
+            duration: const Duration(seconds: 6),
+            persist: false,
             action: SnackBarAction(label: 'Subscribe', onPressed: () => context.pushGuarded('/partner-membership')),
           ),
         );
