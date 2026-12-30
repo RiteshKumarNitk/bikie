@@ -6,13 +6,16 @@ updated, as part of every non-trivial change (see `AGENTS.md`'s future-feature w
 
 ## Current branch / latest commit
 
-- Branch: `master` (`31c8091`, ADR-115, live). Rental Phase 1 (ADR-116) is committed on branch
-  `rental-phase-1` (`1238bb5`, pushed, not merged); Rental Phase 2 (ADR-117) is committed and pushed
-  on the same branch (2026-12-29), not merged. Rental Phase 3 (ADR-119, slimmed down the same day:
-  no photos, one extra cost) and the shared bike model list (ADR-120, revised 2026-12-30: one
-  common photo per model) are committed and pushed on the same branch (2026-12-30), not merged.
-  None of these migrations is applied to any shared database.
-- Mobile app version: `12.0.8+20` (`apps/mobile/pubspec.yaml`) — versioning convention:
+- Branch: `master`. Rental Phases 1–3 and the shared bike model list (ADR-116, ADR-117, ADR-119,
+  ADR-120; branch `rental-phase-1`) were **merged to `master` on 2026-12-30** (fast-forward), at the
+  owner's request after a local QA run (88/88 API checks on a local server and database). The merge
+  starts the production deploy, and the web container applies the six rental migrations to the
+  production database on start (all additive; the only data change gives already-CONFIRMED
+  bookings a pickup code). Live result: see the CHANGELOG entry for 2026-12-30. The cron container
+  is **not** rebuilt by the deploy workflow — rental reminders, the 2-hour accept timeout and the
+  late-return notice start only after `docker compose build cron && docker compose up -d cron` on
+  the VPS.
+- Mobile app version: `12.0.9+21` (`apps/mobile/pubspec.yaml`) — versioning convention:
   `versionName` increments `12.0.1`, `12.0.2`, `12.0.3`, ... per release, build number (`+N`)
   increments alongside it; never a fixed version string.
 - Web: `apps/web`'s `next build` is green; backend `vitest` was last reported **610/611**
@@ -71,7 +74,7 @@ what had actually shipped — that file's content is now merged into this matrix
 (Newest first — see `.docs/CHANGELOG.md` for full detail on each.)
 
 0. Rental Phase 3 + shared bike model list (ADR-119, ADR-120, 2026-12-29), on branch
-   `rental-phase-1` on top of Phase 2, **committed and pushed 2026-12-30; not merged, not deployed**. Phase 3 was
+   `rental-phase-1` on top of Phase 2, **merged to `master` 2026-12-30**. Phase 3 was
    first built with photos and automatic charges, then slimmed down at the owner's request
    before anything was committed: no photos anywhere (server storage), and the shop enters one
    extra cost with a note instead of computed late/extra-km/damage charges.
@@ -98,7 +101,7 @@ what had actually shipped — that file's content is now merged into this matrix
      verified on a phone, a shared database or real push.
 
 0. Rental Phase 2: booking (ADR-117, 2026-12-29), committed and pushed on branch `rental-phase-1`
-   on top of Phase 1, **not merged, not deployed**. Built with the owner's five defaults: real pickup
+   on top of Phase 1, **merged to `master` 2026-12-30**. Built with the owner's five defaults: real pickup
    and return times (each started 24 hours = 1 day), a 2-hour accept window (never past pickup),
    delivery charge shown only, older apps keep booking whole days without the licence tick, and
    the web `BookingCard` books for real with no tax line. Adds: server price quote
@@ -118,7 +121,7 @@ what had actually shipped — that file's content is now merged into this matrix
    a shared database, or with real push/cron on the VPS.
 
 0. Rental Phase 1 (ADR-116, 2026-12-28), committed on branch `rental-phase-1` (`1238bb5`,
-   pushed), **not merged, not deployed**. From the owner's "BIKIE Rental: end-to-end plan" (Phase 0 report, then
+   pushed), **merged to `master` 2026-12-30**. From the owner's "BIKIE Rental: end-to-end plan" (Phase 0 report, then
    Phase 1 with four approved defaults): listing status DRAFT/LIVE/PAUSED/HIDDEN (existing bikes
    stay LIVE); a publish rule (basics + 4 photos + registration number) that doesn't apply to old
    live bikes; rental rules on the bike and on the rider bike page; min/max rental days enforced

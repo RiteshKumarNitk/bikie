@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026-12-30 — Rental Phases 1–3 merged to master; mobile 12.0.9+21
+
+`rental-phase-1` (ADR-116, ADR-117, ADR-119, ADR-120) fast-forwarded into `master` at the owner's
+request, which starts the production deploy and applies six additive migrations on web container
+start. Before the merge, a local QA run on a throwaway server and database (no external services)
+passed 88/88 API end-to-end checks — listing from the model list, common model photo and icon
+fallback, publish rule, blocked dates, quote, request/accept/decline/cancel/timeout, pickup code
+handover, return with extra cost and deposit refund, review, earnings, admin hide/detail — with
+no server errors; web pages for rider, provider and admin loaded. Mobile on-device QA was not
+possible on this machine (emulator out of memory); `flutter test` 1261/1261 at the merged commit.
+Mobile version bumped to `12.0.9+21` for the release APK. Known at merge: the deploy workflow does
+not rebuild the cron container (rental reminders/timeout need a manual rebuild on the VPS); the old
+provider app can't hand over or return a bike (server now needs the pickup code); `pnpm db:seed`
+fails on legal consent (pre-existing, also on the previous `master`).
+
 
 ## 2026-12-29 — Rental Phase 3: pickup code, handover and return, one extra cost, final bill, earnings; shared bike model list with one common photo per model (ADR-119, ADR-120)
 
