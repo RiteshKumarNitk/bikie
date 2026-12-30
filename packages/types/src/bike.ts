@@ -87,3 +87,30 @@ export interface OwnerBikeSummaryDTO extends BikeSummaryDTO {
   /** Expired insurance/PUC/permit keeping the bike off the app, if any. */
   expiredDocuments: BikeDocumentType[];
 }
+
+/** ADR-120 — the categories a catalog model can belong to (`BikeCategory` in the schema). */
+export type BikeCategoryType =
+  | "SCOOTER"
+  | "COMMUTER"
+  | "CRUISER"
+  | "ROYAL_ENFIELD"
+  | "SPORTS"
+  | "ADVENTURE"
+  | "TOURING"
+  | "OFF_ROAD"
+  | "ELECTRIC"
+  | "LUXURY";
+
+/** ADR-120 — one make + model from the shared list every Service Provider picks from. */
+export interface BikeModelDTO {
+  id: string;
+  brand: string;
+  name: string;
+  category: BikeCategoryType;
+  engineCc: number | null;
+  fuelType: string | null;
+  transmission: string | null;
+  /** The one common photo every listing of this model shows; null means the category icon. */
+  imageUrl: string | null;
+  isActive: boolean;
+}

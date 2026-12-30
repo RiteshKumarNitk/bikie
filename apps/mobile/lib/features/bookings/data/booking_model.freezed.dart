@@ -521,7 +521,21 @@ mixin _$BookingModel {
   String? get cancelReason => throw _privateConstructorUsedError;
   String? get cancelNote => throw _privateConstructorUsedError;
   String get paymentStatus => throw _privateConstructorUsedError;
-  BookingShop? get shop => throw _privateConstructorUsedError;
+  BookingShop? get shop =>
+      throw _privateConstructorUsedError; // --- ADR-119 (absent on older servers: all optional) ---
+  /// The 4-digit code the rider tells the shop at pickup. Only while CONFIRMED.
+  String? get pickupOtp => throw _privateConstructorUsedError;
+  String? get handedOverAt => throw _privateConstructorUsedError;
+  String? get returnedAt => throw _privateConstructorUsedError;
+  num? get depositCollected => throw _privateConstructorUsedError;
+  num? get depositReturned => throw _privateConstructorUsedError;
+
+  /// Rental + extra cost, set when the bike is returned.
+  num? get finalAmount => throw _privateConstructorUsedError;
+
+  /// What the shop added at return (late, extra km, damage…) and what it was for (ADR-120).
+  num? get extraCharge => throw _privateConstructorUsedError;
+  String? get extraChargeNote => throw _privateConstructorUsedError;
 
   /// Serializes this BookingModel to a JSON map.
   Map<String, dynamic> toJson() => throw _privateConstructorUsedError;
@@ -558,6 +572,14 @@ abstract class $BookingModelCopyWith<$Res> {
     String? cancelNote,
     String paymentStatus,
     BookingShop? shop,
+    String? pickupOtp,
+    String? handedOverAt,
+    String? returnedAt,
+    num? depositCollected,
+    num? depositReturned,
+    num? finalAmount,
+    num? extraCharge,
+    String? extraChargeNote,
   });
 
   $BookingBikeRefCopyWith<$Res> get bike;
@@ -596,6 +618,14 @@ class _$BookingModelCopyWithImpl<$Res, $Val extends BookingModel>
     Object? cancelNote = freezed,
     Object? paymentStatus = null,
     Object? shop = freezed,
+    Object? pickupOtp = freezed,
+    Object? handedOverAt = freezed,
+    Object? returnedAt = freezed,
+    Object? depositCollected = freezed,
+    Object? depositReturned = freezed,
+    Object? finalAmount = freezed,
+    Object? extraCharge = freezed,
+    Object? extraChargeNote = freezed,
   }) {
     return _then(
       _value.copyWith(
@@ -667,6 +697,38 @@ class _$BookingModelCopyWithImpl<$Res, $Val extends BookingModel>
                 ? _value.shop
                 : shop // ignore: cast_nullable_to_non_nullable
                       as BookingShop?,
+            pickupOtp: freezed == pickupOtp
+                ? _value.pickupOtp
+                : pickupOtp // ignore: cast_nullable_to_non_nullable
+                      as String?,
+            handedOverAt: freezed == handedOverAt
+                ? _value.handedOverAt
+                : handedOverAt // ignore: cast_nullable_to_non_nullable
+                      as String?,
+            returnedAt: freezed == returnedAt
+                ? _value.returnedAt
+                : returnedAt // ignore: cast_nullable_to_non_nullable
+                      as String?,
+            depositCollected: freezed == depositCollected
+                ? _value.depositCollected
+                : depositCollected // ignore: cast_nullable_to_non_nullable
+                      as num?,
+            depositReturned: freezed == depositReturned
+                ? _value.depositReturned
+                : depositReturned // ignore: cast_nullable_to_non_nullable
+                      as num?,
+            finalAmount: freezed == finalAmount
+                ? _value.finalAmount
+                : finalAmount // ignore: cast_nullable_to_non_nullable
+                      as num?,
+            extraCharge: freezed == extraCharge
+                ? _value.extraCharge
+                : extraCharge // ignore: cast_nullable_to_non_nullable
+                      as num?,
+            extraChargeNote: freezed == extraChargeNote
+                ? _value.extraChargeNote
+                : extraChargeNote // ignore: cast_nullable_to_non_nullable
+                      as String?,
           )
           as $Val,
     );
@@ -724,6 +786,14 @@ abstract class _$$BookingModelImplCopyWith<$Res>
     String? cancelNote,
     String paymentStatus,
     BookingShop? shop,
+    String? pickupOtp,
+    String? handedOverAt,
+    String? returnedAt,
+    num? depositCollected,
+    num? depositReturned,
+    num? finalAmount,
+    num? extraCharge,
+    String? extraChargeNote,
   });
 
   @override
@@ -763,6 +833,14 @@ class __$$BookingModelImplCopyWithImpl<$Res>
     Object? cancelNote = freezed,
     Object? paymentStatus = null,
     Object? shop = freezed,
+    Object? pickupOtp = freezed,
+    Object? handedOverAt = freezed,
+    Object? returnedAt = freezed,
+    Object? depositCollected = freezed,
+    Object? depositReturned = freezed,
+    Object? finalAmount = freezed,
+    Object? extraCharge = freezed,
+    Object? extraChargeNote = freezed,
   }) {
     return _then(
       _$BookingModelImpl(
@@ -834,6 +912,38 @@ class __$$BookingModelImplCopyWithImpl<$Res>
             ? _value.shop
             : shop // ignore: cast_nullable_to_non_nullable
                   as BookingShop?,
+        pickupOtp: freezed == pickupOtp
+            ? _value.pickupOtp
+            : pickupOtp // ignore: cast_nullable_to_non_nullable
+                  as String?,
+        handedOverAt: freezed == handedOverAt
+            ? _value.handedOverAt
+            : handedOverAt // ignore: cast_nullable_to_non_nullable
+                  as String?,
+        returnedAt: freezed == returnedAt
+            ? _value.returnedAt
+            : returnedAt // ignore: cast_nullable_to_non_nullable
+                  as String?,
+        depositCollected: freezed == depositCollected
+            ? _value.depositCollected
+            : depositCollected // ignore: cast_nullable_to_non_nullable
+                  as num?,
+        depositReturned: freezed == depositReturned
+            ? _value.depositReturned
+            : depositReturned // ignore: cast_nullable_to_non_nullable
+                  as num?,
+        finalAmount: freezed == finalAmount
+            ? _value.finalAmount
+            : finalAmount // ignore: cast_nullable_to_non_nullable
+                  as num?,
+        extraCharge: freezed == extraCharge
+            ? _value.extraCharge
+            : extraCharge // ignore: cast_nullable_to_non_nullable
+                  as num?,
+        extraChargeNote: freezed == extraChargeNote
+            ? _value.extraChargeNote
+            : extraChargeNote // ignore: cast_nullable_to_non_nullable
+                  as String?,
       ),
     );
   }
@@ -860,6 +970,14 @@ class _$BookingModelImpl implements _BookingModel {
     this.cancelNote,
     this.paymentStatus = 'UNPAID',
     this.shop,
+    this.pickupOtp,
+    this.handedOverAt,
+    this.returnedAt,
+    this.depositCollected,
+    this.depositReturned,
+    this.finalAmount,
+    this.extraCharge,
+    this.extraChargeNote,
   });
 
   factory _$BookingModelImpl.fromJson(Map<String, dynamic> json) =>
@@ -901,10 +1019,32 @@ class _$BookingModelImpl implements _BookingModel {
   final String paymentStatus;
   @override
   final BookingShop? shop;
+  // --- ADR-119 (absent on older servers: all optional) ---
+  /// The 4-digit code the rider tells the shop at pickup. Only while CONFIRMED.
+  @override
+  final String? pickupOtp;
+  @override
+  final String? handedOverAt;
+  @override
+  final String? returnedAt;
+  @override
+  final num? depositCollected;
+  @override
+  final num? depositReturned;
+
+  /// Rental + extra cost, set when the bike is returned.
+  @override
+  final num? finalAmount;
+
+  /// What the shop added at return (late, extra km, damage…) and what it was for (ADR-120).
+  @override
+  final num? extraCharge;
+  @override
+  final String? extraChargeNote;
 
   @override
   String toString() {
-    return 'BookingModel(id: $id, status: $status, startDate: $startDate, endDate: $endDate, totalPrice: $totalPrice, pickupCity: $pickupCity, createdAt: $createdAt, bike: $bike, hasReview: $hasReview, dailyRate: $dailyRate, rentalDays: $rentalDays, securityDeposit: $securityDeposit, acceptBy: $acceptBy, cancelReason: $cancelReason, cancelNote: $cancelNote, paymentStatus: $paymentStatus, shop: $shop)';
+    return 'BookingModel(id: $id, status: $status, startDate: $startDate, endDate: $endDate, totalPrice: $totalPrice, pickupCity: $pickupCity, createdAt: $createdAt, bike: $bike, hasReview: $hasReview, dailyRate: $dailyRate, rentalDays: $rentalDays, securityDeposit: $securityDeposit, acceptBy: $acceptBy, cancelReason: $cancelReason, cancelNote: $cancelNote, paymentStatus: $paymentStatus, shop: $shop, pickupOtp: $pickupOtp, handedOverAt: $handedOverAt, returnedAt: $returnedAt, depositCollected: $depositCollected, depositReturned: $depositReturned, finalAmount: $finalAmount, extraCharge: $extraCharge, extraChargeNote: $extraChargeNote)';
   }
 
   @override
@@ -940,12 +1080,28 @@ class _$BookingModelImpl implements _BookingModel {
                 other.cancelNote == cancelNote) &&
             (identical(other.paymentStatus, paymentStatus) ||
                 other.paymentStatus == paymentStatus) &&
-            (identical(other.shop, shop) || other.shop == shop));
+            (identical(other.shop, shop) || other.shop == shop) &&
+            (identical(other.pickupOtp, pickupOtp) ||
+                other.pickupOtp == pickupOtp) &&
+            (identical(other.handedOverAt, handedOverAt) ||
+                other.handedOverAt == handedOverAt) &&
+            (identical(other.returnedAt, returnedAt) ||
+                other.returnedAt == returnedAt) &&
+            (identical(other.depositCollected, depositCollected) ||
+                other.depositCollected == depositCollected) &&
+            (identical(other.depositReturned, depositReturned) ||
+                other.depositReturned == depositReturned) &&
+            (identical(other.finalAmount, finalAmount) ||
+                other.finalAmount == finalAmount) &&
+            (identical(other.extraCharge, extraCharge) ||
+                other.extraCharge == extraCharge) &&
+            (identical(other.extraChargeNote, extraChargeNote) ||
+                other.extraChargeNote == extraChargeNote));
   }
 
   @JsonKey(includeFromJson: false, includeToJson: false)
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
     runtimeType,
     id,
     status,
@@ -964,7 +1120,15 @@ class _$BookingModelImpl implements _BookingModel {
     cancelNote,
     paymentStatus,
     shop,
-  );
+    pickupOtp,
+    handedOverAt,
+    returnedAt,
+    depositCollected,
+    depositReturned,
+    finalAmount,
+    extraCharge,
+    extraChargeNote,
+  ]);
 
   /// Create a copy of BookingModel
   /// with the given fields replaced by the non-null parameter values.
@@ -999,6 +1163,14 @@ abstract class _BookingModel implements BookingModel {
     final String? cancelNote,
     final String paymentStatus,
     final BookingShop? shop,
+    final String? pickupOtp,
+    final String? handedOverAt,
+    final String? returnedAt,
+    final num? depositCollected,
+    final num? depositReturned,
+    final num? finalAmount,
+    final num? extraCharge,
+    final String? extraChargeNote,
   }) = _$BookingModelImpl;
 
   factory _BookingModel.fromJson(Map<String, dynamic> json) =
@@ -1037,7 +1209,28 @@ abstract class _BookingModel implements BookingModel {
   @override
   String get paymentStatus;
   @override
-  BookingShop? get shop;
+  BookingShop? get shop; // --- ADR-119 (absent on older servers: all optional) ---
+  /// The 4-digit code the rider tells the shop at pickup. Only while CONFIRMED.
+  @override
+  String? get pickupOtp;
+  @override
+  String? get handedOverAt;
+  @override
+  String? get returnedAt;
+  @override
+  num? get depositCollected;
+  @override
+  num? get depositReturned;
+
+  /// Rental + extra cost, set when the bike is returned.
+  @override
+  num? get finalAmount;
+
+  /// What the shop added at return (late, extra km, damage…) and what it was for (ADR-120).
+  @override
+  num? get extraCharge;
+  @override
+  String? get extraChargeNote;
 
   /// Create a copy of BookingModel
   /// with the given fields replaced by the non-null parameter values.

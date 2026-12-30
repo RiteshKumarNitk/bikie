@@ -107,12 +107,11 @@ class PartnerFleetRepository {
     return apiGuard(() => _dio.delete('/api/partner/bikes/$id'));
   }
 
-  /// `POST /api/upload` — the shared single-file Cloudinary upload endpoint.
-  Future<String> uploadPhoto(File file) {
+  /// ADR-120 — `GET /api/bike-models`: the shared make + model list (active models only).
+  Future<List<BikeModelOption>> getBikeModels() {
     return apiGuard(() async {
-      final data = FormData.fromMap({'file': await MultipartFile.fromFile(file.path)});
-      final res = await _dio.post('/api/upload', data: data);
-      return res.data['url'] as String;
+      final res = await _dio.get('/api/bike-models');
+      return (res.data['models'] as List).map((e) => BikeModelOption.fromJson(e as Map<String, dynamic>)).toList();
     });
   }
 
@@ -142,4 +141,69 @@ class PartnerFleetRepository {
   Future<void> markPaid(String bookingId) {
     return apiGuard(() => _dio.post('/api/partner/bookings/$bookingId/paid'));
   }
+
+  // --- ADR-119: handover and return (JSON, no photos) ---
+
+  /// `POST /api/partner/bookings/:id/handover`. A wrong code comes back as an [ApiException] with
+  /// `errorCode` WRONG_OTP (or OTP_LOCKED after five).
+  Future<void> handOver(
+    String bookingId, {
+    required String otp,
+    required String licenceNumber,
+    required int odometerKm,
+    required String fuelLevel,
+    double? depositCollected,
+    String? note,
+  }) {
+    return apiGuard(
+      () => _dio.post(
+        '/api/partner/bookings/$bookingId/handover',
+        data: {
+          'otp': otp,
+          'licenceNumber': licenceNumber,
+          'odometerKm': odometerKm,
+          'fuelLevel': fuelLevel,
+          if (depositCollected != null) 'depositCollected': depositCollected,
+          if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+        },
+      ),
+    );
+  }
+
+  /// `POST /api/partner/bookings/:id/return`. [extraCharge] is whatever the shop adds for late
+  /// return, extra km, damage… and needs [extraChargeNote]. [depositReturned] left null means
+  /// deposit minus the extra charge.
+  Future<ReturnResult> returnBike(
+    String bookingId, {
+    required int odometerKm,
+    required String fuelLevel,
+    double? extraCharge,
+    String? extraChargeNote,
+    double? depositReturned,
+    String? note,
+  }) {
+    return apiGuard(() async {
+      final res = await _dio.post(
+        '/api/partner/bookings/$bookingId/return',
+        data: {
+          'odometerKm': odometerKm,
+          'fuelLevel': fuelLevel,
+          if (extraCharge != null && extraCharge > 0) 'extraCharge': extraCharge,
+          if (extraCharge != null && extraCharge > 0 && extraChargeNote != null) 'extraChargeNote': extraChargeNote.trim(),
+          if (depositReturned != null) 'depositReturned': depositReturned,
+          if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+        },
+      );
+      return ReturnResult.fromJson(res.data as Map<String, dynamic>);
+    });
+  }
+
+  /// `GET /api/partner/earnings?month=YYYY-MM`.
+  Future<PartnerEarnings> earnings(String month) {
+    return apiGuard(() async {
+      final res = await _dio.get('/api/partner/earnings', queryParameters: {'month': month});
+      return PartnerEarnings.fromJson(res.data['earnings'] as Map<String, dynamic>);
+    });
+  }
 }
+

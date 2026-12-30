@@ -10,13 +10,16 @@ import '../../../core/widgets/empty_state.dart';
 import '../data/partner_fleet_models.dart';
 import '../data/partner_fleet_repository.dart';
 import '../domain/partner_fleet_providers.dart';
+import 'booking_handover_screen.dart';
+import 'booking_return_screen.dart';
 
 final _when = DateFormat('d MMM, h:mm a');
 
 /// Bookings on the provider's own bikes. ADR-117: five tabs (New, Upcoming, On ride, Completed,
 /// Cancelled); each card shows only the next correct step — Accept/Decline a request before its
-/// 2-hour deadline, Hand over a confirmed bike (or cancel / mark no-show), Mark returned — plus
-/// recording that the rider paid at the shop.
+/// 2-hour deadline, Hand over a confirmed bike (or cancel / mark no-show), Take back the bike — plus
+/// recording that the rider paid at the shop. ADR-119: hand-over and take-back open forms (pickup
+/// code, licence, odometer, fuel, one extra cost) instead of a bare status change. No photos (ADR-120).
 class PartnerBookingsScreen extends ConsumerWidget {
   const PartnerBookingsScreen({super.key, this.now});
 
@@ -157,10 +160,28 @@ class _PartnerBookingCardState extends ConsumerState<PartnerBookingCard> {
       );
       return;
     }
+    if (action.targetStatus == 'ACTIVE' || action.targetStatus == 'COMPLETED') {
+      final handover = action.targetStatus == 'ACTIVE';
+      final done = await Navigator.of(context).push<bool>(
+        MaterialPageRoute(
+          builder: (_) => handover
+              ? BookingHandoverScreen(booking: b)
+              : BookingReturnScreen(booking: b, now: widget.now),
+        ),
+      );
+      if (done != true) return;
+      ref.invalidate(partnerBookingsProvider);
+      if (mounted) {
+        showAppToast(
+          context,
+          handover ? 'Bike handed over. The rider has been told the return time.' : 'Return saved. The rider has their bill.',
+          variant: AppToastVariant.success,
+        );
+      }
+      return;
+    }
     final done = switch (action.targetStatus) {
-      'CONFIRMED' => 'Booking accepted. The rider can now see your address and phone.',
-      'ACTIVE' => 'Bike handed over',
-      'COMPLETED' => 'Bike marked returned',
+      'CONFIRMED' => 'Booking accepted. The rider can now see your address, phone and pickup code.',
       _ => 'Booking updated',
     };
     await _run(() => repo.updateBookingStatus(b.id, action.targetStatus), done);
@@ -282,6 +303,22 @@ class _PartnerBookingCardState extends ConsumerState<PartnerBookingCard> {
                   'Return overdue since ${_when.format(b.endDate)}',
                   key: const Key('partner-booking-overdue'),
                   style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error, fontWeight: FontWeight.w600),
+                ),
+              ),
+            if (b.licenceNumber != null && (b.status == 'ACTIVE' || b.status == 'COMPLETED'))
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text('Licence ${b.licenceNumber}', style: theme.textTheme.bodySmall),
+              ),
+            if (b.status == 'COMPLETED' && b.finalAmount != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  'Final bill ₹${b.finalAmount!.toStringAsFixed(0)}'
+                  '${(b.extraCharge ?? 0) > 0 ? ' (extra ₹${b.extraCharge!.toStringAsFixed(0)}${b.extraChargeNote == null ? '' : ': ${b.extraChargeNote}'})' : ''}'
+                  '${b.depositReturned != null ? ' · deposit returned ₹${b.depositReturned!.toStringAsFixed(0)}' : ''}',
+                  key: const Key('partner-booking-bill'),
+                  style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w600),
                 ),
               ),
             if (b.status == 'CANCELLED' && cancelLabel != null)

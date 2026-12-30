@@ -69,6 +69,18 @@ class RentalBusinessSection extends ConsumerWidget {
               ],
             ),
           ),
+          // ADR-119 — this month's completed rentals.
+          const SizedBox(height: 4),
+          Card(
+            child: ListTile(
+              key: const Key('rental-earnings-tile'),
+              leading: const Icon(Icons.account_balance_wallet_outlined),
+              title: const Text('Earnings'),
+              subtitle: const Text('Completed rentals by month'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => context.pushGuarded('/partner/earnings'),
+            ),
+          ),
         ],
       ),
     );

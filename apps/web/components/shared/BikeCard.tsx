@@ -1,10 +1,10 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { motion } from "motion/react";
 import { formatCurrency } from "@bikie/utils";
 import type { BikeSummaryDTO } from "@bikie/types";
+import { BikeImage } from "@/components/shared/BikeImage";
 
 export function BikeCard({ bike }: { bike: BikeSummaryDTO }) {
   return (
@@ -15,12 +15,11 @@ export function BikeCard({ bike }: { bike: BikeSummaryDTO }) {
         className="overflow-hidden rounded-3xl bg-card shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_24px_rgba(0,0,0,0.06)]"
       >
         <div className="relative aspect-[4/3]">
-          <Image
+          <BikeImage
             src={bike.imageUrl}
             alt={bike.name}
-            fill
+            categorySlug={bike.category.slug}
             sizes="(max-width: 768px) 100vw, 25vw"
-            className="object-cover"
           />
           {bike.instantBooking && (
             <span className="absolute right-3 top-3 rounded-full bg-white/90 px-3 py-1 text-xs font-medium text-black">

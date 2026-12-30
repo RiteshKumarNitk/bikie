@@ -1,6 +1,19 @@
 import { prisma } from "../client";
 import type { Prisma } from "../generated/prisma/client";
 
+/** ADR-120 — add to a bike `include`/`select` so `listingImageUrl` can fall back to the model photo. */
+export const MODEL_PHOTO = { model: { select: { imageUrl: true } } } as const;
+
+/**
+ * ADR-120 — the one photo riders see for a listing: the bike's own (listings made before
+ * ADR-120 had photos), else its model's common photo (an admin uploads one per model), else ""
+ * — the apps then show the category icon. Read-time, so a model photo added or changed later
+ * shows on every listing of that model at once; nothing is copied onto the bike.
+ */
+export function listingImageUrl(bike: { imageUrl: string; model?: { imageUrl: string | null } | null }): string {
+  return bike.imageUrl || bike.model?.imageUrl || "";
+}
+
 function toSummary(bike: {
   id: string;
   slug: string;
@@ -10,6 +23,7 @@ function toSummary(bike: {
   pricePerDay: Prisma.Decimal;
   city: string;
   imageUrl: string;
+  model: { imageUrl: string | null } | null;
   ratingAvg: Prisma.Decimal;
   ratingCount: number;
   instantBooking: boolean;
@@ -22,7 +36,7 @@ function toSummary(bike: {
     category: { name: bike.category.name, slug: bike.category.slug },
     pricePerDay: bike.pricePerDay.toNumber(),
     city: bike.city,
-    imageUrl: bike.imageUrl,
+    imageUrl: listingImageUrl(bike),
     ratingAvg: bike.ratingAvg.toNumber(),
     ratingCount: bike.ratingCount,
     instantBooking: bike.instantBooking,
@@ -66,7 +80,7 @@ export async function findFeaturedBikes(limit: number) {
     where: { isFeatured: true, ...publicBikeWhere() },
     take: limit,
     orderBy: { createdAt: "desc" },
-    include: { category: true },
+    include: { category: true, ...MODEL_PHOTO },
   });
   return bikes.map(toSummary);
 }
@@ -144,7 +158,7 @@ export async function searchBikes(filters: BikeSearchFilters) {
       orderBy,
       skip: (filters.page - 1) * filters.pageSize,
       take: filters.pageSize,
-      include: { category: true },
+      include: { category: true, ...MODEL_PHOTO },
     }),
     prisma.bike.count({ where }),
   ]);
@@ -155,7 +169,7 @@ export async function searchBikes(filters: BikeSearchFilters) {
 export async function findBikeBySlug(slug: string) {
   const bike = await prisma.bike.findFirst({
     where: { slug, ...publicBikeWhere() },
-    include: { category: true, destination: true },
+    include: { category: true, destination: true, ...MODEL_PHOTO },
   });
   if (!bike) return null;
 
@@ -246,6 +260,7 @@ export async function findBikesByOwner(ownerId: string, now: Date = new Date()) 
     orderBy: { createdAt: "desc" },
     include: {
       category: true,
+      ...MODEL_PHOTO,
       documents: { where: { type: { in: [...EXPIRING_DOCUMENT_TYPES] }, expiresAt: { lt: now } }, select: { type: true } },
     },
   });
@@ -269,8 +284,11 @@ export type PartnerBikeFields = {
   name: string;
   brand: string;
   categoryId: string;
+  /** ADR-120 — the catalog model, or null for a model the owner typed in. */
+  modelId?: string | null;
   city: string;
   pricePerDay: number;
+  /** ADR-120 — "" for new listings (no photos; the app shows the category icon). */
   imageUrl: string;
   gallery?: string[];
   description?: string | null;
@@ -300,10 +318,11 @@ export type PartnerBikeFields = {
   deliveryCharge?: number | null;
 };
 
-function toOwnerBikeDetail(bike: Prisma.BikeGetPayload<{ include: { category: true } }>) {
+function toOwnerBikeDetail(bike: Prisma.BikeGetPayload<{ include: { category: true; model: { select: { imageUrl: true } } } }>) {
   return {
     ...toSummary(bike),
     categoryId: bike.categoryId,
+    modelId: bike.modelId,
     gallery: bike.gallery,
     description: bike.description,
     securityDeposit: bike.securityDeposit.toNumber(),
@@ -333,12 +352,12 @@ function toOwnerBikeDetail(bike: Prisma.BikeGetPayload<{ include: { category: tr
 }
 
 export async function findOwnBike(bikeId: string, ownerId: string) {
-  const bike = await prisma.bike.findFirst({ where: { id: bikeId, ownerId }, include: { category: true } });
+  const bike = await prisma.bike.findFirst({ where: { id: bikeId, ownerId }, include: { category: true, ...MODEL_PHOTO } });
   return bike ? toOwnerBikeDetail(bike) : null;
 }
 
 export async function createOwnBike(ownerId: string, slug: string, data: PartnerBikeFields) {
-  const bike = await prisma.bike.create({ data: { ...data, slug, ownerId }, include: { category: true } });
+  const bike = await prisma.bike.create({ data: { ...data, slug, ownerId }, include: { category: true, ...MODEL_PHOTO } });
   return toOwnerBikeDetail(bike);
 }
 
@@ -419,6 +438,7 @@ export async function findAllBikesAdmin(now: Date = new Date()) {
     take: 500,
     include: {
       category: true,
+      ...MODEL_PHOTO,
       owner: {
         select: {
           id: true,
@@ -444,7 +464,7 @@ export async function findAllBikesAdmin(now: Date = new Date()) {
     name: b.name,
     brand: b.brand,
     city: b.city,
-    imageUrl: b.imageUrl,
+    imageUrl: listingImageUrl(b),
     pricePerDay: b.pricePerDay.toNumber(),
     category: { name: b.category.name, slug: b.category.slug },
     bookingCount: b._count.bookings,

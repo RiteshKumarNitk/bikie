@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-29T13:49:55.377Z",
-  "count": 213,
+  "generatedAt": "2026-12-30T02:42:44.650Z",
+  "count": 219,
   "routes": [
     {
       "path": "/api/account-type-requests",
@@ -35,6 +35,23 @@
       ],
       "auth": "admin",
       "file": "apps/web/app/api/admin/audit-logs/route.ts"
+    },
+    {
+      "path": "/api/admin/bike-models/{id}",
+      "methods": [
+        "PATCH"
+      ],
+      "auth": "admin",
+      "file": "apps/web/app/api/admin/bike-models/[id]/route.ts"
+    },
+    {
+      "path": "/api/admin/bike-models",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "auth": "admin",
+      "file": "apps/web/app/api/admin/bike-models/route.ts"
     },
     {
       "path": "/api/admin/bikes/{id}/documents",
@@ -73,6 +90,7 @@
     {
       "path": "/api/admin/bookings/{id}",
       "methods": [
+        "GET",
         "PATCH",
         "DELETE"
       ],
@@ -557,6 +575,14 @@
       ],
       "auth": "public-auth",
       "file": "apps/web/app/api/auth/[...all]/route.ts"
+    },
+    {
+      "path": "/api/bike-models",
+      "methods": [
+        "GET"
+      ],
+      "auth": "public-or-unclassified",
+      "file": "apps/web/app/api/bike-models/route.ts"
     },
     {
       "path": "/api/bikes/{slug}/availability",
@@ -1195,12 +1221,28 @@
       "file": "apps/web/app/api/partner/bikes/route.ts"
     },
     {
+      "path": "/api/partner/bookings/{id}/handover",
+      "methods": [
+        "POST"
+      ],
+      "auth": "partner",
+      "file": "apps/web/app/api/partner/bookings/[id]/handover/route.ts"
+    },
+    {
       "path": "/api/partner/bookings/{id}/paid",
       "methods": [
         "POST"
       ],
       "auth": "partner",
       "file": "apps/web/app/api/partner/bookings/[id]/paid/route.ts"
+    },
+    {
+      "path": "/api/partner/bookings/{id}/return",
+      "methods": [
+        "POST"
+      ],
+      "auth": "partner",
+      "file": "apps/web/app/api/partner/bookings/[id]/return/route.ts"
     },
     {
       "path": "/api/partner/bookings/{id}",
@@ -1225,6 +1267,14 @@
       ],
       "auth": "partner",
       "file": "apps/web/app/api/partner/dashboard/route.ts"
+    },
+    {
+      "path": "/api/partner/earnings",
+      "methods": [
+        "GET"
+      ],
+      "auth": "partner",
+      "file": "apps/web/app/api/partner/earnings/route.ts"
     },
     {
       "path": "/api/partner/mechanic-listings/{id}",

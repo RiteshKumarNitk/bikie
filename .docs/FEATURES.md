@@ -103,7 +103,8 @@ Admin can hide a listing (there is no approval step, ADR-116).
 overlap for the same bike; reviews are only postable after a completed booking; wishlist is
 per-Rider.
 
-**Workflow**: Service Provider lists a bike (photos via Cloudinary, availability calendar) →
+**Workflow**: Service Provider lists a bike (picks the model from BIKIE's shared list, uploads no
+photos — riders see the model's common photo or the category icon; availability calendar) →
 Rider searches/filters (optionally by pickup/return time) → Rider picks times, sees the price and
 ticks the licence box → instant bikes confirm at once, others wait up to 2 hours for the shop to
 accept (else cancelled automatically) → Rider sees the shop address → pickup, pay at the shop →
@@ -130,20 +131,43 @@ list is not filtered. No migration (relation filter, not a `Bike` column).
 **Listing status (ADR-116, rental Phase 1)**: every bike is `DRAFT`, `LIVE`, `PAUSED` or `HIDDEN`
 (existing bikes are `LIVE`). Riders only see and book `LIVE` bikes that have no expired
 insurance, PUC or permit, on top of the provider rule above.
-- *Owner (mobile My bikes)*: the add/edit form has four steps (Basics → Photos & details → Rules →
-  Review). A new bike or a draft can be saved as a draft at any step once the basics (name, brand,
-  category, city, daily price, main photo) are filled; riders never see drafts. **Publish** needs
-  those plus at least 4 distinct photos and a registration number; the Review step lists what's
-  missing and the server checks again (422 `LISTING_INCOMPLETE`). Editing a bike that's already
+- *Owner (mobile My bikes)*: the add/edit form has four steps (Bike → Details → Rules → Review).
+  The Bike step picks the company and then the model from BIKIE's shared list (ADR-120), which
+  fills name, brand, category and the usual engine, fuel and gears; "Other" lets the owner type
+  the company and model and pick the category. No photos are uploaded; under the model the form
+  shows the photo (or icon) riders will see. A new bike or a draft can
+  be saved as a draft at any step once the basics (bike, city, daily price) are filled; riders
+  never see drafts. **Publish** needs those plus a registration number (ADR-120 dropped the
+  4-photo rule); the Review step lists what's missing and the server checks again (422
+  `LISTING_INCOMPLETE`). Editing a bike that's already
   out just saves changes. The bike's menu offers Publish (draft), Pause (live), Make live again
-  (paused, no re-check, so older one-photo bikes still work), Block dates, Papers and Delete. A
+  (paused, no re-check), Block dates, Papers and Delete. A
   draft can't be paused. A bike with bookings can't be deleted; the app offers Pause instead.
   Each card shows a status chip (Live, Draft, Paused, Hidden by BIKIE with the reason, Paper
-  expired). The web Fleet page shows the same status but can't change it; bikes it adds are
-  `LIVE` as before.
+  expired). The web Fleet page shows the same status but can't change it; its add form uses the
+  same model list (company → model, or Other) with the same photo preview, has no photo upload,
+  and bikes it adds are `LIVE` as before.
 - *Admin*: `/admin/bikes` shows why each bike is off the app and has Hide (reason required, shown
   to the owner) and Show. Only an admin can set or clear Hidden; the owner can still edit a
   hidden bike but not change its status. Admin reads of a bike's papers are audit-logged.
+
+**Bike model list (ADR-120)**: one shared list of two-wheeler models that every provider picks
+from, so the same model is named the same way everywhere. At launch: 114 models from 20
+companies (Honda, Hero, TVS, Bajaj, Royal Enfield, Yamaha, Suzuki, KTM, Ather, Ola, Vida,
+Revolt, Aprilia, Vespa, Jawa, Yezdi, Harley-Davidson, Triumph, Kawasaki, BMW), including every
+company's scooters, each with its category and usual engine cc, fuel and gear type. Categories
+now include Commuter (Splendor, Shine, Pulsar…). A model that isn't listed is typed in under
+"Other" and the listing works straight away. Admins keep the list at `/admin/bike-models`: add a
+model, correct it, or switch it off (nothing is deleted; a bike already using a switched-off
+model keeps it), and give a model **one common photo** (optional; one upload per model, e.g. one
+Activa 6G photo for every Activa 6G listing); changes are audit-logged. Providers never upload
+photos. What riders see on a listing (search, featured, detail, destination, wishlist,
+bookings), and what the owner and admin lists show: the bike's own photo if it has one (bikes
+listed before ADR-120), else its model's common photo, else the category's icon (scooter,
+electric scooter or motorcycle). The photo is looked up when the bike is read, not copied onto
+it, so adding, changing or removing a model's photo shows on all its listings at once. A bike
+typed in under "Other" has no model and shows the icon. The admin page asks for an own or
+licensed photo, not one copied from a manufacturer's website.
 
 **Rental rules (ADR-116)**: an owner can set registration number (never shown to riders), model
 year, fuel, gear type, colour, km limit per day and extra-km rate, late-return charge per hour,
@@ -202,23 +226,59 @@ one is uploaded. The owner gets a reminder 15 days before an uploaded paper expi
   and overdue notices are skipped for older apps' whole-day bookings. Sent by the 5-minute
   `rental-tick` cron job; each send is claimed first, so it never goes twice.
 
+**Handover and return (ADR-119, rental Phase 3)**:
+- *Pickup code*: a confirmed booking has a 4-digit code that only the rider sees (app Bookings tab
+  and web `/dashboard/bookings`), and only until the bike is handed over.
+- *Handover (provider app)*: "Hand over bike" opens a form: the rider's code, their driving
+  licence number, odometer km, fuel level, deposit collected (prefilled with the bike's deposit)
+  and an optional note. A wrong code shows how many tries are left; after 5 wrong tries handover
+  is locked for 15 minutes. The booking becomes "On ride" and the rider is told when to return
+  the bike and to use SOS in an emergency.
+- *Return (provider app)*: "Take back bike" shows how late the bike is ("On time" or "Late by
+  2 h 10 min"), km driven against the km allowed (daily limit × days), and the rates the rider
+  agreed to at booking (late charge per hour, km limit, extra-km rate). The shop enters odometer
+  km (not below the handover reading), fuel level, one optional **extra cost** with what it is for
+  (required when above zero), the deposit returned (defaults to deposit minus the extra cost,
+  never below zero) and an optional note. Nothing is charged automatically. Final bill = rent +
+  extra cost (the deposit is separate). The rider is notified with the bill, the extra cost and
+  its reason, and the deposit returned, and is asked to rate the ride; Leave a review appears
+  once the ride is completed.
+- *No photos*: neither form takes photos, so nothing is stored for a booking; the readings,
+  licence number, notes and times are the record.
+- *Licence number*: visible to the shop and admins only.
+- *Older apps*: an older provider app can't hand over or take back a bike ("Update the BIKIE
+  app…"); an older rider app doesn't show the pickup code.
+- *Earnings (provider app)*: Rental business → Earnings: one month at a time (India time) —
+  completed rides, rent, extra costs, total, still unpaid, and per bike. Deposits are not counted.
+- *Admin*: Bookings → Details shows the rider and shop, licence number, timeline, money, the
+  extra cost and both readings (odometer, fuel, note). View only (no dispute workflow); each view
+  is audit-logged.
+
 **API endpoints**: `GET /api/bikes` (`city`, `location`, `category`, price, sort, `page`,
 `pageSize`, `pickupAt` + `returnAt`), `GET /api/bikes/cities`, `GET /api/bikes/:id`,
 `GET /api/bikes/:slug/availability`, `POST /api/bookings/quote`, `POST /api/bookings`,
-`PATCH /api/bookings/:id`, `POST /api/bookings/:id/cancel`, `POST /api/bikes/:id/reviews`, `POST/DELETE /api/wishlist/:bikeId`;
+`PATCH /api/bookings/:id`, `POST /api/bookings/:id/cancel`, `POST /api/bikes/:id/reviews`,
+`POST/DELETE /api/wishlist/:bikeId`, `GET /api/bike-models`;
 owner: `GET/POST /api/partner/bikes`, `GET/PATCH/DELETE /api/partner/bikes/:id`,
 `GET/POST /api/partner/bikes/:id/blocks`, `DELETE /api/partner/bikes/:id/blocks/:blockId`,
 `GET/POST /api/partner/bikes/:id/documents`, `DELETE /api/partner/bikes/:id/documents/:type`,
 `GET /api/partner/bookings`, `PATCH /api/partner/bookings/:id` (`status`, optional
-`reason: "NO_SHOW"`, `note`), `POST /api/partner/bookings/:id/paid`; cron:
+`reason: "NO_SHOW"`, `note`; `ACTIVE`/`COMPLETED` answer 409 "update the app"),
+`POST /api/partner/bookings/:id/paid`, `POST /api/partner/bookings/:id/handover`,
+`POST /api/partner/bookings/:id/return`, `GET /api/partner/earnings`; cron:
 `GET /api/cron/rental-tick`;
 admin: `GET /api/admin/bikes`, `PATCH /api/admin/bikes/:id/visibility`,
-`GET /api/admin/bikes/:id/documents`.
+`GET /api/admin/bikes/:id/documents`, `GET /api/admin/bookings/:id`,
+`GET/POST /api/admin/bike-models`, `PATCH /api/admin/bike-models/:id`.
 
 **DB dependencies**: `Bike`, `Booking`, `Review`, `WishlistItem`, `BikeImage`, `BikeBlock`,
-`BikeDocument` (migration `20261228000000_rental_listing_phase1`), and the booking lifecycle
-columns from migration `20261229000000_rental_booking_phase2` (both **not yet applied to any
-shared database**).
+`BikeDocument` (migration `20261228000000_rental_listing_phase1`), the booking lifecycle
+columns from migration `20261229000000_rental_booking_phase2`, `BookingInspection` plus the
+handover and extra-cost columns on `Booking` from migration
+`20261230000000_rental_handover_phase3`, the `COMMUTER` category from
+`20261231000000_bike_category_commuter`, `BikeModel` plus `Bike.modelId` from
+`20261231000001_bike_model_catalog`, and `BikeModel.imageUrl` from
+`20261231000002_bike_model_photo` (all six **not yet applied to any shared database**).
 
 **Edge cases**: no real cancellation-policy/security-deposit engine yet (open backlog item, see
 `.docs/PROJECT_STATUS.md`); double-booking is prevented by a `SELECT … FOR UPDATE` lock on the
@@ -226,11 +286,16 @@ bike row plus an overlap check in the same transaction (`createBookingIfAvailabl
 constraint. Still open after Phase 2: the wishlist doesn't apply the rider visibility rule;
 weekly/monthly prices are stored but unused; no delivery address, shop opening hours, rental
 licence number, online payment or hourly rentals; the web provider bookings page can't act on
-bookings.
+bookings. Still open after Phase 3: extend requests, a dispute workflow, deposits held or
+refunded through the app, PDF papers from the app.
 
-**Integration dependencies**: Cloudinary (images).
+**Integration dependencies**: Cloudinary (existing listing images; one common photo per bike
+model, uploaded by an admin through `POST /api/upload`; papers as private, authenticated assets).
+Providers' new listings and handover/return upload no photos (ADR-119, ADR-120).
 
-**Related ADRs**: ADR-116 (rental Phase 1), ADR-117 (rental Phase 2: booking). The rest pre-dates most of the active ADR log; see the
+**Related ADRs**: ADR-116 (rental Phase 1), ADR-117 (rental Phase 2: booking), ADR-119 (rental
+Phase 3: handover and return), ADR-120 (shared bike model list, one common photo per model, no
+provider photos). The rest pre-dates most of the active ADR log; see the
 early "Milestone 1/2" sections of `.docs/CHANGELOG.md` for its original build-out.
 
 ---
@@ -460,8 +525,10 @@ Active, Messages, Profile tabs (SOS-focused; GPS capture for the Requests tab wa
 missing a setter entirely for Service Provider accounts, now fixed, ADR-083).
 `apps/mobile/lib/features/partner_fleet/*` (ADR-101) — for providers whose service includes
 `FLEET`, a "Rental business" section on Home links to **My bikes** (`/partner/fleet`: list,
-add, edit, delete) and **Bike bookings** (`/partner/bookings`: Confirm/Decline → Hand over bike →
-Mark returned). Hidden for every other provider type; the bottom tab bar is unchanged.
+add, edit, delete), **Bike bookings** (`/partner/bookings`: Confirm/Decline → Hand over bike →
+Take back bike; ADR-119 handover/return forms with pickup code, odometer/fuel and one extra
+cost) and **Earnings**
+(`/partner/earnings`, ADR-119). Hidden for every other provider type; the bottom tab bar is unchanged.
 
 **Feature access by service type (ADR-101)**: `partnerFeaturesForType(Partner.type)` in
 `@bikie/services` is the one map — `RENTAL` → `SOS` + `FLEET`, `MECHANIC` → `SOS` +

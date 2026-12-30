@@ -2,15 +2,17 @@
 
 import { useState } from "react";
 import Image from "next/image";
+import { BikeImage } from "@/components/shared/BikeImage";
 
-export function BikeGallery({ images, alt }: { images: string[]; alt: string }) {
+/** ADR-120 — a bike with no photos (every new listing) shows its category icon instead. */
+export function BikeGallery({ images, alt, categorySlug }: { images: string[]; alt: string; categorySlug?: string }) {
   const [active, setActive] = useState(0);
-  const gallery = images.length > 0 ? images : ["https://picsum.photos/seed/bike-placeholder/800/600"];
+  const gallery = images.filter(Boolean);
 
   return (
     <div>
       <div className="relative aspect-[16/9] overflow-hidden rounded-3xl">
-        <Image src={gallery[active]} alt={alt} fill priority sizes="100vw" className="object-cover" />
+        <BikeImage src={gallery[active]} alt={alt} categorySlug={categorySlug} priority sizes="100vw" iconClassName="text-8xl" />
       </div>
       {gallery.length > 1 && (
         <div className="mt-3 grid grid-cols-4 gap-3 sm:grid-cols-6">

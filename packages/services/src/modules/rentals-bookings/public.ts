@@ -4,8 +4,10 @@ import { createReviewApplication } from "./application/review.application";
 import { createWishlistApplication } from "./application/wishlist.application";
 import {
   createBikeBlockAdapter,
+  createBikeCatalogAdapter,
   createBikeDocumentAdapter,
   createBikeLookupAdapter,
+  createBookingHandoverAdapter,
   createBookingNotifierAdapter,
   createBookingRepositoryAdapter,
   createBookingTasksAdapter,
@@ -44,6 +46,8 @@ export function createRentalsBookingsModule(
     privateFiles: overrides.privateFiles ?? createPrivateFileStorageAdapter(),
     bookingTasks: overrides.bookingTasks ?? createBookingTasksAdapter(),
     notifier: overrides.notifier ?? createBookingNotifierAdapter(),
+    handovers: overrides.handovers ?? createBookingHandoverAdapter(),
+    bikeModels: overrides.bikeModels ?? createBikeCatalogAdapter(),
   };
 
   return {
@@ -94,6 +98,15 @@ export { canListBikes, partnerFeaturesForType } from "./domain/partner-features"
 export type { PartnerFeature } from "./domain/partner-features";
 export { generateBikeSlug } from "./application/fleet.application";
 export type {
+  BikeModelFailureReason,
+  HandoverInput,
+  HandoverResult,
+  ReturnFailureReason,
+  ReturnInput,
+  ReturnResult,
+} from "./application/fleet.application";
+export { PICKUP_OTP_LOCK_MS, PICKUP_OTP_MAX_ATTEMPTS, istMonth, istMonthRange } from "./domain/handover";
+export type {
   FleetFailureReason,
   BookingTransitionFailureReason,
   BookingChangeOptions,
@@ -110,7 +123,8 @@ export type {
   ListingStatus,
   BikeDocumentType,
   BikeBlock,
+  BikeModelWrite,
 } from "./ports";
-export { missingForPublish, photoCount, MIN_PUBLISH_PHOTOS, isWithinRentalDays } from "./domain/listing-rules";
+export { missingForPublish, isWithinRentalDays } from "./domain/listing-rules";
 export type { PublishField } from "./domain/listing-rules";
 export { blockRangeFromDays, istMidnight, istToday, istDayEnd, MAX_BLOCK_DAYS } from "./domain/block-dates";

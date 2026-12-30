@@ -1,5 +1,6 @@
 import type { Prisma } from "../generated/prisma/client.js";
 import { prisma } from "../client";
+import { listingImageUrl } from "./bike.repository";
 
 type Decimalish = { toNumber: () => number } | null;
 
@@ -8,11 +9,18 @@ const num = (value: Decimalish): number | null => (value === null ? null : value
 /** ADR-117 — what a booking row carries for the rider/owner lists. */
 const bookingInclude = {
   review: { select: { id: true } },
+  // ADR-119 — the odometer/fuel readings at handover and return.
+  inspections: {
+    select: { kind: true, odometerKm: true, fuelLevel: true, note: true, createdAt: true },
+    orderBy: { createdAt: "asc" },
+  },
   bike: {
     select: {
       slug: true,
       name: true,
       imageUrl: true,
+      // ADR-120 — a listing without its own photo shows its model's common one.
+      model: { select: { imageUrl: true } },
       brand: true,
       owner: {
         select: {
@@ -68,7 +76,7 @@ function toDTO(row: BookingRow) {
     totalPrice: row.totalPrice.toNumber(),
     pickupCity: row.pickupCity,
     createdAt: row.createdAt.toISOString(),
-    bike: { slug: row.bike.slug, name: row.bike.name, imageUrl: row.bike.imageUrl, brand: row.bike.brand },
+    bike: { slug: row.bike.slug, name: row.bike.name, imageUrl: listingImageUrl(row.bike), brand: row.bike.brand },
     hasReview: Boolean(row.review),
     // --- ADR-117 ---
     dailyRate: num(row.dailyRate),
@@ -81,7 +89,30 @@ function toDTO(row: BookingRow) {
     paymentMethod: row.paymentMethod,
     paymentStatus: row.paymentStatus,
     shop: shopFor(row),
+    // --- ADR-119 ---
+    /** Only the rider's own view carries the code, and only while the bike is waiting for pickup;
+     * owner and admin lists blank it (`withoutPickupOtp`). */
+    pickupOtp: row.status === "CONFIRMED" ? row.pickupOtp : null,
+    handedOverAt: row.handedOverAt?.toISOString() ?? null,
+    returnedAt: row.returnedAt?.toISOString() ?? null,
+    depositCollected: num(row.depositCollected),
+    depositReturned: num(row.depositReturned),
+    finalAmount: num(row.finalAmount),
+    extraCharge: num(row.extraCharge),
+    extraChargeNote: row.extraChargeNote,
+    inspections: row.inspections.map((i) => ({
+      kind: i.kind,
+      odometerKm: i.odometerKm,
+      fuelLevel: i.fuelLevel,
+      note: i.note,
+      createdAt: i.createdAt.toISOString(),
+    })),
   };
+}
+
+/** ADR-119 — the pickup code is the rider's to give; the shop never reads it from the server. */
+function withoutPickupOtp<T extends { pickupOtp: string | null }>(dto: T): T {
+  return { ...dto, pickupOtp: null };
 }
 
 /**
@@ -105,6 +136,8 @@ export async function createBookingIfAvailable(data: {
   rulesSnapshot?: Record<string, number | null>;
   acceptBy?: Date | null;
   licenceConfirmedAt?: Date | null;
+  /** ADR-119 — set when the booking is created CONFIRMED (instant booking). */
+  pickupOtp?: string | null;
 }) {
   return prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM "Bike" WHERE id = ${data.bikeId} FOR UPDATE`;
@@ -143,6 +176,7 @@ export async function createBookingIfAvailable(data: {
         rulesSnapshot: data.rulesSnapshot,
         acceptBy: data.acceptBy ?? null,
         licenceConfirmedAt: data.licenceConfirmedAt ?? null,
+        pickupOtp: data.status === "CONFIRMED" ? (data.pickupOtp ?? null) : null,
       },
       include: bookingInclude,
     });
@@ -169,7 +203,7 @@ export async function findBookingsForPartnerBikes(ownerId: string) {
     orderBy: { startDate: "desc" },
     include: bookingInclude,
   });
-  return bookings.map((b) => ({ ...toDTO(b), shop: null }));
+  return bookings.map((b) => ({ ...withoutPickupOtp(toDTO(b)), shop: null }));
 }
 
 export async function countBookings() {
@@ -208,6 +242,8 @@ export async function transitionBookingStatus(params: {
   acceptOpenAt?: Date;
   pickupPassedAt?: Date;
   cancel?: { reason: CancelReasonValue; note: string | null; at: Date };
+  /** ADR-119 — the pickup code issued with a move to CONFIRMED. */
+  pickupOtp?: string;
 }): Promise<boolean> {
   if (!params.ownerId && !params.userId) return false;
   const and: Prisma.BookingWhereInput[] = [];
@@ -223,6 +259,7 @@ export async function transitionBookingStatus(params: {
     },
     data: {
       status: params.to,
+      ...(params.to === "CONFIRMED" && params.pickupOtp && { pickupOtp: params.pickupOtp }),
       ...(params.cancel && {
         cancelReason: params.cancel.reason,
         cancelNote: params.cancel.note,
@@ -242,10 +279,12 @@ export async function findBookingsForPartnerBikesWithRenter(ownerId: string) {
     include: { ...bookingInclude, user: { select: { id: true, name: true } } },
   });
   return bookings.map((b) => ({
-    ...toDTO(b),
+    ...withoutPickupOtp(toDTO(b)),
     shop: null,
     bikeId: b.bikeId,
     renter: { id: b.user.id, name: b.user.name },
+    // ADR-119 — the licence the shop checked at handover; never in the rider's or public views.
+    licenceNumber: b.licenceNumber,
   }));
 }
 
@@ -386,4 +425,267 @@ export async function findBusyRanges(bikeId: string, from: Date, to: Date) {
     }),
   ]);
   return [...bookings, ...blocks].map((r) => ({ start: r.startDate, end: r.endDate }));
+}
+
+// --- ADR-119 (rental Phase 3): pickup code, handover, return, earnings ---
+
+type FuelLevelValue = "EMPTY" | "QUARTER" | "HALF" | "THREE_QUARTERS" | "FULL";
+export type InspectionInput = {
+  odometerKm: number;
+  fuelLevel: FuelLevelValue;
+  note: string | null;
+  createdById: string;
+};
+
+/** Gives a pickup code to any of this rider's CONFIRMED bookings that has none (a booking an admin
+ * confirmed by hand, or one confirmed in the moment before this release). Per row and conditional,
+ * so a code is never overwritten once the rider may have seen it. */
+export async function ensurePickupOtps(userId: string, generate: () => string): Promise<number> {
+  const rows = await prisma.booking.findMany({
+    where: { userId, status: "CONFIRMED", pickupOtp: null },
+    select: { id: true },
+  });
+  let set = 0;
+  for (const row of rows) {
+    const { count } = await prisma.booking.updateMany({
+      where: { id: row.id, status: "CONFIRMED", pickupOtp: null },
+      data: { pickupOtp: generate() },
+    });
+    set += count;
+  }
+  return set;
+}
+
+/** What the owner's handover and return forms check against. Ownership is part of the lookup. */
+export async function findBookingForOwnerAction(bookingId: string, ownerId: string) {
+  const b = await prisma.booking.findFirst({
+    where: { id: bookingId, bike: { ownerId } },
+    select: {
+      id: true,
+      status: true,
+      userId: true,
+      startDate: true,
+      endDate: true,
+      totalPrice: true,
+      securityDeposit: true,
+      pickupOtp: true,
+      pickupOtpLockedUntil: true,
+      depositCollected: true,
+      bike: { select: { name: true } },
+      inspections: { where: { kind: "HANDOVER" }, select: { odometerKm: true } },
+    },
+  });
+  if (!b) return null;
+  return {
+    id: b.id,
+    status: b.status,
+    renterId: b.userId,
+    bikeName: b.bike.name,
+    startDate: b.startDate,
+    endDate: b.endDate,
+    totalPrice: b.totalPrice.toNumber(),
+    securityDeposit: num(b.securityDeposit),
+    pickupOtp: b.pickupOtp,
+    pickupOtpLockedUntil: b.pickupOtpLockedUntil,
+    depositCollected: num(b.depositCollected),
+    handoverOdometerKm: b.inspections[0]?.odometerKm ?? null,
+  };
+}
+
+/**
+ * Uses up one pickup-code try before the code is compared, in one UPDATE, so parallel requests
+ * can't get more than `maxAttempts` guesses. The try that reaches the limit sets the lock itself;
+ * a correct code on that try clears it again in `completeHandover`. Once a lock has passed, the
+ * count starts over. Returns the try number, or null when locked (or not this owner's CONFIRMED
+ * booking). The casts are needed: a bare parameter inside CASE reaches Postgres as text.
+ */
+export async function claimPickupOtpAttempt(params: {
+  bookingId: string;
+  ownerId: string;
+  now: Date;
+  lockUntil: Date;
+  maxAttempts: number;
+}): Promise<number | null> {
+  const rows = await prisma.$queryRaw<{ attempts: number }[]>`
+    UPDATE "Booking" AS b
+    SET "pickupOtpAttempts" = CASE WHEN b."pickupOtpLockedUntil" IS NOT NULL THEN 1 ELSE b."pickupOtpAttempts" + 1 END,
+        "pickupOtpLockedUntil" = CASE
+          WHEN (CASE WHEN b."pickupOtpLockedUntil" IS NOT NULL THEN 1 ELSE b."pickupOtpAttempts" + 1 END) >= ${params.maxAttempts}
+          THEN ${params.lockUntil}::timestamp(3)
+          ELSE NULL
+        END
+    FROM "Bike" AS k
+    WHERE b.id = ${params.bookingId}
+      AND b.status = 'CONFIRMED'
+      AND k.id = b."bikeId"
+      AND k."ownerId" = ${params.ownerId}
+      AND (b."pickupOtpLockedUntil" IS NULL OR b."pickupOtpLockedUntil" <= ${params.now}::timestamp(3))
+    RETURNING b."pickupOtpAttempts" AS attempts`;
+  return rows[0]?.attempts ?? null;
+}
+
+/** CONFIRMED → ACTIVE, only for this owner and only with the right code (checked again inside the
+ * UPDATE), plus the handover inspection, in one transaction. False if anything moved meanwhile. */
+export async function completeHandover(params: {
+  bookingId: string;
+  ownerId: string;
+  otp: string;
+  now: Date;
+  licenceNumber: string;
+  depositCollected: number;
+  inspection: InspectionInput;
+}): Promise<boolean> {
+  return prisma.$transaction(async (tx) => {
+    const { count } = await tx.booking.updateMany({
+      where: { id: params.bookingId, status: "CONFIRMED", bike: { ownerId: params.ownerId }, pickupOtp: params.otp },
+      data: {
+        status: "ACTIVE",
+        handedOverAt: params.now,
+        licenceNumber: params.licenceNumber,
+        depositCollected: params.depositCollected,
+        pickupOtpAttempts: 0,
+        pickupOtpLockedUntil: null,
+      },
+    });
+    if (count !== 1) return false;
+    const data = {
+      odometerKm: params.inspection.odometerKm,
+      fuelLevel: params.inspection.fuelLevel,
+      note: params.inspection.note,
+      createdById: params.inspection.createdById,
+    };
+    await tx.bookingInspection.upsert({
+      where: { bookingId_kind: { bookingId: params.bookingId, kind: "HANDOVER" } },
+      create: { bookingId: params.bookingId, kind: "HANDOVER", ...data },
+      update: data,
+    });
+    return true;
+  });
+}
+
+/** ACTIVE → COMPLETED for this owner, with the return inspection and the extra charge, in one
+ * transaction. False if the booking isn't this owner's ACTIVE booking any more. */
+export async function completeReturn(params: {
+  bookingId: string;
+  ownerId: string;
+  now: Date;
+  depositReturned: number;
+  extraCharge: number | null;
+  extraChargeNote: string | null;
+  finalAmount: number;
+  inspection: InspectionInput;
+}): Promise<boolean> {
+  return prisma.$transaction(async (tx) => {
+    const { count } = await tx.booking.updateMany({
+      where: { id: params.bookingId, status: "ACTIVE", bike: { ownerId: params.ownerId } },
+      data: {
+        status: "COMPLETED",
+        returnedAt: params.now,
+        depositReturned: params.depositReturned,
+        extraCharge: params.extraCharge,
+        extraChargeNote: params.extraChargeNote,
+        finalAmount: params.finalAmount,
+      },
+    });
+    if (count !== 1) return false;
+    const data = {
+      odometerKm: params.inspection.odometerKm,
+      fuelLevel: params.inspection.fuelLevel,
+      note: params.inspection.note,
+      createdById: params.inspection.createdById,
+    };
+    await tx.bookingInspection.upsert({
+      where: { bookingId_kind: { bookingId: params.bookingId, kind: "RETURN" } },
+      create: { bookingId: params.bookingId, kind: "RETURN", ...data },
+      update: data,
+    });
+    return true;
+  });
+}
+
+/** Admin: one booking with both parties, the timeline, the money and the inspections. */
+export async function findAdminBookingDetail(bookingId: string) {
+  const b = await prisma.booking.findUnique({
+    where: { id: bookingId },
+    include: {
+      ...bookingInclude,
+      user: { select: { id: true, name: true, email: true, phone: true, phoneNumber: true } },
+      bike: {
+        select: {
+          id: true,
+          slug: true,
+          name: true,
+          imageUrl: true,
+          model: { select: { imageUrl: true } },
+          brand: true,
+          owner: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+              phone: true,
+              phoneNumber: true,
+              partner: {
+                select: {
+                  businessName: true,
+                  addressLine: true,
+                  area: true,
+                  city: true,
+                  pincode: true,
+                  businessMobile: true,
+                  latitude: true,
+                  longitude: true,
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+  if (!b) return null;
+  return {
+    ...withoutPickupOtp(toDTO(b)),
+    bikeId: b.bike.id,
+    licenceNumber: b.licenceNumber,
+    licenceConfirmedAt: b.licenceConfirmedAt?.toISOString() ?? null,
+    cancelledAt: b.cancelledAt?.toISOString() ?? null,
+    renter: { id: b.user.id, name: b.user.name, email: b.user.email, phone: b.user.phoneNumber ?? b.user.phone ?? null },
+    owner: b.bike.owner
+      ? {
+          id: b.bike.owner.id,
+          name: b.bike.owner.name,
+          email: b.bike.owner.email,
+          phone: b.bike.owner.partner?.businessMobile ?? b.bike.owner.phoneNumber ?? b.bike.owner.phone ?? null,
+          businessName: b.bike.owner.partner?.businessName ?? null,
+        }
+      : null,
+  };
+}
+
+/** Completed bookings on this owner's bikes whose return falls in [from, to) — the returned time
+ * when recorded, else the booked end (rides completed before ADR-119 have no returned time). */
+export async function findCompletedBookingsForOwnerBetween(ownerId: string, from: Date, to: Date) {
+  const rows = await prisma.booking.findMany({
+    where: {
+      status: "COMPLETED",
+      bike: { ownerId },
+      OR: [{ returnedAt: { gte: from, lt: to } }, { returnedAt: null, endDate: { gte: from, lt: to } }],
+    },
+    select: {
+      id: true,
+      totalPrice: true,
+      finalAmount: true,
+      paymentStatus: true,
+      bike: { select: { id: true, name: true } },
+    },
+  });
+  return rows.map((r) => ({
+    id: r.id,
+    rentalTotal: r.totalPrice.toNumber(),
+    finalAmount: num(r.finalAmount),
+    paid: r.paymentStatus === "PAID",
+    bikeId: r.bike.id,
+    bikeName: r.bike.name,
+  }));
 }

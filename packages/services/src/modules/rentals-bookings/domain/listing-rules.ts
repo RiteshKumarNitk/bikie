@@ -2,10 +2,9 @@
  * ADR-116 — what a bike needs before it can go LIVE through the new publish flow. A bike goes
  * live the moment these are present; there is no admin approval step. Bikes listed before this
  * rule (and bikes created by older app versions, which never ask to publish) are not re-checked.
+ * ADR-120 — photos are no longer required (listings show their category's icon).
  */
-export const MIN_PUBLISH_PHOTOS = 4;
-
-export type PublishField = "name" | "brand" | "categoryId" | "city" | "pricePerDay" | "photos" | "registrationNumber";
+export type PublishField = "name" | "brand" | "categoryId" | "city" | "pricePerDay" | "registrationNumber";
 
 export type PublishCandidate = {
   name?: string | null;
@@ -13,18 +12,10 @@ export type PublishCandidate = {
   categoryId?: string | null;
   city?: string | null;
   pricePerDay?: number | null;
-  imageUrl?: string | null;
-  gallery?: string[] | null;
   registrationNumber?: string | null;
 };
 
 const filled = (v: string | null | undefined) => typeof v === "string" && v.trim().length > 0;
-
-/** Distinct photos: the main photo plus the gallery, ignoring blanks and duplicates. */
-export function photoCount(bike: Pick<PublishCandidate, "imageUrl" | "gallery">): number {
-  const urls = [bike.imageUrl, ...(bike.gallery ?? [])].filter((u): u is string => filled(u));
-  return new Set(urls).size;
-}
 
 /** The fields still missing before this bike can be published. Empty means it can go LIVE. */
 export function missingForPublish(bike: PublishCandidate): PublishField[] {
@@ -34,7 +25,6 @@ export function missingForPublish(bike: PublishCandidate): PublishField[] {
   if (!filled(bike.categoryId)) missing.push("categoryId");
   if (!filled(bike.city)) missing.push("city");
   if (!(typeof bike.pricePerDay === "number" && bike.pricePerDay > 0)) missing.push("pricePerDay");
-  if (photoCount(bike) < MIN_PUBLISH_PHOTOS) missing.push("photos");
   if (!filled(bike.registrationNumber)) missing.push("registrationNumber");
   return missing;
 }

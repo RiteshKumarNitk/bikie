@@ -34,6 +34,7 @@ import '../../features/partner_fleet/presentation/bike_blocks_screen.dart';
 import '../../features/partner_fleet/presentation/bike_papers_screen.dart';
 import '../../features/partner_fleet/presentation/fleet_bike_form_screen.dart';
 import '../../features/partner_fleet/presentation/partner_bookings_screen.dart';
+import '../../features/partner_fleet/presentation/partner_earnings_screen.dart';
 import '../../features/partner_fleet/presentation/partner_fleet_screen.dart';
 import '../../features/partner_dashboard/presentation/partner_home_screen.dart';
 import '../../features/partner_dashboard/presentation/partner_requests_screen.dart';
@@ -74,6 +75,7 @@ const _partnerOperationalPaths = {
   '/partner/history',
   '/partner/fleet',
   '/partner/bookings',
+  '/partner/earnings',
 };
 
 /// True while Login/Signup is finishing a flow that continues *after* the session already exists
@@ -221,6 +223,8 @@ final routerProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(path: '/partner/bookings', builder: (context, state) => const PartnerBookingsScreen()),
+      // ADR-119
+      GoRoute(path: '/partner/earnings', builder: (context, state) => const PartnerEarningsScreen()),
       GoRoute(
         path: '/sos/:id',
         builder: (context, state) => _RoleRoute(

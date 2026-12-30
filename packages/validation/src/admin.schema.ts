@@ -98,6 +98,8 @@ export const BIKE_CATEGORY_TYPES = [
   "TOURING",
   "LUXURY",
   "OFF_ROAD",
+  // ADR-120 — everyday motorcycles (Splendor, Shine, Pulsar 150…).
+  "COMMUTER",
 ] as const;
 
 const categorySlug = z

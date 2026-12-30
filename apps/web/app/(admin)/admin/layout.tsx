@@ -23,6 +23,7 @@ const navGroups = [
       { label: "All Rider Accounts", href: "/admin/users?type=RIDER" },
       { label: "Bikes", href: "/admin/bikes" },
       { label: "Bike Categories", href: "/admin/categories" },
+      { label: "Bike Models", href: "/admin/bike-models" },
       { label: "Bookings", href: "/admin/bookings" },
       { label: "Trips", href: "/admin/trips" },
       { label: "Groups", href: "/admin/groups" },

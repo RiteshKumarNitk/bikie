@@ -53,6 +53,18 @@ class BookingModel with _$BookingModel {
     String? cancelNote,
     @Default('UNPAID') String paymentStatus,
     BookingShop? shop,
+    // --- ADR-119 (absent on older servers: all optional) ---
+    /// The 4-digit code the rider tells the shop at pickup. Only while CONFIRMED.
+    String? pickupOtp,
+    String? handedOverAt,
+    String? returnedAt,
+    num? depositCollected,
+    num? depositReturned,
+    /// Rental + extra cost, set when the bike is returned.
+    num? finalAmount,
+    /// What the shop added at return (late, extra km, damage…) and what it was for (ADR-120).
+    num? extraCharge,
+    String? extraChargeNote,
   }) = _BookingModel;
 
   factory BookingModel.fromJson(Map<String, dynamic> json) => _$BookingModelFromJson(json);

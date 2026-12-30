@@ -394,6 +394,157 @@
         }
       }
     },
+    "/api/admin/bike-models/{id}": {
+      "patch": {
+        "operationId": "patch_api_admin_bike-models_id_",
+        "tags": [
+          "admin"
+        ],
+        "summary": "PATCH /api/admin/bike-models/{id}",
+        "description": "Source: `apps/web/app/api/admin/bike-models/[id]/route.ts`. Auth class: `admin`. Current stable surface is v1 under `/api/*` (no `/api/v2` without ADR approval). Narrative docs: `.docs/API.md`.",
+        "security": [
+          {
+            "SessionCookie": []
+          },
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-bikie-auth": "admin",
+        "x-bikie-source": "apps/web/app/api/admin/bike-models/[id]/route.ts",
+        "responses": {
+          "200": {
+            "description": "Success (shape documented in .docs/API.md for this route).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation / bad request"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden / membership / role"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "429": {
+            "description": "Rate limited"
+          }
+        }
+      }
+    },
+    "/api/admin/bike-models": {
+      "get": {
+        "operationId": "get_api_admin_bike-models",
+        "tags": [
+          "admin"
+        ],
+        "summary": "GET /api/admin/bike-models",
+        "description": "Source: `apps/web/app/api/admin/bike-models/route.ts`. Auth class: `admin`. Current stable surface is v1 under `/api/*` (no `/api/v2` without ADR approval). Narrative docs: `.docs/API.md`.",
+        "security": [
+          {
+            "SessionCookie": []
+          },
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-bikie-auth": "admin",
+        "x-bikie-source": "apps/web/app/api/admin/bike-models/route.ts",
+        "responses": {
+          "200": {
+            "description": "Success (shape documented in .docs/API.md for this route).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation / bad request"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden / membership / role"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "429": {
+            "description": "Rate limited"
+          }
+        }
+      },
+      "post": {
+        "operationId": "post_api_admin_bike-models",
+        "tags": [
+          "admin"
+        ],
+        "summary": "POST /api/admin/bike-models",
+        "description": "Source: `apps/web/app/api/admin/bike-models/route.ts`. Auth class: `admin`. Current stable surface is v1 under `/api/*` (no `/api/v2` without ADR approval). Narrative docs: `.docs/API.md`.",
+        "security": [
+          {
+            "SessionCookie": []
+          },
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-bikie-auth": "admin",
+        "x-bikie-source": "apps/web/app/api/admin/bike-models/route.ts",
+        "responses": {
+          "200": {
+            "description": "Success (shape documented in .docs/API.md for this route).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation / bad request"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden / membership / role"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "429": {
+            "description": "Rate limited"
+          }
+        }
+      }
+    },
     "/api/admin/bikes/{id}/documents": {
       "get": {
         "operationId": "get_api_admin_bikes_id_documents",
@@ -697,6 +848,55 @@
       }
     },
     "/api/admin/bookings/{id}": {
+      "get": {
+        "operationId": "get_api_admin_bookings_id_",
+        "tags": [
+          "admin"
+        ],
+        "summary": "GET /api/admin/bookings/{id}",
+        "description": "Source: `apps/web/app/api/admin/bookings/[id]/route.ts`. Auth class: `admin`. Current stable surface is v1 under `/api/*` (no `/api/v2` without ADR approval). Narrative docs: `.docs/API.md`.",
+        "security": [
+          {
+            "SessionCookie": []
+          },
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-bikie-auth": "admin",
+        "x-bikie-source": "apps/web/app/api/admin/bookings/[id]/route.ts",
+        "responses": {
+          "200": {
+            "description": "Success (shape documented in .docs/API.md for this route).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation / bad request"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden / membership / role"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "429": {
+            "description": "Rate limited"
+          }
+        }
+      },
       "patch": {
         "operationId": "patch_api_admin_bookings_id_",
         "tags": [
@@ -4753,6 +4953,50 @@
         "responses": {
           "200": {
             "description": "Better Auth response"
+          }
+        }
+      }
+    },
+    "/api/bike-models": {
+      "get": {
+        "operationId": "get_api_bike-models",
+        "tags": [
+          "other"
+        ],
+        "summary": "GET /api/bike-models",
+        "description": "Source: `apps/web/app/api/bike-models/route.ts`. Auth class: `public-or-unclassified`. Current stable surface is v1 under `/api/*` (no `/api/v2` without ADR approval). Narrative docs: `.docs/API.md`.",
+        "security": [],
+        "x-bikie-auth": "public-or-unclassified",
+        "x-bikie-source": "apps/web/app/api/bike-models/route.ts",
+        "responses": {
+          "200": {
+            "description": "Success (shape documented in .docs/API.md for this route).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation / bad request"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden / membership / role"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "429": {
+            "description": "Rate limited"
           }
         }
       }
@@ -9514,6 +9758,57 @@
         }
       }
     },
+    "/api/partner/bookings/{id}/handover": {
+      "post": {
+        "operationId": "post_api_partner_bookings_id_handover",
+        "tags": [
+          "partner"
+        ],
+        "summary": "POST /api/partner/bookings/{id}/handover",
+        "description": "Source: `apps/web/app/api/partner/bookings/[id]/handover/route.ts`. Auth class: `partner`. Current stable surface is v1 under `/api/*` (no `/api/v2` without ADR approval). Narrative docs: `.docs/API.md`.",
+        "security": [
+          {
+            "SessionCookie": []
+          },
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-bikie-auth": "partner",
+        "x-bikie-source": "apps/web/app/api/partner/bookings/[id]/handover/route.ts",
+        "responses": {
+          "200": {
+            "description": "Success (shape documented in .docs/API.md for this route).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation / bad request"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden / membership / role"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "429": {
+            "description": "Rate limited"
+          }
+        }
+      }
+    },
     "/api/partner/bookings/{id}/paid": {
       "post": {
         "operationId": "post_api_partner_bookings_id_paid",
@@ -9532,6 +9827,57 @@
         ],
         "x-bikie-auth": "partner",
         "x-bikie-source": "apps/web/app/api/partner/bookings/[id]/paid/route.ts",
+        "responses": {
+          "200": {
+            "description": "Success (shape documented in .docs/API.md for this route).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation / bad request"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden / membership / role"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "429": {
+            "description": "Rate limited"
+          }
+        }
+      }
+    },
+    "/api/partner/bookings/{id}/return": {
+      "post": {
+        "operationId": "post_api_partner_bookings_id_return",
+        "tags": [
+          "partner"
+        ],
+        "summary": "POST /api/partner/bookings/{id}/return",
+        "description": "Source: `apps/web/app/api/partner/bookings/[id]/return/route.ts`. Auth class: `partner`. Current stable surface is v1 under `/api/*` (no `/api/v2` without ADR approval). Narrative docs: `.docs/API.md`.",
+        "security": [
+          {
+            "SessionCookie": []
+          },
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-bikie-auth": "partner",
+        "x-bikie-source": "apps/web/app/api/partner/bookings/[id]/return/route.ts",
         "responses": {
           "200": {
             "description": "Success (shape documented in .docs/API.md for this route).",
@@ -9685,6 +10031,57 @@
         ],
         "x-bikie-auth": "partner",
         "x-bikie-source": "apps/web/app/api/partner/dashboard/route.ts",
+        "responses": {
+          "200": {
+            "description": "Success (shape documented in .docs/API.md for this route).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation / bad request"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden / membership / role"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "429": {
+            "description": "Rate limited"
+          }
+        }
+      }
+    },
+    "/api/partner/earnings": {
+      "get": {
+        "operationId": "get_api_partner_earnings",
+        "tags": [
+          "partner"
+        ],
+        "summary": "GET /api/partner/earnings",
+        "description": "Source: `apps/web/app/api/partner/earnings/route.ts`. Auth class: `partner`. Current stable surface is v1 under `/api/*` (no `/api/v2` without ADR approval). Narrative docs: `.docs/API.md`.",
+        "security": [
+          {
+            "SessionCookie": []
+          },
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-bikie-auth": "partner",
+        "x-bikie-source": "apps/web/app/api/partner/earnings/route.ts",
         "responses": {
           "200": {
             "description": "Success (shape documented in .docs/API.md for this route).",

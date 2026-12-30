@@ -26,7 +26,10 @@ type NotificationTypeValue =
   | "BOOKING_REMINDER"
   | "BOOKING_LATE_RETURN"
   | "BIKE_HIDDEN"
-  | "BIKE_DOCUMENT_EXPIRING";
+  | "BIKE_DOCUMENT_EXPIRING"
+  // ADR-119 (rental Phase 3)
+  | "BOOKING_STARTED"
+  | "BOOKING_COMPLETED";
 
 export async function create(params: {
   userId: string;

@@ -113,7 +113,6 @@ export {
   partnerFeaturesForType,
   generateBikeSlug,
   missingForPublish,
-  MIN_PUBLISH_PHOTOS,
   istDayEnd,
   istToday,
   ACCEPT_WINDOW_MS,
@@ -123,6 +122,8 @@ export {
   isWholeDayRange,
   mergeRanges,
   priceFor,
+  // ADR-119
+  PICKUP_OTP_MAX_ATTEMPTS,
 } from "./modules/rentals-bookings/public";
 export type {
   RentalsBookingsModule,

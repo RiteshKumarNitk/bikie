@@ -1,5 +1,14 @@
+import type { AdminBookingDetailDTO, BikeModelDTO, FuelLevel, PartnerEarningsDTO } from "@bikie/types";
 import { blockRangeFromDays } from "../domain/block-dates";
-import { formatBookingWindow } from "../domain/booking-window";
+import { formatBookingWindow, formatIst, isWholeDayRange } from "../domain/booking-window";
+import {
+  PICKUP_OTP_LOCK_MS,
+  PICKUP_OTP_MAX_ATTEMPTS,
+  generatePickupOtp,
+  istMonth,
+  istMonthRange,
+  pickupOtpMatches,
+} from "../domain/handover";
 import { allowedFromStatuses, type BookingActor, type BookingStatusValue } from "../domain/booking-transitions";
 import { missingForPublish, type PublishField } from "../domain/listing-rules";
 import { canListBikes } from "../domain/partner-features";
@@ -7,6 +16,8 @@ import type {
   BikeBlock,
   BikeDocumentRecord,
   BikeDocumentType,
+  BikeModelWrite,
+  OwnerActionBooking,
   OwnerBikeDetail,
   OwnerListingStatus,
   PartnerBikeFields,
@@ -16,7 +27,26 @@ import type {
 import { createBookingTeller } from "./notify";
 
 export type FleetFailureReason = "NOT_A_PARTNER" | "WRONG_PARTNER_TYPE" | "NOT_FOUND" | "HAS_BOOKINGS";
-export type BookingTransitionFailureReason = "INVALID_TRANSITION" | "NOT_FOUND_OR_STALE";
+/** ADR-120 — the bike's model couldn't be worked out: an unknown/inactive catalog id, or neither
+ * a catalog model nor a typed-in make, model and category. */
+export type ModelFailureReason = "MODEL_NOT_FOUND" | "MODEL_REQUIRED";
+
+/** ADR-120 — what a client sends for a bike: either `modelId` from the shared list (which fills
+ * brand, name, category and specs) or, for "Other", the typed-in `brand` + `name` + `categoryId`.
+ * New listings send no photos (`imageUrl` defaults to ""). */
+export type PartnerBikeInput = Omit<PartnerBikeFields, "name" | "brand" | "categoryId" | "imageUrl"> & {
+  name?: string;
+  brand?: string;
+  categoryId?: string;
+  imageUrl?: string;
+};
+export type BookingTransitionFailureReason =
+  | "INVALID_TRANSITION"
+  | "NOT_FOUND_OR_STALE"
+  // ADR-119: an owner can't mark a bike handed over / returned with a bare status change any
+  // more (older app versions); it takes the pickup code and the readings.
+  | "HANDOVER_FORM_REQUIRED"
+  | "RETURN_FORM_REQUIRED";
 /** ADR-117 — options on an owner's move: a no-show reason and a note the rider sees. */
 export type BookingChangeOptions = { reason?: "NO_SHOW"; note?: string | null; now?: Date };
 /** ADR-116 */
@@ -30,6 +60,52 @@ export type BlockFailureReason = "NOT_FOUND" | "INVALID_DATES" | "IN_THE_PAST" |
 export type DocumentFailureReason = "NOT_FOUND" | "EXPIRY_REQUIRED";
 
 type Result<T, R extends string> = ({ ok: true } & T) | { ok: false; reason: R };
+
+export type HandoverInput = {
+  otp: string;
+  licenceNumber: string;
+  odometerKm: number;
+  fuelLevel: FuelLevel;
+  /** What the shop actually took; defaults to the deposit agreed at booking. */
+  depositCollected?: number | null;
+  note?: string | null;
+};
+
+export type HandoverResult =
+  | { ok: true }
+  | { ok: false; reason: "NOT_FOUND" | "NOT_CONFIRMED" | "OTP_NOT_READY" | "STALE" }
+  | { ok: false; reason: "OTP_LOCKED"; lockedUntil: string }
+  | { ok: false; reason: "WRONG_OTP"; attemptsLeft: number };
+
+/** ADR-119 — the return form. No automatic charges: the shop decides any extra cost (late
+ * return, extra km, damage…) and says what it is for. */
+export type ReturnInput = {
+  odometerKm: number;
+  fuelLevel: FuelLevel;
+  note?: string | null;
+  extraCharge?: number | null;
+  extraChargeNote?: string | null;
+  /** Defaults to the deposit collected minus the extra charge, never below zero. */
+  depositReturned?: number | null;
+};
+
+export type ReturnFailureReason =
+  | "NOT_FOUND"
+  | "NOT_ACTIVE"
+  | "STALE"
+  | "ODOMETER_BELOW_HANDOVER"
+  | "EXTRA_CHARGE_NOTE_REQUIRED"
+  | "DEPOSIT_RETURN_TOO_HIGH";
+
+export type ReturnResult =
+  | { ok: true; finalAmount: number; depositReturned: number; extraCharge: number | null }
+  | { ok: false; reason: ReturnFailureReason };
+
+/** ADR-120 */
+export type BikeModelFailureReason = "NOT_FOUND" | "DUPLICATE";
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+const rupees = (n: number) => `\u20B9${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 /** ADR-116 — publishing failed because required fields are missing; `missing` names them. */
 type Incomplete = { ok: false; reason: "LISTING_INCOMPLETE"; missing: PublishField[] };
 
@@ -83,14 +159,21 @@ export function createFleetApplication(ports: RentalsBookingsPorts, slugify = ge
      */
     async createBike(
       userId: string,
-      input: PartnerBikeFields,
-    ): Promise<Result<{ bike: OwnerBikeDetail }, FleetFailureReason | "INVALID_RENTAL_DAYS"> | Incomplete> {
+      raw: PartnerBikeInput,
+    ): Promise<Result<{ bike: OwnerBikeDetail }, FleetFailureReason | ModelFailureReason | "INVALID_RENTAL_DAYS"> | Incomplete> {
       const partner = await ports.fleetPartners.findPartnerByUserId(userId);
       if (!partner) return { ok: false, reason: "NOT_A_PARTNER" };
       if (!canListBikes(partner.type)) return { ok: false, reason: "WRONG_PARTNER_TYPE" };
-      if (!rentalDaysValid(input.minRentalDays ?? 1, input.maxRentalDays)) {
+      if (!rentalDaysValid(raw.minRentalDays ?? 1, raw.maxRentalDays)) {
         return { ok: false, reason: "INVALID_RENTAL_DAYS" };
       }
+      const resolved = await resolveModel(raw, null);
+      if (!resolved.ok) return resolved;
+      const name = (resolved.fields.name ?? raw.name)?.trim();
+      const brand = (resolved.fields.brand ?? raw.brand)?.trim();
+      const categoryId = resolved.fields.categoryId ?? raw.categoryId;
+      if (!name || !brand || !categoryId) return { ok: false, reason: "MODEL_REQUIRED" };
+      const input: PartnerBikeFields = { ...raw, ...resolved.fields, name, brand, categoryId, imageUrl: raw.imageUrl ?? "" };
       if (input.listingStatus === "LIVE") {
         const missing = missingForPublish(input);
         if (missing.length > 0) return { ok: false, reason: "LISTING_INCOMPLETE", missing };
@@ -114,10 +197,13 @@ export function createFleetApplication(ports: RentalsBookingsPorts, slugify = ge
       userId: string,
       bikeId: string,
       data: Partial<PartnerBikeFields>,
-    ): Promise<Result<{ bike: OwnerBikeDetail }, FleetFailureReason | ListingFailureReason> | Incomplete> {
-      const { listingStatus, ...fields } = data;
+    ): Promise<Result<{ bike: OwnerBikeDetail }, FleetFailureReason | ListingFailureReason | ModelFailureReason> | Incomplete> {
       const current = await ports.fleetBikes.findOwn(bikeId, userId);
       if (!current) return { ok: false, reason: "NOT_FOUND" };
+      // ADR-120: picking a (different) catalog model refills make, name, category and specs.
+      const resolved = await resolveModel(data, current.modelId);
+      if (!resolved.ok) return resolved;
+      const { listingStatus, ...fields } = { ...data, ...resolved.fields };
       const min = fields.minRentalDays ?? current.minRentalDays;
       const max = fields.maxRentalDays === undefined ? current.maxRentalDays : fields.maxRentalDays;
       if (!rentalDaysValid(min, max)) return { ok: false, reason: "INVALID_RENTAL_DAYS" };
@@ -296,6 +382,8 @@ export function createFleetApplication(ports: RentalsBookingsPorts, slugify = ge
       if (options.reason === "NO_SHOW" && (actor !== "OWNER" || to !== "CANCELLED")) {
         return { ok: false, reason: "INVALID_TRANSITION" };
       }
+      if (actor === "OWNER" && to === "ACTIVE") return { ok: false, reason: "HANDOVER_FORM_REQUIRED" };
+      if (actor === "OWNER" && to === "COMPLETED") return { ok: false, reason: "RETURN_FORM_REQUIRED" };
       const now = options.now ?? new Date();
       const note = options.note?.trim() ? options.note.trim() : null;
       const who = actor === "OWNER" ? { ownerId: userId } : { userId };
@@ -308,7 +396,7 @@ export function createFleetApplication(ports: RentalsBookingsPorts, slugify = ge
           from,
           to,
           ...who,
-          ...(to === "CONFIRMED" && { acceptOpenAt: now }),
+          ...(to === "CONFIRMED" && { acceptOpenAt: now, pickupOtp: generatePickupOtp() }),
         });
         if (moved) outcome = to as "CONFIRMED" | "ACTIVE" | "COMPLETED";
       } else if (actor === "RENTER") {
@@ -364,7 +452,216 @@ export function createFleetApplication(ports: RentalsBookingsPorts, slugify = ge
       const marked = await ports.bookingStatus.markPaid(bookingId, userId);
       return marked ? { ok: true } : { ok: false, reason: "NOT_FOUND_OR_STALE" };
     },
+
+    // --- ADR-119: handover and return ---
+
+    /**
+     * The shop hands the bike over: the rider's 4-digit pickup code, the licence the shop checked,
+     * odometer, fuel and the deposit taken (no photos). Each code try is used up before the code is
+     * compared (5 wrong tries lock the form for 15 minutes).
+     */
+    async handOver(userId: string, bookingId: string, input: HandoverInput, now: Date = new Date()): Promise<HandoverResult> {
+      const b = await ports.handovers.findForOwnerAction(bookingId, userId);
+      if (!b) return { ok: false, reason: "NOT_FOUND" };
+      if (b.status !== "CONFIRMED") return { ok: false, reason: "NOT_CONFIRMED" };
+      if (b.pickupOtpLockedUntil && b.pickupOtpLockedUntil > now) {
+        return { ok: false, reason: "OTP_LOCKED", lockedUntil: b.pickupOtpLockedUntil.toISOString() };
+      }
+      if (!b.pickupOtp) return { ok: false, reason: "OTP_NOT_READY" };
+
+      const lockUntil = new Date(now.getTime() + PICKUP_OTP_LOCK_MS);
+      const attempt = await ports.handovers.claimOtpAttempt({
+        bookingId,
+        ownerId: userId,
+        now,
+        lockUntil,
+        maxAttempts: PICKUP_OTP_MAX_ATTEMPTS,
+      });
+      if (attempt === null) {
+        const fresh = await ports.handovers.findForOwnerAction(bookingId, userId);
+        if (fresh?.status === "CONFIRMED" && fresh.pickupOtpLockedUntil && fresh.pickupOtpLockedUntil > now) {
+          return { ok: false, reason: "OTP_LOCKED", lockedUntil: fresh.pickupOtpLockedUntil.toISOString() };
+        }
+        return { ok: false, reason: "STALE" };
+      }
+      if (!pickupOtpMatches(b.pickupOtp, input.otp)) {
+        const attemptsLeft = PICKUP_OTP_MAX_ATTEMPTS - attempt;
+        if (attemptsLeft <= 0) return { ok: false, reason: "OTP_LOCKED", lockedUntil: lockUntil.toISOString() };
+        return { ok: false, reason: "WRONG_OTP", attemptsLeft };
+      }
+
+      const done = await ports.handovers.completeHandover({
+        bookingId,
+        ownerId: userId,
+        otp: input.otp,
+        now,
+        licenceNumber: input.licenceNumber,
+        depositCollected: input.depositCollected ?? b.securityDeposit ?? 0,
+        inspection: {
+          odometerKm: input.odometerKm,
+          fuelLevel: input.fuelLevel,
+          note: input.note?.trim() || null,
+          createdById: userId,
+        },
+      });
+      if (!done) return { ok: false, reason: "STALE" };
+      // Same wording as the booking window the rider already saw (whole days for older-app bookings).
+      const returnBy = formatIst(b.endDate, isWholeDayRange(b.startDate, b.endDate));
+      await tell(
+        b.renterId,
+        "BOOKING_STARTED",
+        "Ride started",
+        `Enjoy your ride on ${b.bikeName}. Please return it by ${returnBy}. In an emergency, use SOS in the BIKIE app.`,
+        "booking",
+        bookingId,
+      );
+      return { ok: true };
+    },
+
+    /**
+     * The bike comes back: odometer, fuel, an optional extra charge with what it is for, and the
+     * deposit given back (defaults to deposit held minus the extra charge; never more than was
+     * collected). Final bill = rent + extra charge. The rider gets the bill and a review prompt.
+     */
+    async returnBike(userId: string, bookingId: string, input: ReturnInput, now: Date = new Date()): Promise<ReturnResult> {
+      const b = await ports.handovers.findForOwnerAction(bookingId, userId);
+      if (!b) return { ok: false, reason: "NOT_FOUND" };
+      if (b.status !== "ACTIVE") return { ok: false, reason: "NOT_ACTIVE" };
+      if (b.handoverOdometerKm !== null && input.odometerKm < b.handoverOdometerKm) {
+        return { ok: false, reason: "ODOMETER_BELOW_HANDOVER" };
+      }
+      const extra = round2(input.extraCharge ?? 0);
+      const extraNote = input.extraChargeNote?.trim() || null;
+      if (extra > 0 && !extraNote) return { ok: false, reason: "EXTRA_CHARGE_NOTE_REQUIRED" };
+      const depositCollected = depositHeld(b);
+      const depositReturned = round2(input.depositReturned ?? Math.max(0, depositCollected - extra));
+      if (depositReturned > depositCollected) return { ok: false, reason: "DEPOSIT_RETURN_TOO_HIGH" };
+      const finalAmount = round2(b.totalPrice + extra);
+
+      const done = await ports.handovers.completeReturn({
+        bookingId,
+        ownerId: userId,
+        now,
+        depositReturned,
+        extraCharge: extra > 0 ? extra : null,
+        extraChargeNote: extra > 0 ? extraNote : null,
+        finalAmount,
+        inspection: {
+          odometerKm: input.odometerKm,
+          fuelLevel: input.fuelLevel,
+          note: input.note?.trim() || null,
+          createdById: userId,
+        },
+      });
+      if (!done) return { ok: false, reason: "STALE" };
+      const extraText = extra > 0 ? ` (rent ${rupees(b.totalPrice)} + extra ${rupees(extra)}: ${extraNote})` : "";
+      await tell(
+        b.renterId,
+        "BOOKING_COMPLETED",
+        "Ride complete",
+        `${b.bikeName} is returned. Final bill ${rupees(finalAmount)}${extraText}. Deposit returned: ${rupees(depositReturned)}. Rate your ride in Bookings.`,
+        "booking",
+        bookingId,
+      );
+      return { ok: true, finalAmount, depositReturned, extraCharge: extra > 0 ? extra : null };
+    },
+
+    /** Admin: one booking in full, for support and disputes (view only). */
+    async adminBookingDetail(bookingId: string): Promise<AdminBookingDetailDTO | null> {
+      return ports.handovers.findAdminDetail(bookingId);
+    },
+
+    /** One month (India time) of the owner's completed rides: totals and per-bike. */
+    async earnings(
+      userId: string,
+      month: string | null,
+      now: Date = new Date(),
+    ): Promise<Result<{ earnings: PartnerEarningsDTO }, "INVALID_MONTH">> {
+      const m = month ?? istMonth(now);
+      const range = istMonthRange(m);
+      if (!range) return { ok: false, reason: "INVALID_MONTH" };
+      const rows = await ports.handovers.findCompletedForOwnerBetween(userId, range.from, range.to);
+      const byBike = new Map<string, { bikeId: string; bikeName: string; count: number; total: number }>();
+      let rentalTotal = 0;
+      let total = 0;
+      let unpaidTotal = 0;
+      for (const r of rows) {
+        const amount = r.finalAmount ?? r.rentalTotal;
+        rentalTotal += r.rentalTotal;
+        total += amount;
+        if (!r.paid) unpaidTotal += amount;
+        const entry = byBike.get(r.bikeId) ?? { bikeId: r.bikeId, bikeName: r.bikeName, count: 0, total: 0 };
+        entry.count += 1;
+        entry.total = round2(entry.total + amount);
+        byBike.set(r.bikeId, entry);
+      }
+      return {
+        ok: true,
+        earnings: {
+          month: m,
+          completedCount: rows.length,
+          rentalTotal: round2(rentalTotal),
+          chargesTotal: round2(total - rentalTotal),
+          total: round2(total),
+          unpaidTotal: round2(unpaidTotal),
+          byBike: [...byBike.values()].sort((a, b) => b.total - a.total),
+        },
+      };
+    },
+
+    // --- ADR-120: the shared bike model list ---
+
+    /** Active models for providers' pickers; admins also see the ones switched off. */
+    listBikeModels(includeInactive = false): Promise<BikeModelDTO[]> {
+      return ports.bikeModels.list(includeInactive);
+    },
+
+    async addBikeModel(data: BikeModelWrite): Promise<Result<{ model: BikeModelDTO }, BikeModelFailureReason>> {
+      const model = await ports.bikeModels.create(cleanModel(data));
+      return model ? { ok: true, model } : { ok: false, reason: "DUPLICATE" };
+    },
+
+    async updateBikeModel(
+      id: string,
+      data: Partial<BikeModelWrite>,
+    ): Promise<Result<{ model: BikeModelDTO }, BikeModelFailureReason>> {
+      const out = await ports.bikeModels.update(id, cleanModel(data));
+      if (out === "NOT_FOUND" || out === "DUPLICATE") return { ok: false, reason: out };
+      return { ok: true, model: out };
+    },
   };
+
+  /**
+   * ADR-120 — turns a catalog `modelId` into the bike's make, name, category and (unless the
+   * owner set them) specs. `modelId: null` means "Other": the typed-in fields are kept as sent.
+   * An inactive model is refused, except the one the bike already has (`currentModelId`).
+   */
+  async function resolveModel(
+    input: { modelId?: string | null; engineCc?: number | null; fuelType?: string | null; transmission?: string | null },
+    currentModelId: string | null,
+  ): Promise<
+    | { ok: true; fields: Partial<Pick<PartnerBikeFields, "modelId" | "name" | "brand" | "categoryId" | "engineCc" | "fuelType" | "transmission">> }
+    | { ok: false; reason: ModelFailureReason }
+  > {
+    const { modelId } = input;
+    if (modelId === undefined || modelId === null) return { ok: true, fields: {} };
+    const model = await ports.bikeModels.find(modelId);
+    if (!model || (!model.isActive && model.id !== currentModelId)) return { ok: false, reason: "MODEL_NOT_FOUND" };
+    const categoryId = await ports.bikeModels.categoryIdFor(model.category);
+    if (!categoryId) return { ok: false, reason: "MODEL_NOT_FOUND" };
+    return {
+      ok: true,
+      fields: {
+        modelId: model.id,
+        brand: model.brand,
+        name: model.name,
+        categoryId,
+        engineCc: input.engineCc ?? model.engineCc,
+        fuelType: input.fuelType ?? model.fuelType,
+        transmission: input.transmission ?? model.transmission,
+      },
+    };
+  }
 
   const tell = createBookingTeller(ports);
 
@@ -384,7 +681,7 @@ export function createFleetApplication(ports: RentalsBookingsPorts, slugify = ge
           n.renterId,
           "BOOKING_CONFIRMED",
           "Booking confirmed",
-          `${n.bikeName} is booked for ${window}. Open the booking for the shop's address and phone. Pay at the shop at pickup.`,
+          `${n.bikeName} is booked for ${window}. Open the booking for the shop's address, phone and your pickup code. Pay at the shop at pickup.`,
           "booking",
           bookingId,
         );
@@ -441,3 +738,20 @@ function toOwnerDocument(record: BikeDocumentRecord, ports: RentalsBookingsPorts
 }
 
 export type FleetApplication = ReturnType<typeof createFleetApplication>;
+
+/** ADR-119 — the deposit the shop is holding: what it recorded at handover, else (rides handed
+ * over before ADR-119) the deposit agreed at booking. */
+function depositHeld(b: OwnerActionBooking): number {
+  return b.depositCollected ?? b.securityDeposit ?? 0;
+}
+
+/** ADR-120 — trims names so "Honda " and "Honda" can't become two makes. */
+function cleanModel<T extends Partial<BikeModelWrite>>(data: T): T {
+  return {
+    ...data,
+    ...(data.brand !== undefined ? { brand: data.brand.trim() } : {}),
+    ...(data.name !== undefined ? { name: data.name.trim() } : {}),
+    // ADR-120 — "" (the admin removed the photo) is stored as no photo.
+    ...(data.imageUrl === "" ? { imageUrl: null } : {}),
+  };
+}

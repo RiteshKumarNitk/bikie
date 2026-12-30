@@ -1,4 +1,5 @@
 import { prisma } from "../client";
+import { MODEL_PHOTO, listingImageUrl } from "./bike.repository";
 
 export async function addToWishlist(userId: string, bikeId: string) {
   await prisma.wishlist.upsert({
@@ -16,7 +17,7 @@ export async function findWishlistByUser(userId: string) {
   const items = await prisma.wishlist.findMany({
     where: { userId },
     orderBy: { createdAt: "desc" },
-    include: { bike: { include: { category: true } } },
+    include: { bike: { include: { category: true, ...MODEL_PHOTO } } },
   });
 
   return items.map((item) => ({
@@ -30,7 +31,7 @@ export async function findWishlistByUser(userId: string) {
       category: { name: item.bike.category.name, slug: item.bike.category.slug },
       pricePerDay: item.bike.pricePerDay.toNumber(),
       city: item.bike.city,
-      imageUrl: item.bike.imageUrl,
+      imageUrl: listingImageUrl(item.bike),
       ratingAvg: item.bike.ratingAvg.toNumber(),
       ratingCount: item.bike.ratingCount,
       instantBooking: item.bike.instantBooking,

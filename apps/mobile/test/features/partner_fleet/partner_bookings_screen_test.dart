@@ -105,7 +105,7 @@ void main() {
     expect(repo.calls.last, 'up:CANCELLED:noShow=true:note=');
   });
 
-  testWidgets('on ride past the return time shows overdue and only Mark returned', (tester) async {
+  testWidgets('on ride past the return time shows overdue and only Take back bike', (tester) async {
     await _pump(tester, bookings);
     await tester.tap(find.byKey(const Key('partner-bookings-tab-onRide')));
     await tester.pumpAndSettle();

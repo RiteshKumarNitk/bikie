@@ -1,5 +1,5 @@
 import { prisma } from "../client";
-import { publicBikeWhere } from "./bike.repository";
+import { MODEL_PHOTO, listingImageUrl, publicBikeWhere } from "./bike.repository";
 
 function toSummary(destination: {
   id: string;
@@ -37,7 +37,7 @@ export async function findDestinationBySlug(slug: string) {
   const destination = await prisma.destination.findUnique({
     where: { slug },
     include: {
-      bikes: { where: publicBikeWhere(), include: { category: true }, take: 12 },
+      bikes: { where: publicBikeWhere(), include: { category: true, ...MODEL_PHOTO }, take: 12 },
     },
   });
   if (!destination) return null;
@@ -53,7 +53,7 @@ export async function findDestinationBySlug(slug: string) {
       category: { name: bike.category.name, slug: bike.category.slug },
       pricePerDay: bike.pricePerDay.toNumber(),
       city: bike.city,
-      imageUrl: bike.imageUrl,
+      imageUrl: listingImageUrl(bike),
       ratingAvg: bike.ratingAvg.toNumber(),
       ratingCount: bike.ratingCount,
       instantBooking: bike.instantBooking,

@@ -1,10 +1,11 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { useState, useEffect, useMemo } from "react";
+import type { BikeModelDTO } from "@bikie/types";
 import { formatCurrency } from "@bikie/utils";
 import { Skeleton } from "@bikie/ui";
 import { EmptyState } from "@/components/shared/EmptyState";
+import { BikeImage } from "@/components/shared/BikeImage";
 import { MembershipRequiredNotice } from "@/components/partner/PartnerMembershipStatus";
 
 interface Bike {
@@ -12,7 +13,7 @@ interface Bike {
   name: string;
   slug: string;
   brand: string;
-  category: { name: string };
+  category: { name: string; slug?: string };
   city: string;
   pricePerDay: number;
   imageUrl: string;
@@ -39,21 +40,22 @@ interface Category {
   name: string;
 }
 
+/** The "Other" entry in the company and model pickers (ADR-120). */
+const OTHER = "__other__";
+const emptyForm = { brandPick: "", modelPick: "", name: "", brand: "", categoryId: "", city: "", pricePerDay: "", description: "" };
+
 export default function PartnerFleetPage() {
-  const router = useRouter();
   const [bikes, setBikes] = useState<Bike[]>([]);
   const [loading, setLoading] = useState(true);
   const [showAdd, setShowAdd] = useState(false);
   const [categories, setCategories] = useState<Category[]>([]);
-  const [form, setForm] = useState({
-    name: "", brand: "", slug: "", categoryId: "", city: "",
-    pricePerDay: "", imageUrl: "", gallery: [] as string[], description: "",
-  });
+  const [models, setModels] = useState<BikeModelDTO[]>([]);
+  // ADR-120 — the bike is picked from the shared company + model list ("Other" types it in).
+  // Providers upload no photos: riders see the model's common photo (set by an admin) or the icon.
+  const [form, setForm] = useState(emptyForm);
   const [submitting, setSubmitting] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [uploadingCover, setUploadingCover] = useState(false);
-  const [uploadingGallery, setUploadingGallery] = useState(false);
-  const [uploadError, setUploadError] = useState<string | null>(null);
   // ADR-056 — `/api/partner/bikes` is capability-gated (`requirePartnerCapability`), which also
   // requires an active membership. A non-member reaching this page (accountType lets them in,
   // membership doesn't) previously got a 403 body with no `bikes` field, and `setBikes(undefined)`
@@ -65,63 +67,55 @@ export default function PartnerFleetPage() {
     Promise.all([
       fetch("/api/partner/bikes").then(async (r) => ({ ok: r.ok, status: r.status, data: await r.json() })),
       fetch("/api/categories").then((r) => r.json()),
-    ]).then(([bikesRes, catsData]) => {
+      fetch("/api/bike-models")
+        .then((r) => (r.ok ? r.json() : { models: [] }))
+        .catch(() => ({ models: [] })),
+    ]).then(([bikesRes, catsData, modelsData]) => {
       if (bikesRes.ok) {
         setBikes(bikesRes.data.bikes ?? []);
       } else {
         setMembershipRequired(bikesRes.status === 403);
       }
       setCategories(catsData.categories ?? []);
+      setModels(modelsData.models ?? []);
       setLoading(false);
     });
   }, []);
 
-  async function uploadFile(file: File): Promise<string | null> {
-    setUploadError(null);
-    const formData = new FormData();
-    formData.append("file", file);
-    const res = await fetch("/api/upload", { method: "POST", body: formData });
-    if (!res.ok) {
-      setUploadError("Couldn't upload that image. Please try again.");
-      return null;
-    }
-    const { url } = await res.json();
-    return url as string;
-  }
-
-  async function handleCoverUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setUploadingCover(true);
-    const url = await uploadFile(file);
-    if (url) setForm((f) => ({ ...f, imageUrl: url }));
-    setUploadingCover(false);
-    e.target.value = "";
-  }
-
-  async function handleGalleryUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const files = Array.from(e.target.files ?? []);
-    if (files.length === 0) return;
-    setUploadingGallery(true);
-    const urls = (await Promise.all(files.map(uploadFile))).filter((u): u is string => Boolean(u));
-    setForm((f) => ({ ...f, gallery: [...f.gallery, ...urls].slice(0, 8) }));
-    setUploadingGallery(false);
-    e.target.value = "";
-  }
+  const brands = useMemo(() => [...new Set(models.map((m) => m.brand))].sort(), [models]);
+  const brandModels = models.filter((m) => m.brand === form.brandPick);
+  const fromList = form.brandPick !== "" && form.brandPick !== OTHER;
+  const isOther = form.brandPick === OTHER || form.modelPick === OTHER;
+  const pickedModel = !isOther ? models.find((m) => m.id === form.modelPick) : undefined;
+  const bikeChosen = isOther
+    ? Boolean((fromList ? form.brandPick : form.brand.trim()) && form.name.trim() && form.categoryId)
+    : form.modelPick !== "";
 
   async function handleAdd() {
     setSubmitting(true);
+    setAddError(null);
+    const bike = isOther
+      ? { modelId: null, brand: fromList ? form.brandPick : form.brand, name: form.name, categoryId: form.categoryId }
+      : { modelId: form.modelPick };
     const res = await fetch("/api/partner/bikes", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...form, pricePerDay: Number(form.pricePerDay) }),
+      body: JSON.stringify({
+        ...bike,
+        city: form.city,
+        pricePerDay: Number(form.pricePerDay),
+        description: form.description || null,
+      }),
     });
     setSubmitting(false);
     if (res.ok) {
       setShowAdd(false);
-      setForm({ name: "", brand: "", slug: "", categoryId: "", city: "", pricePerDay: "", imageUrl: "", gallery: [], description: "" });
+      setForm(emptyForm);
       const data = await res.json();
       setBikes((prev) => [...prev, data.bike]);
+    } else {
+      const data = (await res.json().catch(() => ({}))) as { message?: unknown };
+      setAddError(typeof data.message === "string" ? data.message : "Couldn't add this bike. Please try again.");
     }
   }
 
@@ -170,7 +164,9 @@ export default function PartnerFleetPage() {
         <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {bikes.map((bike) => (
             <div key={bike.id} className="group relative rounded-2xl border border-foreground/10 bg-card overflow-hidden">
-              <div className="aspect-[4/3] bg-foreground/5" />
+              <div className="relative aspect-[4/3] bg-foreground/5">
+                <BikeImage src={bike.imageUrl} alt={bike.name} categorySlug={bike.category.slug} sizes="(max-width: 640px) 100vw, 33vw" />
+              </div>
               <div className="p-4">
                 <div className="flex items-start justify-between gap-2">
                   <p className="font-medium">{bike.name}</p>
@@ -205,21 +201,69 @@ export default function PartnerFleetPage() {
             <div className="mt-5 space-y-4">
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="text-xs font-medium">Bike Name</label>
-                  <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value, slug: e.target.value.toLowerCase().replace(/\s+/g, "-") })} placeholder="e.g. Royal Enfield Meteor" className="mt-1 w-full rounded-xl border border-foreground/15 bg-transparent px-4 py-2.5 text-sm outline-none focus:border-accent" />
+                  <label className="text-xs font-medium">Company</label>
+                  <select
+                    value={form.brandPick}
+                    onChange={(e) => setForm({ ...form, brandPick: e.target.value, modelPick: "", name: "", brand: "" })}
+                    className="mt-1 w-full rounded-xl border border-foreground/15 bg-transparent px-4 py-2.5 text-sm outline-none focus:border-accent"
+                  >
+                    <option value="">Select company</option>
+                    {brands.map((b) => <option key={b} value={b} className="bg-card">{b}</option>)}
+                    <option value={OTHER} className="bg-card">Other (not in the list)</option>
+                  </select>
                 </div>
-                <div>
-                  <label className="text-xs font-medium">Brand</label>
-                  <input value={form.brand} onChange={(e) => setForm({ ...form, brand: e.target.value })} placeholder="e.g. Royal Enfield" className="mt-1 w-full rounded-xl border border-foreground/15 bg-transparent px-4 py-2.5 text-sm outline-none focus:border-accent" />
+                {fromList && (
+                  <div>
+                    <label className="text-xs font-medium">Model</label>
+                    <select
+                      value={form.modelPick}
+                      onChange={(e) => setForm({ ...form, modelPick: e.target.value, name: "" })}
+                      className="mt-1 w-full rounded-xl border border-foreground/15 bg-transparent px-4 py-2.5 text-sm outline-none focus:border-accent"
+                    >
+                      <option value="">Select model</option>
+                      {brandModels.map((m) => <option key={m.id} value={m.id} className="bg-card">{m.name}</option>)}
+                      <option value={OTHER} className="bg-card">Other (not in the list)</option>
+                    </select>
+                  </div>
+                )}
+              </div>
+              {pickedModel && (
+                <div className="flex items-center gap-3">
+                  <div className="relative h-12 w-16 overflow-hidden rounded-lg bg-foreground/5">
+                    <BikeImage
+                      src={pickedModel.imageUrl ?? ""}
+                      alt=""
+                      categorySlug={pickedModel.category.toLowerCase().replace(/_/g, "-")}
+                      sizes="64px"
+                      iconClassName="text-2xl"
+                    />
+                  </div>
+                  <p className="text-xs text-foreground/50">Riders see this {pickedModel.imageUrl ? "photo" : "icon"} on your listing.</p>
                 </div>
-              </div>
-              <div>
-                <label className="text-xs font-medium">Category</label>
-                <select value={form.categoryId} onChange={(e) => setForm({ ...form, categoryId: e.target.value })} className="mt-1 w-full rounded-xl border border-foreground/15 bg-transparent px-4 py-2.5 text-sm outline-none focus:border-accent">
-                  <option value="">Select category</option>
-                  {categories.map((c) => <option key={c.id} value={c.id} className="bg-card">{c.name}</option>)}
-                </select>
-              </div>
+              )}
+              {isOther && (
+                <>
+                  <div className="grid grid-cols-2 gap-4">
+                    {form.brandPick === OTHER && (
+                      <div>
+                        <label className="text-xs font-medium">Company name</label>
+                        <input value={form.brand} onChange={(e) => setForm({ ...form, brand: e.target.value })} placeholder="e.g. Kinetic" className="mt-1 w-full rounded-xl border border-foreground/15 bg-transparent px-4 py-2.5 text-sm outline-none focus:border-accent" />
+                      </div>
+                    )}
+                    <div>
+                      <label className="text-xs font-medium">Model name</label>
+                      <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. Activa 6G" className="mt-1 w-full rounded-xl border border-foreground/15 bg-transparent px-4 py-2.5 text-sm outline-none focus:border-accent" />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="text-xs font-medium">Category</label>
+                    <select value={form.categoryId} onChange={(e) => setForm({ ...form, categoryId: e.target.value })} className="mt-1 w-full rounded-xl border border-foreground/15 bg-transparent px-4 py-2.5 text-sm outline-none focus:border-accent">
+                      <option value="">Select category</option>
+                      {categories.map((c) => <option key={c.id} value={c.id} className="bg-card">{c.name}</option>)}
+                    </select>
+                  </div>
+                </>
+              )}
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="text-xs font-medium">City</label>
@@ -231,63 +275,15 @@ export default function PartnerFleetPage() {
                 </div>
               </div>
               <div>
-                <label className="text-xs font-medium">Cover photo</label>
-                <div className="mt-1 flex items-center gap-3">
-                  {form.imageUrl && (
-                    <div className="h-14 w-20 shrink-0 overflow-hidden rounded-lg border border-foreground/10">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={form.imageUrl} alt="Cover" className="h-full w-full object-cover" />
-                    </div>
-                  )}
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={handleCoverUpload}
-                    disabled={uploadingCover}
-                    className="block w-full text-xs text-foreground/60 file:mr-3 file:rounded-lg file:border-0 file:bg-foreground/10 file:px-3 file:py-2 file:text-xs file:font-medium hover:file:bg-foreground/20"
-                  />
-                </div>
-                {uploadingCover && <p className="mt-1 text-xs text-foreground/50">Uploading…</p>}
-              </div>
-              <div>
-                <label className="text-xs font-medium">Gallery photos <span className="font-normal text-foreground/40">(optional, up to 8)</span></label>
-                {form.gallery.length > 0 && (
-                  <div className="mt-1.5 flex flex-wrap gap-2">
-                    {form.gallery.map((url, i) => (
-                      <div key={url} className="relative h-14 w-20 overflow-hidden rounded-lg border border-foreground/10">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={url} alt={`Gallery ${i + 1}`} className="h-full w-full object-cover" />
-                        <button
-                          type="button"
-                          onClick={() => setForm((f) => ({ ...f, gallery: f.gallery.filter((_, idx) => idx !== i) }))}
-                          className="absolute right-0.5 top-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-black/60 text-[10px] text-white"
-                        >
-                          ×
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                <input
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  onChange={handleGalleryUpload}
-                  disabled={uploadingGallery || form.gallery.length >= 8}
-                  className="mt-2 block w-full text-xs text-foreground/60 file:mr-3 file:rounded-lg file:border-0 file:bg-foreground/10 file:px-3 file:py-2 file:text-xs file:font-medium hover:file:bg-foreground/20"
-                />
-                {uploadingGallery && <p className="mt-1 text-xs text-foreground/50">Uploading…</p>}
-                {uploadError && <p className="mt-1 text-xs text-red-400">{uploadError}</p>}
-              </div>
-              <div>
                 <label className="text-xs font-medium">Description</label>
                 <textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} rows={2} className="mt-1 w-full rounded-xl border border-foreground/15 bg-transparent px-4 py-2.5 text-sm outline-none focus:border-accent" />
               </div>
             </div>
 
+            {addError && <p className="mt-4 text-xs text-red-400">{addError}</p>}
             <div className="mt-6 flex gap-3">
               <button type="button" onClick={() => setShowAdd(false)} className="flex-1 rounded-xl border border-foreground/10 px-4 py-2.5 text-sm font-medium transition-colors hover:bg-foreground/5">Cancel</button>
-              <button type="button" onClick={handleAdd} disabled={submitting || !form.name || !form.brand || !form.categoryId || !form.city || !form.pricePerDay || !form.imageUrl} className="flex-1 rounded-xl bg-accent px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-accent-hover disabled:opacity-50">{submitting ? "Adding..." : "Add Bike"}</button>
+              <button type="button" onClick={handleAdd} disabled={submitting || !bikeChosen || !form.city || !form.pricePerDay} className="flex-1 rounded-xl bg-accent px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-accent-hover disabled:opacity-50">{submitting ? "Adding..." : "Add Bike"}</button>
             </div>
           </div>
         </div>

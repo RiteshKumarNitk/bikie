@@ -4,6 +4,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../data/bike_models.dart';
 import '../../../../core/widgets/app_network_image.dart';
 import '../../../../core/router/guarded_navigation.dart';
+import 'bike_icon.dart';
 
 /// Grid layout for [BikeCard]s. Two columns on phones, more on tablets / landscape — and the
 /// maximum card width grows with the system font size, so very large text drops to one wider
@@ -38,7 +39,7 @@ class BikeCard extends StatelessWidget {
             Expanded(
               child: SizedBox(
                 width: double.infinity,
-                child: AppNetworkImage(bike.imageUrl, fit: BoxFit.cover),
+                child: AppNetworkImage(bike.imageUrl, fit: BoxFit.cover, fallbackIcon: bikeIconFor(bike.category.slug)),
               ),
             ),
             Padding(

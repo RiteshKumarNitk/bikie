@@ -13,10 +13,20 @@ final partnerFeaturesProvider = FutureProvider.autoDispose<PartnerFeatures>((ref
   }
 });
 
+/// ADR-120 — the shared make + model list for the bike form.
+final bikeModelsProvider = FutureProvider.autoDispose<List<BikeModelOption>>((ref) {
+  return ref.watch(partnerFleetRepositoryProvider).getBikeModels();
+});
+
 final myFleetBikesProvider = FutureProvider.autoDispose<List<FleetBikeSummary>>((ref) {
   return ref.watch(partnerFleetRepositoryProvider).getMyBikes();
 });
 
 final partnerBookingsProvider = FutureProvider.autoDispose<List<PartnerBooking>>((ref) {
   return ref.watch(partnerFleetRepositoryProvider).getBookings();
+});
+
+/// ADR-119 — one month ("YYYY-MM") of the provider's completed rides.
+final partnerEarningsProvider = FutureProvider.autoDispose.family<PartnerEarnings, String>((ref, month) {
+  return ref.watch(partnerFleetRepositoryProvider).earnings(month);
 });

@@ -85,6 +85,16 @@ function makePorts(overrides: Partial<RentalsBookingsPorts> = {}): RentalsBookin
       claimPaperReminder: vi.fn(async () => true),
     },
     notifier: { notify: vi.fn(async () => undefined) },
+    handovers: {
+      ensurePickupOtps: vi.fn(async () => 0),
+      findForOwnerAction: vi.fn(async () => null),
+      claimOtpAttempt: vi.fn(async () => 1),
+      completeHandover: vi.fn(async () => true),
+      completeReturn: vi.fn(async () => true),
+      findAdminDetail: vi.fn(async () => null),
+      findCompletedForOwnerBetween: vi.fn(async () => []),
+    },
+    bikeModels: { list: vi.fn(async () => []), find: vi.fn(async () => null), create: vi.fn(), update: vi.fn(), categoryIdFor: vi.fn() },
     ...overrides,
   };
 }
@@ -316,7 +326,7 @@ describe("ADR-117 owner and rider booking moves", () => {
     });
   });
 
-  it("tells the rider on accept and the owner on a rider cancel; hand-over is silent", async () => {
+  it("tells the rider on accept and the owner on a rider cancel; a bare hand-over is refused and silent", async () => {
     const ports = makePorts();
     const app = createFleetApplication(ports);
     await app.changeBookingStatus("OWNER", "owner-1", "bk-1", "CONFIRMED", { now: NOW });

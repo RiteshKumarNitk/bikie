@@ -12,8 +12,9 @@ import { createFleetApplication, generateBikeSlug } from "./application/fleet.ap
 import { allowedFromStatuses } from "./domain/booking-transitions";
 import { canListBikes, partnerFeaturesForType } from "./domain/partner-features";
 import { blockRangeFromDays, istToday } from "./domain/block-dates";
-import { missingForPublish, photoCount } from "./domain/listing-rules";
+import { missingForPublish } from "./domain/listing-rules";
 import { createBookingApplication } from "./application/booking.application";
+import type { BikeModelDTO } from "@bikie/types";
 import type { OwnerBikeDetail, RentalsBookingsPorts } from "./ports";
 
 const bikeInput = {
@@ -79,6 +80,22 @@ function makePorts(overrides: Partial<RentalsBookingsPorts> = {}): RentalsBookin
       claimPaperReminder: vi.fn(async () => true),
     },
     notifier: { notify: vi.fn(async () => undefined) },
+    handovers: {
+      ensurePickupOtps: vi.fn(async () => 0),
+      findForOwnerAction: vi.fn(async () => null),
+      claimOtpAttempt: vi.fn(async () => 1),
+      completeHandover: vi.fn(async () => true),
+      completeReturn: vi.fn(async () => true),
+      findAdminDetail: vi.fn(async () => null),
+      findCompletedForOwnerBetween: vi.fn(async () => []),
+    },
+    bikeModels: {
+      list: vi.fn(async () => []),
+      find: vi.fn(async () => null),
+      create: vi.fn(async () => null),
+      update: vi.fn(async () => "NOT_FOUND" as const),
+      categoryIdFor: vi.fn(async () => "cat-scooter"),
+    },
     ...overrides,
   };
 }
@@ -175,6 +192,8 @@ describe("fleet application", () => {
       ownerId: "owner-1",
       // ADR-117: accepting only works while the accept deadline is still open.
       acceptOpenAt: now,
+      // ADR-119: accepting issues the rider's 4-digit pickup code.
+      pickupOtp: expect.stringMatching(/^\d{4}$/),
     });
 
     expect(await app.changeBookingStatus("RENTER", "rider-1", "bk1", "CANCELLED", { now })).toEqual({ ok: true });
@@ -194,7 +213,17 @@ describe("fleet application", () => {
     expect(ports.bookingStatus.transition).not.toHaveBeenCalled();
 
     (ports.bookingStatus.transition as ReturnType<typeof vi.fn>).mockResolvedValueOnce(false);
-    expect(await app.changeBookingStatus("OWNER", "o", "bk", "COMPLETED")).toEqual({ ok: false, reason: "NOT_FOUND_OR_STALE" });
+    expect(await app.changeBookingStatus("OWNER", "o", "bk", "CONFIRMED")).toEqual({ ok: false, reason: "NOT_FOUND_OR_STALE" });
+  });
+
+  it("ADR-119: refuses a bare hand-over or return from older apps without touching the database", async () => {
+    const ports = makePorts();
+    const app = createFleetApplication(ports);
+    expect(await app.changeBookingStatus("OWNER", "o", "bk", "ACTIVE")).toEqual({ ok: false, reason: "HANDOVER_FORM_REQUIRED" });
+    expect(await app.changeBookingStatus("OWNER", "o", "bk", "COMPLETED")).toEqual({ ok: false, reason: "RETURN_FORM_REQUIRED" });
+    // A rider still can't do either.
+    expect(await app.changeBookingStatus("RENTER", "r", "bk", "ACTIVE")).toEqual({ ok: false, reason: "INVALID_TRANSITION" });
+    expect(ports.bookingStatus.transition).not.toHaveBeenCalled();
   });
 });
 
@@ -204,7 +233,6 @@ describe("fleet application", () => {
 
 const completeBike = {
   ...bikeInput,
-  gallery: ["https://example.com/2.jpg", "https://example.com/3.jpg", "https://example.com/4.jpg"],
   registrationNumber: "RJ14 AB 1234",
 };
 
@@ -239,20 +267,17 @@ function ownBike(overrides: Partial<OwnerBikeDetail> = {}): OwnerBikeDetail {
     pricePerMonth: null,
     helmetCount: null,
     deliveryCharge: null,
+    modelId: null,
     ...completeBike,
     ...overrides,
   } as OwnerBikeDetail;
 }
 
-describe("publish rule (ADR-116)", () => {
-  it("names every missing field, and counts distinct photos only", () => {
+describe("publish rule (ADR-116, ADR-120: no photos needed)", () => {
+  it("names every missing field, and needs no photo", () => {
     expect(missingForPublish(completeBike)).toEqual([]);
-    expect(missingForPublish({ ...completeBike, gallery: [], registrationNumber: "  " })).toEqual([
-      "photos",
-      "registrationNumber",
-    ]);
-    expect(missingForPublish({})).toEqual(["name", "brand", "categoryId", "city", "pricePerDay", "photos", "registrationNumber"]);
-    expect(photoCount({ imageUrl: "a", gallery: ["a", "b", "", "b"] })).toBe(2);
+    expect(missingForPublish({ ...completeBike, imageUrl: "", registrationNumber: "  " } as never)).toEqual(["registrationNumber"]);
+    expect(missingForPublish({})).toEqual(["name", "brand", "categoryId", "city", "pricePerDay", "registrationNumber"]);
   });
 });
 
@@ -286,7 +311,7 @@ describe("listing status (ADR-116)", () => {
     expect(await app.createBike("u", { ...bikeInput, listingStatus: "LIVE" })).toEqual({
       ok: false,
       reason: "LISTING_INCOMPLETE",
-      missing: ["photos", "registrationNumber"],
+      missing: ["registrationNumber"],
     });
     expect(ports.fleetBikes.create).not.toHaveBeenCalled();
 
@@ -306,15 +331,15 @@ describe("listing status (ADR-116)", () => {
   });
 
   it("publishing a draft needs the required fields; resuming a paused bike does not", async () => {
-    const draft = ownBike({ listingStatus: "DRAFT", gallery: [] });
+    const draft = ownBike({ listingStatus: "DRAFT", registrationNumber: null });
     const ports = makePorts();
     (ports.fleetBikes.findOwn as ReturnType<typeof vi.fn>).mockResolvedValue(draft);
     const app = createFleetApplication(ports);
-    expect(await app.setListingStatus("u", "b1", "LIVE")).toEqual({ ok: false, reason: "LISTING_INCOMPLETE", missing: ["photos"] });
+    expect(await app.setListingStatus("u", "b1", "LIVE")).toEqual({ ok: false, reason: "LISTING_INCOMPLETE", missing: ["registrationNumber"] });
     expect(ports.fleetBikes.setListingStatus).not.toHaveBeenCalled();
 
-    // An older bike with one photo and no registration number can still be paused and resumed.
-    const legacyPaused = ownBike({ listingStatus: "PAUSED", gallery: [], registrationNumber: null });
+    // An older bike with no registration number can still be paused and resumed.
+    const legacyPaused = ownBike({ listingStatus: "PAUSED", registrationNumber: null });
     (ports.fleetBikes.findOwn as ReturnType<typeof vi.fn>).mockResolvedValue(legacyPaused);
     const resumed = await app.setListingStatus("u", "b1", "LIVE");
     expect(resumed.ok).toBe(true);
@@ -323,7 +348,7 @@ describe("listing status (ADR-116)", () => {
 
   it("a draft can't be paused, so DRAFT → PAUSED → LIVE can't skip the publish check", async () => {
     const ports = makePorts();
-    (ports.fleetBikes.findOwn as ReturnType<typeof vi.fn>).mockResolvedValue(ownBike({ listingStatus: "DRAFT", gallery: [] }));
+    (ports.fleetBikes.findOwn as ReturnType<typeof vi.fn>).mockResolvedValue(ownBike({ listingStatus: "DRAFT", registrationNumber: null }));
     const app = createFleetApplication(ports);
     expect(await app.setListingStatus("u", "b1", "PAUSED")).toEqual({ ok: false, reason: "INVALID_STATUS_CHANGE" });
     expect(ports.fleetBikes.setListingStatus).not.toHaveBeenCalled();
@@ -508,5 +533,126 @@ describe("booking respects the owner's rental length (ADR-116)", () => {
 
     (ports.bookings.createIfAvailable as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ id: "bk" });
     expect((await app.create("u", input("2027-01-10T00:00:00Z", "2027-01-13T00:00:00Z"))).ok).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// ADR-120 — the shared bike model list
+// ---------------------------------------------------------------------------------------------
+
+describe("bike model list (ADR-120)", () => {
+  const activa: BikeModelDTO = {
+    id: "bm-activa",
+    brand: "Honda",
+    name: "Activa 6G",
+    category: "SCOOTER",
+    engineCc: 110,
+    fuelType: "PETROL",
+    transmission: "GEARLESS",
+    imageUrl: null,
+    isActive: true,
+  };
+  const catalogPorts = (model: BikeModelDTO | null = activa) => {
+    const ports = makePorts();
+    (ports.bikeModels.find as ReturnType<typeof vi.fn>).mockResolvedValue(model);
+    return ports;
+  };
+  const listing = { city: "Jaipur", pricePerDay: 400, registrationNumber: "RJ14 AB 1234" };
+
+  it("picking a model fills make, name, category and specs, with no photo", async () => {
+    const ports = catalogPorts();
+    const result = await createFleetApplication(ports, () => "s").createBike("u", { ...listing, modelId: "bm-activa", listingStatus: "LIVE" });
+    expect(result.ok).toBe(true);
+    expect(ports.bikeModels.categoryIdFor).toHaveBeenCalledWith("SCOOTER");
+    expect(ports.fleetBikes.create).toHaveBeenCalledWith("u", "s", {
+      ...listing,
+      modelId: "bm-activa",
+      brand: "Honda",
+      name: "Activa 6G",
+      categoryId: "cat-scooter",
+      engineCc: 110,
+      fuelType: "PETROL",
+      transmission: "GEARLESS",
+      imageUrl: "",
+      listingStatus: "LIVE",
+    });
+  });
+
+  it("keeps specs the owner typed over the model's", async () => {
+    const ports = catalogPorts();
+    await createFleetApplication(ports, () => "s").createBike("u", { ...listing, modelId: "bm-activa", engineCc: 125 });
+    expect(ports.fleetBikes.create).toHaveBeenCalledWith("u", "s", expect.objectContaining({ engineCc: 125, fuelType: "PETROL" }));
+  });
+
+  it("'Other' keeps the typed make, model and category; nothing typed and no model is MODEL_REQUIRED", async () => {
+    const ports = catalogPorts();
+    const app = createFleetApplication(ports, () => "s");
+    await app.createBike("u", { ...listing, modelId: null, brand: " Kinetic ", name: " Luna ", categoryId: "cat-1" });
+    expect(ports.bikeModels.find).not.toHaveBeenCalled();
+    expect(ports.fleetBikes.create).toHaveBeenLastCalledWith("u", "s", expect.objectContaining({ brand: "Kinetic", name: "Luna", categoryId: "cat-1", modelId: null }));
+    expect(await app.createBike("u", { ...listing })).toEqual({ ok: false, reason: "MODEL_REQUIRED" });
+    expect(await app.createBike("u", { ...listing, brand: "Kinetic", name: "Luna" })).toEqual({ ok: false, reason: "MODEL_REQUIRED" });
+  });
+
+  it("refuses an unknown model, a model switched off, or one whose category row is missing", async () => {
+    expect(await createFleetApplication(catalogPorts(null)).createBike("u", { ...listing, modelId: "nope" })).toEqual({
+      ok: false,
+      reason: "MODEL_NOT_FOUND",
+    });
+    expect(await createFleetApplication(catalogPorts({ ...activa, isActive: false })).createBike("u", { ...listing, modelId: "bm-activa" })).toEqual({
+      ok: false,
+      reason: "MODEL_NOT_FOUND",
+    });
+    const noCategory = catalogPorts();
+    (noCategory.bikeModels.categoryIdFor as ReturnType<typeof vi.fn>).mockResolvedValue(null);
+    expect(await createFleetApplication(noCategory).createBike("u", { ...listing, modelId: "bm-activa" })).toEqual({
+      ok: false,
+      reason: "MODEL_NOT_FOUND",
+    });
+  });
+
+  it("a bike can keep a model that was later switched off, but can't move to one", async () => {
+    const ports = catalogPorts({ ...activa, isActive: false });
+    const bike = ownBike({ modelId: "bm-activa" });
+    (ports.fleetBikes.findOwn as ReturnType<typeof vi.fn>).mockResolvedValue(bike);
+    (ports.fleetBikes.updateOwn as ReturnType<typeof vi.fn>).mockResolvedValue(bike);
+    const app = createFleetApplication(ports);
+    expect((await app.updateOwnBike("u", "b1", { modelId: "bm-activa", pricePerDay: 450 })).ok).toBe(true);
+    expect(ports.fleetBikes.updateOwn).toHaveBeenCalledWith("b1", "u", expect.objectContaining({ modelId: "bm-activa", pricePerDay: 450 }));
+
+    (ports.fleetBikes.findOwn as ReturnType<typeof vi.fn>).mockResolvedValue(ownBike({ modelId: null }));
+    expect(await app.updateOwnBike("u", "b1", { modelId: "bm-activa" })).toEqual({ ok: false, reason: "MODEL_NOT_FOUND" });
+  });
+
+  it("admins list all, add (trimmed, duplicates refused) and edit models", async () => {
+    const ports = makePorts();
+    const app = createFleetApplication(ports);
+    await app.listBikeModels(true);
+    expect(ports.bikeModels.list).toHaveBeenCalledWith(true);
+
+    expect(await app.addBikeModel({ brand: " Honda ", name: " Activa 6G ", category: "SCOOTER" })).toEqual({ ok: false, reason: "DUPLICATE" });
+    expect(ports.bikeModels.create).toHaveBeenCalledWith({ brand: "Honda", name: "Activa 6G", category: "SCOOTER" });
+    (ports.bikeModels.create as ReturnType<typeof vi.fn>).mockResolvedValueOnce(activa);
+    expect(await app.addBikeModel({ brand: "Honda", name: "Activa 6G", category: "SCOOTER" })).toEqual({ ok: true, model: activa });
+
+    expect(await app.updateBikeModel("x", { isActive: false })).toEqual({ ok: false, reason: "NOT_FOUND" });
+    (ports.bikeModels.update as ReturnType<typeof vi.fn>).mockResolvedValueOnce("DUPLICATE");
+    expect(await app.updateBikeModel("bm-activa", { name: "Dio" })).toEqual({ ok: false, reason: "DUPLICATE" });
+    (ports.bikeModels.update as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ ...activa, isActive: false });
+    expect(await app.updateBikeModel("bm-activa", { isActive: false })).toEqual({ ok: true, model: { ...activa, isActive: false } });
+  });
+
+  it("stores the model's one common photo, and an empty link as no photo", async () => {
+    const ports = makePorts();
+    const app = createFleetApplication(ports);
+    const photo = "https://res.cloudinary.com/demo/image/upload/activa.jpg";
+    (ports.bikeModels.update as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ ...activa, imageUrl: photo });
+    expect(await app.updateBikeModel("bm-activa", { imageUrl: photo })).toEqual({ ok: true, model: { ...activa, imageUrl: photo } });
+    expect(ports.bikeModels.update).toHaveBeenLastCalledWith("bm-activa", { imageUrl: photo });
+
+    await app.updateBikeModel("bm-activa", { imageUrl: "" });
+    expect(ports.bikeModels.update).toHaveBeenLastCalledWith("bm-activa", { imageUrl: null });
+    await app.addBikeModel({ brand: "Honda", name: "Dio", category: "SCOOTER", imageUrl: photo });
+    expect(ports.bikeModels.create).toHaveBeenLastCalledWith({ brand: "Honda", name: "Dio", category: "SCOOTER", imageUrl: photo });
   });
 });

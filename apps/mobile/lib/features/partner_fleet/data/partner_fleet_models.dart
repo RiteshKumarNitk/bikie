@@ -22,31 +22,68 @@ enum ListingStatus {
       ListingStatus.values.firstWhere((s) => s.wire == v, orElse: () => ListingStatus.live);
 }
 
-/// ADR-116 — the minimum photos (main + gallery, distinct) a bike needs before it can be published.
-const minPublishPhotos = 4;
-
 /// Mirrors the server's `missingForPublish` (listing-rules.ts) so the form can show what's left
-/// before the Publish button is tapped. The server still checks on its own.
+/// before the Publish button is tapped. The server still checks on its own. ADR-120: no photos are
+/// needed, and a bike picked from the shared model list ([modelId]) has its make, model and
+/// category filled in by the server.
 List<String> missingForPublish({
+  required String? modelId,
   required String name,
   required String brand,
   required String? categoryId,
   required String city,
   required double? pricePerDay,
-  required String? imageUrl,
-  required List<String> gallery,
   required String? registrationNumber,
 }) {
-  final photos = {if (imageUrl != null && imageUrl.isNotEmpty) imageUrl, ...gallery.where((g) => g.isNotEmpty)};
+  final fromList = modelId != null;
   return [
-    if (name.trim().isEmpty) 'Bike name',
-    if (brand.trim().isEmpty) 'Brand',
-    if (categoryId == null || categoryId.isEmpty) 'Category',
+    if (!fromList && brand.trim().isEmpty) 'Company',
+    if (!fromList && name.trim().isEmpty) 'Model',
+    if (!fromList && (categoryId == null || categoryId.isEmpty)) 'Category',
     if (city.trim().isEmpty) 'City',
     if (pricePerDay == null || pricePerDay <= 0) 'Daily price',
-    if (photos.length < minPublishPhotos) 'At least $minPublishPhotos photos (${photos.length} added)',
     if (registrationNumber == null || registrationNumber.trim().isEmpty) 'Registration number',
   ];
+}
+
+/// ADR-120 — one make + model from the shared list every Service Provider picks from
+/// (`GET /api/bike-models`). [category] is the category type (SCOOTER, COMMUTER, …).
+/// [imageUrl] is the model's one common photo (an admin adds it), shown on every listing of the
+/// model; null means riders see the category icon.
+class BikeModelOption {
+  const BikeModelOption({
+    required this.id,
+    required this.brand,
+    required this.name,
+    required this.category,
+    this.engineCc,
+    this.fuelType,
+    this.transmission,
+    this.imageUrl,
+  });
+
+  final String id;
+  final String brand;
+  final String name;
+  final String category;
+  final int? engineCc;
+  final String? fuelType;
+  final String? transmission;
+  final String? imageUrl;
+
+  /// The category slug (`ROYAL_ENFIELD` → `royal-enfield`), for [bikeIconFor].
+  String get categorySlug => category.toLowerCase().replaceAll('_', '-');
+
+  factory BikeModelOption.fromJson(Map<String, dynamic> json) => BikeModelOption(
+        id: json['id'] as String,
+        brand: json['brand'] as String,
+        name: json['name'] as String,
+        category: json['category'] as String,
+        engineCc: _toIntOrNull(json['engineCc']),
+        fuelType: json['fuelType'] as String?,
+        transmission: json['transmission'] as String?,
+        imageUrl: (json['imageUrl'] as String?)?.trim().isEmpty ?? true ? null : (json['imageUrl'] as String).trim(),
+      );
 }
 
 /// Feature keys from `GET /api/partner/profile` → `features` (partner-features.ts on the server).
@@ -130,7 +167,8 @@ class FleetBikeInput {
     required this.categoryId,
     required this.city,
     required this.pricePerDay,
-    required this.imageUrl,
+    this.modelId,
+    this.imageUrl = '',
     this.gallery = const [],
     this.description,
     this.securityDeposit,
@@ -162,6 +200,12 @@ class FleetBikeInput {
   final String categoryId;
   final String city;
   final double pricePerDay;
+
+  /// ADR-120 — the make + model picked from the shared list; null means "Other" (typed in).
+  final String? modelId;
+
+  /// Photos of listings made before ADR-120. Read only: the form never sends them, so an edit
+  /// keeps whatever the bike already has.
   final String imageUrl;
   final List<String> gallery;
   final String? description;
@@ -202,6 +246,7 @@ class FleetBikeInput {
         categoryId: json['categoryId'] as String? ?? '',
         city: json['city'] as String? ?? '',
         pricePerDay: _toDouble(json['pricePerDay']),
+        modelId: json['modelId'] as String?,
         imageUrl: json['imageUrl'] as String? ?? '',
         gallery: (json['gallery'] as List?)?.map((e) => e.toString()).toList() ?? const [],
         description: json['description'] as String?,
@@ -230,14 +275,17 @@ class FleetBikeInput {
       );
 
   /// The request body. `listingStatus` is only sent when given here (Save draft / Publish).
+  /// ADR-120: with a [modelId] the server fills make, model and category from the shared list;
+  /// "Other" sends them as typed. Photos are never sent.
   Map<String, dynamic> toJson({ListingStatus? sendStatus}) => {
-        'name': name.trim(),
-        'brand': brand.trim(),
-        'categoryId': categoryId,
+        'modelId': modelId,
+        if (modelId == null) ...{
+          'name': name.trim(),
+          'brand': brand.trim(),
+          'categoryId': categoryId,
+        },
         'city': city.trim(),
         'pricePerDay': pricePerDay,
-        'imageUrl': imageUrl,
-        'gallery': gallery,
         'description': (description?.trim().isEmpty ?? true) ? null : description!.trim(),
         if (securityDeposit != null) 'securityDeposit': securityDeposit,
         'engineCc': engineCc,
@@ -361,6 +409,18 @@ class PartnerBooking {
     this.paymentStatus = 'UNPAID',
     this.securityDeposit,
     this.rentalDays,
+    this.licenceNumber,
+    this.handedOverAt,
+    this.returnedAt,
+    this.depositCollected,
+    this.depositReturned,
+    this.finalAmount,
+    this.handoverOdometerKm,
+    this.extraCharge,
+    this.extraChargeNote,
+    this.kmLimitPerDay,
+    this.extraKmRate,
+    this.lateChargePerHour,
   });
 
   final String id;
@@ -380,12 +440,31 @@ class PartnerBooking {
   final String paymentStatus;
   final double? securityDeposit;
   final int? rentalDays;
+  // --- ADR-119 (absent on older servers) ---
+  /// The licence number recorded at handover (only the shop and admins see it).
+  final String? licenceNumber;
+  final DateTime? handedOverAt;
+  final DateTime? returnedAt;
+  final double? depositCollected;
+  final double? depositReturned;
+  /// Rental + extra cost, set at return.
+  final double? finalAmount;
+  final int? handoverOdometerKm;
+  /// What the shop added at return (late, extra km, damage…) and what it was for.
+  final double? extraCharge;
+  final String? extraChargeNote;
+  /// The bike's rules the rider agreed to when booking (ADR-117 snapshot), shown on the return
+  /// form so the shop can work out any extra cost itself. Null when the shop set none.
+  final int? kmLimitPerDay;
+  final double? extraKmRate;
+  final double? lateChargePerHour;
 
   bool get isPaid => paymentStatus == 'PAID';
 
   factory PartnerBooking.fromJson(Map<String, dynamic> json) {
     final bike = json['bike'] as Map<String, dynamic>? ?? const {};
     final renter = json['renter'] as Map<String, dynamic>? ?? const {};
+    final rules = json['rules'] as Map<String, dynamic>? ?? const {};
     return PartnerBooking(
       id: json['id'] as String,
       status: json['status'] as String,
@@ -402,9 +481,82 @@ class PartnerBooking {
       paymentStatus: json['paymentStatus'] as String? ?? 'UNPAID',
       securityDeposit: _toDoubleOrNull(json['securityDeposit']),
       rentalDays: (json['rentalDays'] as num?)?.toInt(),
+      licenceNumber: json['licenceNumber'] as String?,
+      handedOverAt: json['handedOverAt'] == null ? null : DateTime.parse(json['handedOverAt'] as String).toLocal(),
+      returnedAt: json['returnedAt'] == null ? null : DateTime.parse(json['returnedAt'] as String).toLocal(),
+      depositCollected: _toDoubleOrNull(json['depositCollected']),
+      depositReturned: _toDoubleOrNull(json['depositReturned']),
+      finalAmount: _toDoubleOrNull(json['finalAmount']),
+      handoverOdometerKm: ((json['inspections'] as List?) ?? const [])
+          .cast<Map<String, dynamic>>()
+          .where((i) => i['kind'] == 'HANDOVER')
+          .map((i) => (i['odometerKm'] as num).toInt())
+          .firstOrNull,
+      extraCharge: _toDoubleOrNull(json['extraCharge']),
+      extraChargeNote: json['extraChargeNote'] as String?,
+      kmLimitPerDay: _toIntOrNull(rules['kmLimitPerDay']),
+      extraKmRate: _toDoubleOrNull(rules['extraKmRate']),
+      lateChargePerHour: _toDoubleOrNull(rules['lateChargePerHour']),
     );
   }
 }
+
+/// ADR-119 — what `POST /api/partner/bookings/:id/return` answers: the final bill.
+class ReturnResult {
+  const ReturnResult({required this.finalAmount, required this.depositReturned, this.extraCharge});
+
+  final double finalAmount;
+  final double depositReturned;
+  final double? extraCharge;
+
+  factory ReturnResult.fromJson(Map<String, dynamic> json) => ReturnResult(
+        finalAmount: _toDouble(json['finalAmount']),
+        depositReturned: _toDouble(json['depositReturned']),
+        extraCharge: _toDoubleOrNull(json['extraCharge']),
+      );
+}
+
+/// ADR-119 — `GET /api/partner/earnings?month=YYYY-MM`: one month of completed rides.
+class PartnerEarnings {
+  const PartnerEarnings({
+    required this.month,
+    required this.completedCount,
+    required this.rentalTotal,
+    required this.chargesTotal,
+    required this.total,
+    required this.unpaidTotal,
+    required this.byBike,
+  });
+
+  final String month;
+  final int completedCount;
+  final double rentalTotal;
+  final double chargesTotal;
+  final double total;
+  final double unpaidTotal;
+  final List<({String bikeId, String bikeName, int count, double total})> byBike;
+
+  factory PartnerEarnings.fromJson(Map<String, dynamic> json) => PartnerEarnings(
+        month: json['month'] as String,
+        completedCount: (json['completedCount'] as num).toInt(),
+        rentalTotal: _toDouble(json['rentalTotal']),
+        chargesTotal: _toDouble(json['chargesTotal']),
+        total: _toDouble(json['total']),
+        unpaidTotal: _toDouble(json['unpaidTotal']),
+        byBike: ((json['byBike'] as List?) ?? const [])
+            .cast<Map<String, dynamic>>()
+            .map((b) => (
+                  bikeId: b['bikeId'] as String,
+                  bikeName: b['bikeName'] as String? ?? '',
+                  count: (b['count'] as num).toInt(),
+                  total: _toDouble(b['total']),
+                ))
+            .toList(),
+      );
+}
+
+/// ADR-119 — "YYYY-MM" for a month, as the earnings API takes it.
+String apiMonth(DateTime d) => '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}';
 
 /// ADR-117 — the provider's five booking tabs, in order.
 enum PartnerBookingTab {
@@ -446,7 +598,8 @@ bool isReturnOverdue(PartnerBooking b, DateTime now) => b.status == 'ACTIVE' && 
 bool canMarkPaid(PartnerBooking b) => !b.isPaid && const {'CONFIRMED', 'ACTIVE', 'COMPLETED'}.contains(b.status);
 
 /// One owner action on a booking: the button label and the status it moves the booking to.
-/// Mirrors the server's booking-transitions.ts OWNER map exactly.
+/// Mirrors the server's booking-transitions.ts OWNER map exactly. ADR-119: ACTIVE and COMPLETED
+/// open the handover / return forms (pickup code, photos, readings) instead of a bare status change.
 class BookingAction {
   const BookingAction(this.label, this.targetStatus, {this.destructive = false});
 
@@ -464,7 +617,7 @@ List<BookingAction> ownerActionsFor(String status) => switch (status) {
           BookingAction('Hand over bike', 'ACTIVE'),
           BookingAction('Cancel', 'CANCELLED', destructive: true),
         ],
-      'ACTIVE' => const [BookingAction('Mark returned', 'COMPLETED')],
+      'ACTIVE' => const [BookingAction('Take back bike', 'COMPLETED')],
       _ => const [],
     };
 

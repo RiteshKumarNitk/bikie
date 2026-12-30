@@ -1,4 +1,14 @@
-import type { BookingCancelReason, BookingDTO, NotificationType, ReviewDTO, WishlistItemDTO } from "@bikie/types";
+import type {
+  AdminBookingDetailDTO,
+  BikeCategoryType,
+  BikeModelDTO,
+  BookingCancelReason,
+  BookingDTO,
+  FuelLevel,
+  NotificationType,
+  ReviewDTO,
+  WishlistItemDTO,
+} from "@bikie/types";
 import type { BookingRules } from "../domain/booking-window";
 
 export type BikeForBooking = {
@@ -40,6 +50,8 @@ export type CreateBookingData = {
   rulesSnapshot?: BookingRules;
   acceptBy?: Date | null;
   licenceConfirmedAt?: Date | null;
+  /** ADR-119 — the pickup code, when the booking is created CONFIRMED. */
+  pickupOtp?: string | null;
 };
 
 export interface BikeLookupPort {
@@ -128,8 +140,11 @@ export type PartnerBikeFields = {
   name: string;
   brand: string;
   categoryId: string;
+  /** ADR-120 — the catalog model, or null for a model the owner typed in ("Other"). */
+  modelId?: string | null;
   city: string;
   pricePerDay: number;
+  /** ADR-120 — "" for new listings: no photos, the apps show the category's icon. */
   imageUrl: string;
   gallery?: string[];
   description?: string | null;
@@ -173,6 +188,8 @@ export type OwnerBikeDetail = {
   brand: string;
   category: { name: string; slug: string };
   categoryId: string;
+  /** ADR-120 */
+  modelId: string | null;
   pricePerDay: number;
   city: string;
   imageUrl: string;
@@ -207,7 +224,12 @@ export type OwnerBikeDetail = {
   deliveryCharge: number | null;
 };
 
-export type PartnerBookingDTO = BookingDTO & { bikeId: string; renter: { id: string; name: string } };
+export type PartnerBookingDTO = BookingDTO & {
+  bikeId: string;
+  renter: { id: string; name: string };
+  /** ADR-119 — the licence number the shop recorded at handover (owner and admin only). */
+  licenceNumber: string | null;
+};
 
 export interface FleetPartnerLookupPort {
   findPartnerByUserId(userId: string): Promise<{ id: string; type: string } | null>;
@@ -282,11 +304,107 @@ export interface BookingStatusPort {
     pickupPassedAt?: Date;
     /** ADR-117 — recorded with a CANCELLED move. */
     cancel?: { reason: BookingCancelReason; note: string | null; at: Date };
+    /** ADR-119 — the pickup code issued with a move to CONFIRMED. */
+    pickupOtp?: string;
   }): Promise<boolean>;
   findForPartnerWithRenter(ownerId: string): Promise<PartnerBookingDTO[]>;
   /** ADR-117 */
   findNotice(bookingId: string): Promise<BookingNotice | null>;
   markPaid(bookingId: string, ownerId: string): Promise<boolean>;
+}
+
+// --- ADR-119 (rental Phase 3): handover and return ---
+
+/** What the owner's handover/return forms are checked against. */
+export type OwnerActionBooking = {
+  id: string;
+  status: string;
+  renterId: string;
+  bikeName: string;
+  startDate: Date;
+  endDate: Date;
+  totalPrice: number;
+  securityDeposit: number | null;
+  pickupOtp: string | null;
+  pickupOtpLockedUntil: Date | null;
+  depositCollected: number | null;
+  handoverOdometerKm: number | null;
+};
+
+/** The odometer and fuel the shop noted (no photos). */
+export type InspectionWrite = {
+  odometerKm: number;
+  fuelLevel: FuelLevel;
+  note: string | null;
+  createdById: string;
+};
+
+export type CompletedOwnerBooking = {
+  id: string;
+  rentalTotal: number;
+  finalAmount: number | null;
+  paid: boolean;
+  bikeId: string;
+  bikeName: string;
+};
+
+export interface BookingHandoverPort {
+  /** Gives a code to any of the rider's CONFIRMED bookings that has none; returns how many. */
+  ensurePickupOtps(userId: string, generate: () => string): Promise<number>;
+  findForOwnerAction(bookingId: string, ownerId: string): Promise<OwnerActionBooking | null>;
+  /** Uses up one code try (null when locked). See the repository for the exact rule. */
+  claimOtpAttempt(params: {
+    bookingId: string;
+    ownerId: string;
+    now: Date;
+    lockUntil: Date;
+    maxAttempts: number;
+  }): Promise<number | null>;
+  completeHandover(params: {
+    bookingId: string;
+    ownerId: string;
+    otp: string;
+    now: Date;
+    licenceNumber: string;
+    depositCollected: number;
+    inspection: InspectionWrite;
+  }): Promise<boolean>;
+  completeReturn(params: {
+    bookingId: string;
+    ownerId: string;
+    now: Date;
+    depositReturned: number;
+    extraCharge: number | null;
+    extraChargeNote: string | null;
+    finalAmount: number;
+    inspection: InspectionWrite;
+  }): Promise<boolean>;
+  findAdminDetail(bookingId: string): Promise<AdminBookingDetailDTO | null>;
+  findCompletedForOwnerBetween(ownerId: string, from: Date, to: Date): Promise<CompletedOwnerBooking[]>;
+}
+
+// --- ADR-120: the shared bike model list ---
+
+export type BikeModelWrite = {
+  brand: string;
+  name: string;
+  category: BikeCategoryType;
+  engineCc?: number | null;
+  fuelType?: string | null;
+  transmission?: string | null;
+  /** ADR-120 — the model's one common photo; null removes it. */
+  imageUrl?: string | null;
+  isActive?: boolean;
+};
+
+export interface BikeCatalogPort {
+  list(includeInactive: boolean): Promise<BikeModelDTO[]>;
+  find(id: string): Promise<BikeModelDTO | null>;
+  /** null when that make + model already exists. */
+  create(data: BikeModelWrite): Promise<BikeModelDTO | null>;
+  update(id: string, data: Partial<BikeModelWrite>): Promise<BikeModelDTO | "NOT_FOUND" | "DUPLICATE">;
+  /** The category row a bike of this catalog category points at (null if none exists). */
+  categoryIdFor(type: BikeCategoryType): Promise<string | null>;
 }
 
 export interface RentalsBookingsPorts {
@@ -302,4 +420,8 @@ export interface RentalsBookingsPorts {
   privateFiles: PrivateFileStoragePort;
   bookingTasks: BookingTasksPort;
   notifier: BookingNotifierPort;
+  /** ADR-119 */
+  handovers: BookingHandoverPort;
+  /** ADR-120 */
+  bikeModels: BikeCatalogPort;
 }

@@ -14,6 +14,7 @@ import {
   priceFor,
   type BookingRules,
 } from "../domain/booking-window";
+import { generatePickupOtp } from "../domain/handover";
 import { isWithinRentalDays } from "../domain/listing-rules";
 import { initialBookingStatus } from "../domain/pricing";
 import type { BikeForBooking, BookingReminderKind, RentalsBookingsPorts } from "../ports";
@@ -67,7 +68,12 @@ export function createBookingApplication(ports: RentalsBookingsPorts) {
   const tell = createBookingTeller(ports);
 
   return {
-    getForUser(userId: string, status?: string) {
+    /** ADR-119: a CONFIRMED booking without a pickup code (an admin confirmed it by hand) gets
+     * one the moment its rider looks, so the rider always has a code to show at the shop. */
+    async getForUser(userId: string, status?: string) {
+      await ports.handovers
+        .ensurePickupOtps(userId, generatePickupOtp)
+        .catch((err) => console.error(`PICKUP_OTP_ENSURE_FAILED userId=${userId} error=${String(err).slice(0, 200)}`));
       return ports.bookings.findByUser(userId, status);
     },
 
@@ -160,6 +166,8 @@ export function createBookingApplication(ports: RentalsBookingsPorts) {
         rulesSnapshot: bike.rules ?? NO_RULES,
         acceptBy,
         licenceConfirmedAt: input.licenceConfirmed ? now : null,
+        // ADR-119: an instant booking is CONFIRMED straight away, so it gets its pickup code now.
+        pickupOtp: status === "CONFIRMED" ? generatePickupOtp() : null,
       });
       if (!booking) return { ok: false, reason: "BIKE_UNAVAILABLE" };
 

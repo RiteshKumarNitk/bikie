@@ -44,7 +44,7 @@ class WishlistScreen extends ConsumerWidget {
                     onTap: () => context.pushGuarded('/bikes/${item.bike.slug}'),
                     leading: ClipRRect(
                       borderRadius: BorderRadius.circular(8),
-                      child: AppNetworkImage(item.bike.imageUrl, width: 56, height: 56, fit: BoxFit.cover),
+                      child: AppNetworkImage(item.bike.imageUrl, width: 56, height: 56, fit: BoxFit.cover, fallbackIcon: Icons.two_wheeler),
                     ),
                     title: Text(item.bike.name),
                     subtitle: Text('${item.bike.brand} · ₹${item.bike.pricePerDay.toStringAsFixed(0)}/day'),

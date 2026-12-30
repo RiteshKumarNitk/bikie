@@ -5,6 +5,8 @@ import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/network/api_exception.dart';
+import '../../../core/router/guarded_navigation.dart';
+import '../../../core/widgets/app_network_image.dart';
 import '../../../core/widgets/app_toast.dart';
 import '../../../core/widgets/async_value_view.dart';
 import '../../../core/widgets/empty_state.dart';
@@ -120,7 +122,7 @@ class _BookingCard extends ConsumerWidget {
           children: [
             ClipRRect(
               borderRadius: BorderRadius.circular(12),
-              child: Image.network(booking.bike.imageUrl, width: 72, height: 72, fit: BoxFit.cover),
+              child: AppNetworkImage(booking.bike.imageUrl, width: 72, height: 72, fallbackIcon: Icons.two_wheeler),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -146,6 +148,18 @@ class _BookingCard extends ConsumerWidget {
                           : '${cancelReasonLabel(booking.cancelReason)}: "${booking.cancelNote}"',
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
+                  if (booking.status == 'CONFIRMED' && booking.pickupOtp != null) ...[
+                    const SizedBox(height: 6),
+                    BookingPickupCodeBlock(code: booking.pickupOtp!),
+                  ],
+                  if (booking.status == 'ACTIVE') ...[
+                    const SizedBox(height: 6),
+                    BookingOnRideBlock(endDate: booking.endDate),
+                  ],
+                  if (booking.status == 'COMPLETED' && booking.finalAmount != null) ...[
+                    const SizedBox(height: 6),
+                    BookingBillBlock(booking: booking),
+                  ],
                   if (booking.shop != null) ...[
                     const SizedBox(height: 6),
                     BookingShopBlock(shop: booking.shop!),
@@ -153,27 +167,35 @@ class _BookingCard extends ConsumerWidget {
                   const SizedBox(height: 8),
                   Row(
                     children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: (_statusColors[booking.status] ?? Colors.grey).withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          riderBookingStatusLabel(booking.status),
-                          style: TextStyle(
-                            color: _statusColors[booking.status] ?? Colors.grey,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 11,
+                      // Flexible so a long label or a large system font size can't push the price off the card.
+                      Flexible(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: (_statusColors[booking.status] ?? Colors.grey).withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            riderBookingStatusLabel(booking.status),
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: _statusColors[booking.status] ?? Colors.grey,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 11,
+                            ),
                           ),
                         ),
                       ),
+                      const SizedBox(width: 8),
                       const Spacer(),
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
-                          Text('₹${booking.totalPrice.toStringAsFixed(0)}', style: Theme.of(context).textTheme.titleSmall),
-                          if ((booking.securityDeposit ?? 0) > 0)
+                          Text(
+                            '₹${(booking.finalAmount ?? booking.totalPrice).toStringAsFixed(0)}',
+                            style: Theme.of(context).textTheme.titleSmall,
+                          ),
+                          if (booking.status != 'COMPLETED' && (booking.securityDeposit ?? 0) > 0)
                             Text(
                               '+ ₹${booking.securityDeposit!.toStringAsFixed(0)} deposit',
                               style: Theme.of(context).textTheme.bodySmall,
@@ -194,12 +216,9 @@ class _BookingCard extends ConsumerWidget {
                   ],
                   if (canReview) ...[
                     const SizedBox(height: 8),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: OutlinedButton(
-                        onPressed: () => showCreateReviewSheet(context, booking),
-                        child: const Text('Leave a review'),
-                      ),
+                    OutlinedButton(
+                      onPressed: () => showCreateReviewSheet(context, booking),
+                      child: const Text('Leave a review'),
                     ),
                   ],
                 ],
@@ -207,6 +226,123 @@ class _BookingCard extends ConsumerWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// ADR-119 — the code the rider tells the shop at pickup. The shop can't hand the bike over without it.
+class BookingPickupCodeBlock extends StatelessWidget {
+  const BookingPickupCodeBlock({super.key, required this.code});
+
+  final String code;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      key: const Key('booking-pickup-otp'),
+      width: double.infinity,
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.primary.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Pickup code', style: theme.textTheme.labelMedium),
+          Text(
+            code,
+            style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold, letterSpacing: 8),
+          ),
+          Text(
+            'Tell the shop this code only when you get the bike.',
+            style: theme.textTheme.bodySmall,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// ADR-119 — during the ride: when it's due back, and SOS one tap away.
+class BookingOnRideBlock extends StatelessWidget {
+  const BookingOnRideBlock({super.key, required this.endDate});
+
+  final String endDate;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      key: const Key('booking-on-ride'),
+      width: double.infinity,
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: Colors.green.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Return by ${_when.format(DateTime.parse(endDate).toLocal())}',
+            style: theme.textTheme.labelLarge,
+          ),
+          Text(
+            'Late returns may be charged by the hour.',
+            style: theme.textTheme.bodySmall,
+          ),
+          TextButton.icon(
+            key: const Key('booking-ride-sos'),
+            onPressed: () => context.pushGuarded('/sos'),
+            style: TextButton.styleFrom(foregroundColor: theme.colorScheme.error),
+            icon: const Icon(Icons.sos_outlined, size: 18),
+            label: const Text('SOS'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// ADR-119 — the final bill once the bike is back: rental, any extra cost, deposit returned.
+class BookingBillBlock extends StatelessWidget {
+  const BookingBillBlock({super.key, required this.booking});
+
+  final BookingModel booking;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    String rupees(num n) => '₹${n.toStringAsFixed(n == n.roundToDouble() ? 0 : 2)}';
+    Widget line(String label, String value, {bool bold = false}) => Row(
+          children: [
+            Expanded(child: Text(label, style: bold ? theme.textTheme.labelLarge : theme.textTheme.bodySmall)),
+            Text(value, style: bold ? theme.textTheme.labelLarge : theme.textTheme.bodySmall),
+          ],
+        );
+    return Container(
+      key: const Key('booking-bill'),
+      width: double.infinity,
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          line('Rental', rupees(booking.totalPrice)),
+          if ((booking.extraCharge ?? 0) > 0)
+            line(
+              booking.extraChargeNote == null ? 'Extra' : 'Extra (${booking.extraChargeNote})',
+              rupees(booking.extraCharge!),
+            ),
+          line('Final bill', rupees(booking.finalAmount!), bold: true),
+          if (booking.depositReturned != null) line('Deposit returned', rupees(booking.depositReturned!)),
+        ],
       ),
     );
   }

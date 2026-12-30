@@ -1,22 +1,24 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:image_picker/image_picker.dart';
 
 import '../../../core/network/api_exception.dart';
 import '../../../core/widgets/app_network_image.dart';
 import '../../../core/widgets/app_toast.dart';
+import '../../bikes/data/category_model.dart';
 import '../../bikes/domain/bike_providers.dart';
+import '../../bikes/presentation/widgets/bike_icon.dart';
 import '../data/partner_fleet_models.dart';
 import '../data/partner_fleet_repository.dart';
+import '../domain/partner_fleet_providers.dart';
 
 /// Add a new bike (`bikeId == null`) or edit one of the provider's own bikes, in four steps
-/// (ADR-116): basics → photos & details → rules → review. A new bike or a draft can be saved as a
-/// draft at any step once the basics are filled; Publish needs everything riders rely on.
-/// Pops `true` after a successful save so the list can refresh.
+/// (ADR-116): bike → details → rules → review. ADR-120: the bike is picked from the shared
+/// company + model list (or typed in under "Other"); the provider uploads no photos — riders see
+/// the model's one common photo (set by BIKIE) or the category icon. A new bike or a
+/// draft can be saved as a draft at any step once the basics are filled; Publish needs everything
+/// riders rely on. Pops `true` after a successful save so the list can refresh.
 class FleetBikeFormScreen extends ConsumerStatefulWidget {
   const FleetBikeFormScreen({super.key, this.bikeId});
 
@@ -26,7 +28,10 @@ class FleetBikeFormScreen extends ConsumerStatefulWidget {
   ConsumerState<FleetBikeFormScreen> createState() => _FleetBikeFormScreenState();
 }
 
-const _stepTitles = ['Basics', 'Photos & details', 'Rules', 'Review'];
+const _stepTitles = ['Bike', 'Details', 'Rules', 'Review'];
+
+/// The "Other" entry in the company and model pickers.
+const _kOther = '__other__';
 const _fuelTypes = {'PETROL': 'Petrol', 'ELECTRIC': 'Electric', 'DIESEL': 'Diesel', 'CNG': 'CNG'};
 const _transmissions = {'GEARED': 'Geared', 'GEARLESS': 'Gearless (scooter)'};
 
@@ -52,8 +57,16 @@ class _FleetBikeFormScreenState extends ConsumerState<FleetBikeFormScreen> {
   final _deliveryCharge = TextEditingController();
 
   String? _categoryId;
-  String? _imageUrl;
-  final List<String> _gallery = [];
+
+  /// ADR-120 — the company picked from the list, or [_kOther] to type one in.
+  String? _brandPick;
+
+  /// The catalog model picked (null with "Other" or before picking).
+  String? _modelId;
+
+  /// The company is from the list but its model isn't: the model name is typed in.
+  bool _otherModel = false;
+
   bool _hasAbs = false;
   bool _instantBooking = true;
   bool _helmetIncluded = true;
@@ -67,7 +80,6 @@ class _FleetBikeFormScreenState extends ConsumerState<FleetBikeFormScreen> {
 
   int _step = 0;
   bool _loading = false;
-  bool _uploading = false;
   bool _saving = false;
   String? _error;
 
@@ -114,10 +126,10 @@ class _FleetBikeFormScreenState extends ConsumerState<FleetBikeFormScreen> {
         _helmetCount.text = bike.helmetCount?.toString() ?? '';
         _deliveryCharge.text = num0(bike.deliveryCharge);
         _categoryId = bike.categoryId;
-        _imageUrl = bike.imageUrl;
-        _gallery
-          ..clear()
-          ..addAll(bike.gallery);
+        // A bike listed from the model list reopens on that model; anything older or typed in
+        // opens under "Other" with its name, company and category as saved.
+        _modelId = bike.modelId;
+        _brandPick = bike.modelId != null ? bike.brand : _kOther;
         _hasAbs = bike.hasAbs;
         _instantBooking = bike.instantBooking;
         _helmetIncluded = bike.helmetIncluded;
@@ -142,53 +154,48 @@ class _FleetBikeFormScreenState extends ConsumerState<FleetBikeFormScreen> {
     super.dispose();
   }
 
-  Future<void> _pickMainPhoto() async {
-    final picked = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 85);
-    if (picked == null) return;
+  /// Typed-in make/model/category ("Other") instead of a model from the list.
+  bool get _isOther => _brandPick == _kOther || _otherModel;
+
+  void _pickBrand(String? brand) {
     setState(() {
-      _uploading = true;
-      _error = null;
+      _brandPick = brand;
+      _modelId = null;
+      _otherModel = false;
+      _brand.text = brand == null || brand == _kOther ? '' : brand;
+      _name.clear();
     });
-    try {
-      final url = await ref.read(partnerFleetRepositoryProvider).uploadPhoto(File(picked.path));
-      if (mounted) setState(() => _imageUrl = url);
-    } on ApiException catch (e) {
-      if (mounted) setState(() => _error = "Couldn't upload that photo: ${e.message}");
-    } finally {
-      if (mounted) setState(() => _uploading = false);
-    }
   }
 
-  Future<void> _pickGallery() async {
-    final remaining = 8 - _gallery.length;
-    if (remaining <= 0) return;
-    final picked = await ImagePicker().pickMultiImage(imageQuality: 85, limit: remaining);
-    if (picked.isEmpty) return;
+  void _pickModel(String? id, List<BikeModelOption> models, List<CategoryModel> categories) {
     setState(() {
-      _uploading = true;
-      _error = null;
-    });
-    try {
-      final repo = ref.read(partnerFleetRepositoryProvider);
-      for (final image in picked) {
-        final url = await repo.uploadPhoto(File(image.path));
-        if (mounted) setState(() => _gallery.add(url));
+      if (id == _kOther) {
+        _modelId = null;
+        _otherModel = true;
+        _name.clear();
+        return;
       }
-    } on ApiException catch (e) {
-      if (mounted) setState(() => _error = "Couldn't upload photos: ${e.message}");
-    } finally {
-      if (mounted) setState(() => _uploading = false);
-    }
+      final model = models.where((m) => m.id == id).firstOrNull;
+      _otherModel = false;
+      _modelId = model?.id;
+      if (model == null) return;
+      _brand.text = model.brand;
+      _name.text = model.name;
+      _categoryId = categories.where((c) => c.type == model.category).firstOrNull?.id ?? _categoryId;
+      // Specs start from the model; anything the owner already typed stays.
+      if (_engineCc.text.isEmpty && model.engineCc != null) _engineCc.text = '${model.engineCc}';
+      if (_fuelType == null && _fuelTypes.containsKey(model.fuelType)) _fuelType = model.fuelType;
+      if (_transmission == null && _transmissions.containsKey(model.transmission)) _transmission = model.transmission;
+    });
   }
 
   List<String> get _missingForPublish => missingForPublish(
+        modelId: _isOther ? null : _modelId,
         name: _name.text,
         brand: _brand.text,
         categoryId: _categoryId,
         city: _city.text,
         pricePerDay: double.tryParse(_price.text),
-        imageUrl: _imageUrl,
-        gallery: _gallery,
         registrationNumber: _registration.text,
       );
 
@@ -207,13 +214,12 @@ class _FleetBikeFormScreenState extends ConsumerState<FleetBikeFormScreen> {
   }
 
   FleetBikeInput _buildInput() => FleetBikeInput(
+        modelId: _isOther ? null : _modelId,
         name: _name.text,
-        brand: _brand.text,
-        categoryId: _categoryId!,
+        brand: _brandPick != null && _brandPick != _kOther ? _brandPick! : _brand.text,
+        categoryId: _categoryId ?? '',
         city: _city.text,
         pricePerDay: double.parse(_price.text),
-        imageUrl: _imageUrl!,
-        gallery: List.of(_gallery),
         description: _description.text,
         securityDeposit: double.tryParse(_deposit.text),
         engineCc: int.tryParse(_engineCc.text),
@@ -241,13 +247,6 @@ class _FleetBikeFormScreenState extends ConsumerState<FleetBikeFormScreen> {
   /// already out (its status isn't touched).
   Future<void> _save(ListingStatus? status) async {
     if (!_validateAll()) return;
-    if (_imageUrl == null) {
-      setState(() {
-        _step = 0;
-        _error = 'Add a main photo of the bike.';
-      });
-      return;
-    }
     if (status == ListingStatus.live && _missingForPublish.isNotEmpty) {
       setState(() {
         _step = 3;
@@ -285,10 +284,6 @@ class _FleetBikeFormScreenState extends ConsumerState<FleetBikeFormScreen> {
   void _next() {
     final state = _formKeys.elementAtOrNull(_step)?.currentState;
     if (state != null && !state.validate()) return;
-    if (_step == 0 && _imageUrl == null) {
-      setState(() => _error = 'Add a main photo of the bike.');
-      return;
-    }
     setState(() {
       _error = null;
       _step = (_step + 1).clamp(0, _stepTitles.length - 1);
@@ -333,7 +328,7 @@ class _FleetBikeFormScreenState extends ConsumerState<FleetBikeFormScreen> {
 
   Widget _bottomBar(BuildContext context) {
     final theme = Theme.of(context);
-    final busy = _saving || _uploading;
+    final busy = _saving;
     final last = _step == _stepTitles.length - 1;
     return SafeArea(
       top: false,
@@ -396,68 +391,29 @@ class _FleetBikeFormScreenState extends ConsumerState<FleetBikeFormScreen> {
   Widget _basicsStep(BuildContext context) {
     final theme = Theme.of(context);
     final categoriesAsync = ref.watch(categoriesProvider);
+    final modelsAsync = ref.watch(bikeModelsProvider);
     final digitsOnly = [FilteringTextInputFormatter.digitsOnly];
     return Form(
       key: _formKeys[0],
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
         children: [
-          Text('Main photo *', style: theme.textTheme.titleSmall),
-          const SizedBox(height: 8),
-          InkWell(
-            onTap: _uploading ? null : _pickMainPhoto,
-            borderRadius: BorderRadius.circular(12),
-            child: Container(
-              height: 180,
-              clipBehavior: Clip.antiAlias,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: theme.colorScheme.outlineVariant),
-              ),
-              child: _imageUrl != null
-                  ? AppNetworkImage(_imageUrl, width: double.infinity, height: 180)
-                  : Center(
-                      child: _uploading
-                          ? const CircularProgressIndicator()
-                          : const Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(Icons.add_a_photo_outlined, size: 32),
-                                SizedBox(height: 6),
-                                Text('Tap to add a photo'),
-                              ],
-                            ),
-                    ),
-            ),
-          ),
-          const SizedBox(height: 20),
-          TextFormField(
-            controller: _name,
-            decoration: const InputDecoration(labelText: 'Bike name *', hintText: 'e.g. Royal Enfield Classic 350'),
-            validator: _required,
-          ),
-          const SizedBox(height: 12),
-          TextFormField(
-            controller: _brand,
-            decoration: const InputDecoration(labelText: 'Brand *'),
-            validator: _required,
-          ),
-          const SizedBox(height: 12),
-          categoriesAsync.when(
+          ...categoriesAsync.when(
             data: (cats) => cats.isEmpty
-                ? Text(
-                    'No bike categories are set up yet, so bikes can\'t be added right now. Please contact BIKIE support.',
-                    style: TextStyle(color: theme.colorScheme.error),
-                  )
-                : DropdownButtonFormField<String>(
-                    initialValue: cats.any((c) => c.id == _categoryId) ? _categoryId : null,
-                    decoration: const InputDecoration(labelText: 'Category *'),
-                    items: [for (final c in cats) DropdownMenuItem(value: c.id, child: Text(c.name))],
-                    onChanged: (v) => setState(() => _categoryId = v),
-                    validator: (v) => v == null ? 'Pick a category' : null,
+                ? [
+                    Text(
+                      'No bike categories are set up yet, so bikes can\'t be added right now. Please contact BIKIE support.',
+                      style: TextStyle(color: theme.colorScheme.error),
+                    ),
+                  ]
+                : modelsAsync.when(
+                    data: (models) => _bikePicker(theme, models, cats),
+                    loading: () => const [LinearProgressIndicator()],
+                    // Without the list the owner can still type the bike in.
+                    error: (_, _) => _bikePicker(theme, const [], cats),
                   ),
-            loading: () => const LinearProgressIndicator(),
-            error: (_, __) => const Text("Couldn't load categories. Pull back and try again."),
+            loading: () => const [LinearProgressIndicator()],
+            error: (_, _) => const [Text("Couldn't load categories. Pull back and try again.")],
           ),
           const SizedBox(height: 12),
           TextFormField(
@@ -493,55 +449,119 @@ class _FleetBikeFormScreenState extends ConsumerState<FleetBikeFormScreen> {
     );
   }
 
+  /// ADR-120 — company, then its model, from the shared list; "Other" in either opens typed
+  /// fields (and a category picker, since the server can't work it out).
+  List<Widget> _bikePicker(ThemeData theme, List<BikeModelOption> models, List<CategoryModel> cats) {
+    // A bike keeps a model BIKIE later took off the list: show it (and its company) anyway.
+    final keptModel = _modelId != null && !models.any((m) => m.id == _modelId);
+    final brands = {for (final m in models) m.brand, if (keptModel && _brandPick != null) _brandPick!}.toList()..sort();
+    final brandValue = _brandPick == _kOther || brands.contains(_brandPick) ? _brandPick : null;
+    final brandModels = [for (final m in models) if (m.brand == brandValue) m];
+    final modelValue = _otherModel ? _kOther : (keptModel || brandModels.any((m) => m.id == _modelId) ? _modelId : null);
+    final listBrand = brandValue != null && brandValue != _kOther;
+    return [
+      DropdownButtonFormField<String>(
+        key: const Key('fleet-form-brand'),
+        initialValue: brandValue,
+        isExpanded: true,
+        decoration: const InputDecoration(labelText: 'Company *'),
+        items: [
+          for (final b in brands) DropdownMenuItem(value: b, child: Text(b)),
+          const DropdownMenuItem(value: _kOther, child: Text('Other (not in the list)')),
+        ],
+        onChanged: _pickBrand,
+        validator: (v) => v == null ? 'Pick the company' : null,
+      ),
+      if (listBrand) ...[
+        const SizedBox(height: 12),
+        DropdownButtonFormField<String>(
+          // A new key per company resets the picked model when the company changes.
+          key: Key('fleet-form-model-$brandValue'),
+          initialValue: modelValue,
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: 'Model *'),
+          items: [
+            for (final m in brandModels) DropdownMenuItem(value: m.id, child: Text(m.name)),
+            if (keptModel) DropdownMenuItem(value: _modelId, child: Text(_name.text)),
+            const DropdownMenuItem(value: _kOther, child: Text('Other (not in the list)')),
+          ],
+          onChanged: (v) => _pickModel(v, models, cats),
+          validator: (v) => v == null ? 'Pick the model' : null,
+        ),
+        if (!_isOther && brandModels.any((m) => m.id == modelValue))
+          _modelPhotoPreview(theme, brandModels.firstWhere((m) => m.id == modelValue)),
+      ],
+      if (_isOther) ...[
+        if (_brandPick == _kOther) ...[
+          const SizedBox(height: 12),
+          TextFormField(
+            key: const Key('fleet-form-brand-text'),
+            controller: _brand,
+            decoration: const InputDecoration(labelText: 'Company name *'),
+            validator: _required,
+          ),
+        ],
+        const SizedBox(height: 12),
+        TextFormField(
+          key: const Key('fleet-form-model-text'),
+          controller: _name,
+          decoration: const InputDecoration(labelText: 'Model name *', hintText: 'e.g. Activa 6G'),
+          validator: _required,
+        ),
+        const SizedBox(height: 12),
+        DropdownButtonFormField<String>(
+          key: const Key('fleet-form-category'),
+          initialValue: cats.any((c) => c.id == _categoryId) ? _categoryId : null,
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: 'Category *'),
+          items: [for (final c in cats) DropdownMenuItem(value: c.id, child: Text(c.name))],
+          onChanged: (v) => setState(() => _categoryId = v),
+          validator: (v) => v == null ? 'Pick a category' : null,
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'BIKIE can add this model to the list later so others can pick it.',
+          style: theme.textTheme.bodySmall,
+        ),
+      ],
+    ];
+  }
+
+  /// What riders will see on the listing: the model's common photo, or its category icon.
+  Widget _modelPhotoPreview(ThemeData theme, BikeModelOption model) => Padding(
+        key: const Key('fleet-form-model-photo'),
+        padding: const EdgeInsets.only(top: 12),
+        child: Row(
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: AppNetworkImage(
+                model.imageUrl,
+                width: 64,
+                height: 48,
+                fit: BoxFit.cover,
+                fallbackIcon: bikeIconFor(model.categorySlug),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                'Riders see this ${model.imageUrl != null ? 'photo' : 'icon'} on your listing.',
+                style: theme.textTheme.bodySmall,
+              ),
+            ),
+          ],
+        ),
+      );
+
   Widget _detailsStep(BuildContext context) {
-    final theme = Theme.of(context);
     final digitsOnly = [FilteringTextInputFormatter.digitsOnly];
-    final photos = {if (_imageUrl != null) _imageUrl!, ..._gallery}.length;
     final thisYear = DateTime.now().year;
     return Form(
       key: _formKeys[1],
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
         children: [
-          Text('Photos ($photos of $minPublishPhotos needed to publish)', style: theme.textTheme.titleSmall),
-          const SizedBox(height: 4),
-          Text(
-            'Front, back, both sides and the odometer help riders trust the listing.',
-            style: theme.textTheme.bodySmall,
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final url in _gallery)
-                Stack(
-                  children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: AppNetworkImage(url, width: 72, height: 72),
-                    ),
-                    Positioned(
-                      right: 0,
-                      top: 0,
-                      child: InkWell(
-                        onTap: () => setState(() => _gallery.remove(url)),
-                        child: const CircleAvatar(radius: 10, child: Icon(Icons.close, size: 12)),
-                      ),
-                    ),
-                  ],
-                ),
-              if (_gallery.length < 8)
-                OutlinedButton.icon(
-                  onPressed: _uploading ? null : _pickGallery,
-                  icon: _uploading
-                      ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Icon(Icons.photo_library_outlined),
-                  label: Text('More photos (${_gallery.length}/8)'),
-                ),
-            ],
-          ),
-          const SizedBox(height: 20),
           TextFormField(
             controller: _registration,
             textCapitalization: TextCapitalization.characters,
@@ -583,6 +603,8 @@ class _FleetBikeFormScreenState extends ConsumerState<FleetBikeFormScreen> {
           ),
           const SizedBox(height: 12),
           DropdownButtonFormField<String>(
+            // Keyed on the value so a model picked on step 1 shows here.
+            key: ValueKey('fleet-form-fuel-$_fuelType'),
             initialValue: _fuelType,
             decoration: const InputDecoration(labelText: 'Fuel'),
             items: [for (final e in _fuelTypes.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
@@ -590,6 +612,7 @@ class _FleetBikeFormScreenState extends ConsumerState<FleetBikeFormScreen> {
           ),
           const SizedBox(height: 12),
           DropdownButtonFormField<String>(
+            key: ValueKey('fleet-form-gears-$_transmission'),
             initialValue: _transmission,
             decoration: const InputDecoration(labelText: 'Gear type'),
             items: [for (final e in _transmissions.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
@@ -793,7 +816,7 @@ class _FleetBikeFormScreenState extends ConsumerState<FleetBikeFormScreen> {
         ] else
           Text('Check your changes, then save.', style: theme.textTheme.titleMedium),
         const Divider(height: 32),
-        _summaryRow('Bike', '${_brand.text} ${_name.text}'.trim()),
+        _summaryRow('Bike', '${_brandPick != null && _brandPick != _kOther ? _brandPick : _brand.text} ${_name.text}'.trim()),
         _summaryRow('City', _city.text),
         _summaryRow('Price per day', _price.text.isEmpty ? '' : '₹${_price.text}'),
         _summaryRow('Deposit', _deposit.text.isEmpty ? '₹2000 (default)' : '₹${_deposit.text}'),

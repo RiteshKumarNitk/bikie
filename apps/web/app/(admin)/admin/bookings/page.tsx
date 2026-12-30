@@ -1,7 +1,9 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import type { AdminBookingDetailDTO } from "@bikie/types";
 import { useToast } from "@/components/ui/Toast";
+import { BookingDetailModal } from "@/components/admin/BookingDetailModal";
 
 interface AdminBooking {
   id: string;
@@ -23,7 +25,22 @@ export default function AdminBookingsPage() {
   const [editingBooking, setEditingBooking] = useState<AdminBooking | null>(null);
   const [newStatus, setNewStatus] = useState("");
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  // ADR-119 — the read-only booking detail (each open is audit-logged server-side).
+  const [detailOpen, setDetailOpen] = useState(false);
+  const [detail, setDetail] = useState<AdminBookingDetailDTO | null>(null);
   const toast = useToast();
+
+  async function openDetail(id: string) {
+    setDetail(null);
+    setDetailOpen(true);
+    const res = await fetch(`/api/admin/bookings/${id}`);
+    if (!res.ok) {
+      setDetailOpen(false);
+      toast.error("Unable to load this booking. Please try again.");
+      return;
+    }
+    setDetail((await res.json()).booking);
+  }
 
   useEffect(() => {
     fetch("/api/admin/bookings")
@@ -127,6 +144,13 @@ export default function AdminBookingsPage() {
                   <div className="flex gap-2">
                     <button
                       type="button"
+                      onClick={() => openDetail(booking.id)}
+                      className="rounded-lg border border-foreground/10 px-3 py-1 text-xs font-medium transition-colors hover:bg-foreground/5"
+                    >
+                      Details
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => { setEditingBooking(booking); setNewStatus(booking.status); }}
                       className="rounded-lg border border-foreground/10 px-3 py-1 text-xs font-medium transition-colors hover:bg-foreground/5"
                     >
@@ -177,6 +201,10 @@ export default function AdminBookingsPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {detailOpen && (
+        <BookingDetailModal booking={detail} loading={detail === null} onClose={() => setDetailOpen(false)} />
       )}
 
       {deletingId && (

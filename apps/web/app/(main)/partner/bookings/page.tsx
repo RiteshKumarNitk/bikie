@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Image from "next/image";
+import { BikeImage } from "@/components/shared/BikeImage";
 import type { BookingDTO } from "@bikie/types";
 import { getJsonOrFallback } from "@/lib/api";
 import { formatCurrency } from "@bikie/utils";
@@ -28,7 +28,7 @@ export default async function PartnerBookingsPage() {
           {bookings.map((booking) => (
             <div key={booking.id} className="flex items-center gap-4 rounded-3xl bg-card p-4">
               <div className="relative h-20 w-28 shrink-0 overflow-hidden rounded-xl">
-                <Image src={booking.bike.imageUrl} alt={booking.bike.name} fill className="object-cover" />
+                <BikeImage src={booking.bike.imageUrl} alt={booking.bike.name} iconClassName="text-3xl" />
               </div>
               <div className="min-w-0 flex-1">
                 <p className="font-medium">{booking.bike.name}</p>

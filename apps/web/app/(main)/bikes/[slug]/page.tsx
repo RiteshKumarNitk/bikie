@@ -39,7 +39,8 @@ function bikeJsonLd(bike: BikeDetailDTO) {
     "@type": "Product",
     name: bike.name,
     brand: { "@type": "Brand", name: bike.brand },
-    image: bike.gallery.length > 0 ? bike.gallery : [bike.imageUrl],
+    // ADR-120: new listings have no photos, so there may be no image at all.
+    image: bike.gallery.length > 0 ? bike.gallery : bike.imageUrl ? [bike.imageUrl] : undefined,
     description:
       bike.description ?? `Rent the ${bike.brand} ${bike.name} in ${bike.city}, from ${formatCurrency(bike.pricePerDay)}/day on BIKIE.`,
     ...(bike.ratingCount > 0
@@ -101,7 +102,11 @@ export default async function BikeDetailPage({ params }: { params: Promise<{ slu
       />
 
       <div className="mx-auto max-w-7xl px-6 pt-6">
-        <BikeGallery images={bike.gallery} alt={bike.name} />
+        <BikeGallery
+          images={bike.gallery.length > 0 ? bike.gallery : [bike.imageUrl]}
+          alt={bike.name}
+          categorySlug={bike.category.slug}
+        />
 
         <div className="mt-10 grid grid-cols-1 gap-10 lg:grid-cols-3">
           <div className="lg:col-span-2">

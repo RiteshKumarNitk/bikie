@@ -47,6 +47,8 @@ enum BikeCategory {
   TOURING
   LUXURY
   OFF_ROAD
+  /// ADR-120 — everyday motorcycles (Splendor, Shine, Pulsar 150…).
+  COMMUTER
 }
 
 enum PartnerType {
@@ -348,6 +350,8 @@ enum NotificationType {
   BOOKING_LATE_RETURN
   BIKE_HIDDEN
   BIKE_DOCUMENT_EXPIRING
+  BOOKING_STARTED
+  BOOKING_COMPLETED
 }
 
 // --- Better Auth core models ---
@@ -595,6 +599,9 @@ model Bike {
   brand             String
   categoryId        String
   category          Category     @relation(fields: [categoryId], references: [id])
+  /// ADR-120 — the catalog model this bike is; null for a model the owner typed in ("Other").
+  modelId           String?
+  model             BikeModel?   @relation(fields: [modelId], references: [id], onDelete: SetNull)
   destinationId     String?
   destination       Destination? @relation(fields: [destinationId], references: [id])
   ownerId           String?
@@ -672,6 +679,61 @@ model BikeDocument {
 
   @@unique([bikeId, type])
 }
+
+/// ADR-119 — fuel gauge at handover and return.
+enum FuelLevel {
+  EMPTY
+  QUARTER
+  HALF
+  THREE_QUARTERS
+  FULL
+}
+
+enum InspectionKind {
+  HANDOVER
+  RETURN
+}
+
+/// ADR-119 — the bike's odometer and fuel when handed over and when returned. No photos.
+model BookingInspection {
+  id          String         @id @default(cuid())
+  bookingId   String
+  booking     Booking        @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  kind        InspectionKind
+  odometerKm  Int
+  fuelLevel   FuelLevel
+  note        String?
+  createdById String
+  createdAt   DateTime       @default(now())
+
+  @@unique([bookingId, kind])
+}
+
+/// ADR-120 — the shared list of two-wheeler makes and models every Service Provider picks from.
+/// The model decides the bike's brand, name, category and specs; there are no photos. A provider
+/// whose model isn't listed types it in ("Other") and the bike has no `modelId`.
+model BikeModel {
+  id           String       @id @default(cuid())
+  brand        String
+  name         String
+  category     BikeCategory
+  engineCc     Int?
+  fuelType     String?
+  transmission String?
+  /// ADR-120 — the one common photo riders see on every listing of this model (an admin uploads
+  /// it once). null: listings show their category icon. A bike's own photo (listings from before
+  /// ADR-120) still wins.
+  imageUrl     String?
+  isActive     Boolean      @default(true)
+  sortOrder    Int          @default(0)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  bikes        Bike[]
+
+  @@unique([brand, name])
+  @@index([isActive])
+}
+
 
 /// ADR-116 — dates the owner closed for bookings (servicing, an offline customer). `startDate`
 /// inclusive, `endDate` exclusive, both at midnight India time, same overlap rule as Booking.
@@ -804,6 +866,25 @@ model Booking {
   pickupReminderAt   DateTime?
   returnReminderAt   DateTime?
   lateNoticeAt       DateTime?
+  // --- ADR-119 (rental Phase 3: handover and return) ---
+  /// 4-digit code the rider shows at the shop; the owner enters it to hand the bike over.
+  /// Sent only to the rider, only while CONFIRMED.
+  pickupOtp            String?
+  pickupOtpAttempts    Int                 @default(0)
+  /// 5 wrong codes lock handover for 15 minutes.
+  pickupOtpLockedUntil DateTime?
+  handedOverAt         DateTime?
+  returnedAt           DateTime?
+  /// Driving licence number the owner noted after checking the original. Owner and admin only.
+  licenceNumber        String?
+  depositCollected     Decimal?            @db.Decimal(10, 2)
+  depositReturned      Decimal?            @db.Decimal(10, 2)
+  /// What the shop added at return (late return, extra km, damage…), with its note.
+  extraCharge          Decimal?            @db.Decimal(10, 2)
+  extraChargeNote      String?
+  /// Rent plus the extra charge, set at return.
+  finalAmount          Decimal?            @db.Decimal(10, 2)
+  inspections          BookingInspection[]
 
   @@index([userId])
   @@index([bikeId])

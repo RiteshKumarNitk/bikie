@@ -47,6 +47,46 @@ export interface BookingDTO {
   paymentMethod: BookingPaymentMethod;
   paymentStatus: BookingPaymentStatus;
   shop: BookingShopDTO | null;
+  // --- ADR-119 (additive) ---
+  /** The 4-digit pickup code. Only in the rider's own view, and only while CONFIRMED. */
+  pickupOtp: string | null;
+  handedOverAt: string | null;
+  returnedAt: string | null;
+  /** What the shop actually took at handover, and gave back at return. */
+  depositCollected: number | null;
+  depositReturned: number | null;
+  /** What the shop added at return (late return, extra km, damage…), with its note. */
+  extraCharge: number | null;
+  extraChargeNote: string | null;
+  /** Rental total plus the extra charge, set at return. */
+  finalAmount: number | null;
+  /** Odometer and fuel at handover/return (no photos). */
+  inspections: BookingInspectionSummaryDTO[];
+}
+
+export type FuelLevel = "EMPTY" | "QUARTER" | "HALF" | "THREE_QUARTERS" | "FULL";
+export type InspectionKind = "HANDOVER" | "RETURN";
+
+/** ADR-119 — the odometer and fuel the shop noted at handover or return. */
+export interface BookingInspectionSummaryDTO {
+  kind: InspectionKind;
+  odometerKm: number;
+  fuelLevel: FuelLevel;
+  note: string | null;
+  createdAt: string;
+}
+
+/** ADR-119 — `GET /api/partner/earnings?month=YYYY-MM`: one month of completed rides. */
+export interface PartnerEarningsDTO {
+  month: string;
+  completedCount: number;
+  rentalTotal: number;
+  /** Extra charges added at return. */
+  chargesTotal: number;
+  /** Rental + extra charges. Deposits are not earnings and are left out. */
+  total: number;
+  unpaidTotal: number;
+  byBike: { bikeId: string; bikeName: string; count: number; total: number }[];
 }
 
 /** ADR-117 — `POST /api/bookings/quote`: the server's own price for a date-time range. The
@@ -78,4 +118,15 @@ export interface BikeAvailabilityDTO {
   from: string;
   to: string;
   busy: { start: string; end: string }[];
+}
+
+/** ADR-119 — `GET /api/admin/bookings/:id`: everything about one booking, for support and disputes.
+ * Every view is recorded in the admin audit log. */
+export interface AdminBookingDetailDTO extends BookingDTO {
+  bikeId: string;
+  licenceNumber: string | null;
+  licenceConfirmedAt: string | null;
+  cancelledAt: string | null;
+  renter: { id: string; name: string; email: string; phone: string | null };
+  owner: { id: string; name: string; email: string; phone: string | null; businessName: string | null } | null;
 }

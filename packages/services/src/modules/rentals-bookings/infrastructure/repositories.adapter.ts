@@ -1,6 +1,7 @@
 import {
   bikeBlockRepository,
   bikeDocumentRepository,
+  bikeModelRepository,
   bikeRepository,
   bookingRepository,
   partnerRepository,
@@ -11,8 +12,10 @@ import { NotificationService } from "../../../notification.service";
 import { UploadService } from "../../../upload.service";
 import type {
   BikeBlockPort,
+  BikeCatalogPort,
   BikeDocumentPort,
   BikeLookupPort,
+  BookingHandoverPort,
   BookingNotifierPort,
   BookingTasksPort,
   PrivateFileStoragePort,
@@ -140,5 +143,29 @@ export function createBookingNotifierAdapter(): BookingNotifierPort {
   return {
     notify: (userId, type, title, body, entity, entityId) =>
       NotificationService.notify(userId, type, title, body, entity, entityId),
+  };
+}
+
+export function createBookingHandoverAdapter(): BookingHandoverPort {
+  return {
+    ensurePickupOtps: (userId, generate) => bookingRepository.ensurePickupOtps(userId, generate),
+    findForOwnerAction: (bookingId, ownerId) => bookingRepository.findBookingForOwnerAction(bookingId, ownerId),
+    claimOtpAttempt: (params) => bookingRepository.claimPickupOtpAttempt(params),
+    completeHandover: (params) => bookingRepository.completeHandover(params),
+    completeReturn: (params) => bookingRepository.completeReturn(params),
+    findAdminDetail: (bookingId) => bookingRepository.findAdminBookingDetail(bookingId),
+    findCompletedForOwnerBetween: (ownerId, from, to) =>
+      bookingRepository.findCompletedBookingsForOwnerBetween(ownerId, from, to),
+  };
+}
+
+/** ADR-120 */
+export function createBikeCatalogAdapter(): BikeCatalogPort {
+  return {
+    list: (includeInactive) => bikeModelRepository.listBikeModels(includeInactive),
+    find: (id) => bikeModelRepository.findBikeModel(id),
+    create: (data) => bikeModelRepository.createBikeModel(data),
+    update: (id, data) => bikeModelRepository.updateBikeModel(id, data),
+    categoryIdFor: (type) => bikeModelRepository.findCategoryIdByType(type),
   };
 }

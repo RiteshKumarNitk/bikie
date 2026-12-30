@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { BIKE_CATEGORY_TYPES } from "./admin.schema";
 
 export const createBookingSchema = z.object({
   bikeId: z.string().min(1),
@@ -27,12 +28,16 @@ export const BIKE_TRANSMISSIONS = ["GEARED", "GEARLESS"] as const;
 export const BIKE_DOCUMENT_TYPES = ["RC", "INSURANCE", "PUC", "PERMIT"] as const;
 
 const partnerBikeFields = {
-  name: z.string().trim().min(1).max(150),
-  brand: z.string().trim().min(1).max(100),
-  categoryId: z.string().min(1),
+  // ADR-120: with `modelId` the server fills name, brand and category from the shared model list;
+  // without it ("Other") all three must be sent. Older apps always send all three.
+  modelId: z.string().min(1).nullable().optional(),
+  name: z.string().trim().min(1).max(150).optional(),
+  brand: z.string().trim().min(1).max(100).optional(),
+  categoryId: z.string().min(1).optional(),
   city: z.string().trim().min(1).max(100),
   pricePerDay: z.coerce.number().positive().max(100000),
-  imageUrl: z.string().url(),
+  // ADR-120: new listings have no photos; older apps still send an uploaded image.
+  imageUrl: z.string().url().optional(),
   // Uploaded via POST /api/upload first; this carries the resulting URLs (same as Trip.gallery).
   gallery: z.array(z.string().url()).max(8).optional(),
   description: z.string().max(3000).nullable().optional(),
@@ -73,12 +78,17 @@ const partnerBikeFields = {
 
 /** `POST /api/partner/bikes`. No `slug`/`ownerId`: the server generates the slug and the owner is
  * always the caller (unknown keys such as a legacy `slug` from the web Fleet page are stripped). */
-export const createPartnerBikeSchema = z.object({
-  ...partnerBikeFields,
-  // ADR-116: DRAFT saves without the publish check; LIVE needs every required field; leaving it
-  // out (older apps) lists the bike LIVE exactly as before.
-  listingStatus: z.enum(["DRAFT", "LIVE"]).optional(),
-});
+export const createPartnerBikeSchema = z
+  .object({
+    ...partnerBikeFields,
+    // ADR-116: DRAFT saves without the publish check; LIVE needs every required field; leaving it
+    // out (older apps) lists the bike LIVE exactly as before.
+    listingStatus: z.enum(["DRAFT", "LIVE"]).optional(),
+  })
+  .refine((v) => Boolean(v.modelId) || (Boolean(v.name) && Boolean(v.brand) && Boolean(v.categoryId)), {
+    message: "Pick a model from the list, or enter the make, model and category",
+    path: ["modelId"],
+  });
 export type CreatePartnerBikeInput = z.infer<typeof createPartnerBikeSchema>;
 
 /** `PATCH /api/partner/bikes/:id` — any subset of the create fields, at least one. `listingStatus`
@@ -126,3 +136,86 @@ export const adminBikeVisibilitySchema = z.discriminatedUnion("hidden", [
   z.object({ hidden: z.literal(false) }),
 ]);
 export type AdminBikeVisibilityInput = z.infer<typeof adminBikeVisibilitySchema>;
+
+// --- ADR-119 (rental Phase 3): handover and return ---
+
+export const FUEL_LEVELS = ["EMPTY", "QUARTER", "HALF", "THREE_QUARTERS", "FULL"] as const;
+
+const odometerKm = z.coerce.number().int().min(0).max(999_999);
+const money = z.coerce.number().min(0).max(100_000);
+const inspectionNote = z.string().trim().max(300).optional();
+
+/** Body of `POST /api/partner/bookings/:id/handover` (JSON; no photos). */
+export const handoverFieldsSchema = z.object({
+  otp: z.string().trim().regex(/^\d{4}$/, "Enter the rider's 4-digit pickup code"),
+  licenceNumber: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .min(5)
+    .max(20)
+    .regex(/^[A-Z0-9 -]+$/, "Use letters, numbers, spaces or hyphens"),
+  odometerKm,
+  fuelLevel: z.enum(FUEL_LEVELS),
+  /** Leave out to record the deposit agreed at booking. */
+  depositCollected: money.optional(),
+  note: inspectionNote,
+});
+export type HandoverFieldsInput = z.infer<typeof handoverFieldsSchema>;
+
+/** Body of `POST /api/partner/bookings/:id/return` (JSON; no photos). No automatic charges: the
+ * shop enters any extra cost itself, and `extraChargeNote` is required when it is above zero
+ * (checked by the service). */
+export const returnFieldsSchema = z.object({
+  odometerKm,
+  fuelLevel: z.enum(FUEL_LEVELS),
+  note: inspectionNote,
+  extraCharge: money.optional(),
+  extraChargeNote: inspectionNote,
+  depositReturned: money.optional(),
+});
+export type ReturnFieldsInput = z.infer<typeof returnFieldsSchema>;
+
+/** `GET /api/partner/earnings?month=YYYY-MM` (India time; defaults to this month). */
+export const partnerEarningsQuerySchema = z.object({
+  month: z
+    .string()
+    .regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Use YYYY-MM")
+    .optional(),
+});
+
+// --- ADR-120: the shared bike model list (admin) ---
+
+const bikeModelFields = {
+  brand: z.string().trim().min(1).max(60),
+  name: z.string().trim().min(1).max(80),
+  category: z.enum(BIKE_CATEGORY_TYPES),
+  engineCc: z.coerce.number().int().min(50).max(3000).nullable().optional(),
+  fuelType: z.enum(BIKE_FUEL_TYPES).nullable().optional(),
+  transmission: z.enum(BIKE_TRANSMISSIONS).nullable().optional(),
+  /** The model's one common photo (from `POST /api/upload`); "" or null removes it. https only. */
+  imageUrl: z
+    .union([
+      z
+        .string()
+        .trim()
+        .url()
+        .max(500)
+        .refine((u) => u.startsWith("https://"), { message: "Use an https image link" }),
+      z.literal(""),
+    ])
+    .nullable()
+    .optional(),
+  isActive: z.boolean().optional(),
+};
+
+/** `POST /api/admin/bike-models` */
+export const createBikeModelSchema = z.object(bikeModelFields);
+export type CreateBikeModelInput = z.infer<typeof createBikeModelSchema>;
+
+/** `PATCH /api/admin/bike-models/:id` — any subset, at least one. */
+export const updateBikeModelSchema = z
+  .object(bikeModelFields)
+  .partial()
+  .refine((v) => Object.keys(v).length > 0, { message: "Nothing to update" });
+export type UpdateBikeModelInput = z.infer<typeof updateBikeModelSchema>;

@@ -13,6 +13,7 @@ const CATEGORY_TYPES = [
   "TOURING",
   "LUXURY",
   "OFF_ROAD",
+  "COMMUTER",
 ] as const;
 
 interface AdminCategory {

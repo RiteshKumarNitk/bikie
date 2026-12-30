@@ -9,7 +9,6 @@ const FIELD_LABELS: Record<PublishField, string> = {
   categoryId: "category",
   city: "city",
   pricePerDay: "daily price",
-  photos: "at least 4 photos",
   registrationNumber: "registration number",
 };
 
@@ -49,6 +48,16 @@ export function listingFailureResponse(
     case "INVALID_RENTAL_DAYS":
       return NextResponse.json(
         { error: "INVALID_RENTAL_DAYS", message: "Minimum rental days can't be more than the maximum." },
+        { status: 400 },
+      );
+    case "MODEL_NOT_FOUND":
+      return NextResponse.json(
+        { error: "MODEL_NOT_FOUND", message: "That model isn't in the list any more. Pick another, or choose Other." },
+        { status: 400 },
+      );
+    case "MODEL_REQUIRED":
+      return NextResponse.json(
+        { error: "MODEL_REQUIRED", message: "Pick a model from the list, or enter the make, model and category." },
         { status: 400 },
       );
     case "NOT_A_PARTNER":

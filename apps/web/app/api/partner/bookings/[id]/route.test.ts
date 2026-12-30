@@ -38,6 +38,14 @@ describe("PATCH /api/partner/bookings/:id", () => {
     expect((await noShow.json()).message).toMatch(/after its pickup time/);
   });
 
+  it("ADR-119: tells an older app to update instead of marking a bike handed over or returned", async () => {
+    requirePartnerCapability.mockResolvedValue({ session: { user: { id: "owner-1" } }, error: null });
+    changeBookingStatus.mockResolvedValueOnce({ ok: false, reason: "HANDOVER_FORM_REQUIRED" });
+    const res = await PATCH(patch({ status: "ACTIVE" }), params);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: "HANDOVER_FORM_REQUIRED", message: expect.stringMatching(/Update the BIKIE app/) });
+  });
+
   it("400 on an unknown reason or an overlong note", async () => {
     requirePartnerCapability.mockResolvedValue({ session: { user: { id: "owner-1" } }, error: null });
     expect((await PATCH(patch({ status: "CANCELLED", reason: "BORED" }), params)).status).toBe(400);

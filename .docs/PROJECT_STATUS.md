@@ -8,8 +8,10 @@ updated, as part of every non-trivial change (see `AGENTS.md`'s future-feature w
 
 - Branch: `master` (`31c8091`, ADR-115, live). Rental Phase 1 (ADR-116) is committed on branch
   `rental-phase-1` (`1238bb5`, pushed, not merged); Rental Phase 2 (ADR-117) is committed and pushed
-  on the same branch (2026-12-29), not merged. Neither phase's migration is applied to any shared
-  database.
+  on the same branch (2026-12-29), not merged. Rental Phase 3 (ADR-119, slimmed down the same day:
+  no photos, one extra cost) and the shared bike model list (ADR-120, revised 2026-12-30: one
+  common photo per model) are committed and pushed on the same branch (2026-12-30), not merged.
+  None of these migrations is applied to any shared database.
 - Mobile app version: `12.0.8+20` (`apps/mobile/pubspec.yaml`) — versioning convention:
   `versionName` increments `12.0.1`, `12.0.2`, `12.0.3`, ... per release, build number (`+N`)
   increments alongside it; never a fixed version string.
@@ -67,6 +69,33 @@ what had actually shipped — that file's content is now merged into this matrix
 ## Active tasks / most recent work
 
 (Newest first — see `.docs/CHANGELOG.md` for full detail on each.)
+
+0. Rental Phase 3 + shared bike model list (ADR-119, ADR-120, 2026-12-29), on branch
+   `rental-phase-1` on top of Phase 2, **committed and pushed 2026-12-30; not merged, not deployed**. Phase 3 was
+   first built with photos and automatic charges, then slimmed down at the owner's request
+   before anything was committed: no photos anywhere (server storage), and the shop enters one
+   extra cost with a note instead of computed late/extra-km/damage charges.
+   - *Phase 3*: pickup code required at handover (the old PATCH to `ACTIVE`/`COMPLETED` now says
+     "update the app"), 5 wrong codes lock handover for 15 minutes, licence number visible to
+     owner and admin only, no extend request. Handover form: code, licence, km, fuel, deposit,
+     note. Return form: late time, km driven vs allowed and the agreed rates shown for reference;
+     odometer, fuel, one extra cost + note, deposit returned (defaults to deposit − extra). Final
+     bill = rent + extra cost. `BOOKING_STARTED`/`BOOKING_COMPLETED` notifications, rider pickup
+     code / on-ride SOS block / bill on app and web, provider Earnings, admin Details modal
+     (audit-logged).
+   - *ADR-120*: a shared list of 114 models from 20 companies (`BikeModel`), picked by every
+     provider on mobile and web (company → model, or "Other" typed in); admin page
+     `/admin/bike-models` (add, correct, switch off, one common photo per model); new
+     `COMMUTER` category; the 4-photo publish rule is gone; providers upload no photos. A
+     listing shows its own photo (older bikes), else its model's common photo, else the
+     category icon, resolved when read. The model photos themselves still have to be uploaded
+     by an admin (none are seeded; use own or licensed photos).
+   - Migrations (all additive, hand-written): `20261230000000_rental_handover_phase3`,
+     `20261231000000_bike_category_commuter`, `20261231000001_bike_model_catalog`,
+     `20261231000002_bike_model_photo`. **Not
+     applied to any shared database** — applied on a fresh local Docker PostGIS database only.
+   - After deploy, an older provider app can't hand over or take back bikes until updated. Not
+     verified on a phone, a shared database or real push.
 
 0. Rental Phase 2: booking (ADR-117, 2026-12-29), committed and pushed on branch `rental-phase-1`
    on top of Phase 1, **not merged, not deployed**. Built with the owner's five defaults: real pickup
@@ -296,11 +325,11 @@ what had actually shipped — that file's content is now merged into this matrix
 
 ## Pending features / backlog
 
-- Rental Phase 3+ (from the owner's rental plan, after ADR-117): weekly/monthly pricing (columns
+- Rental Phase 4+ (from the owner's rental plan, after ADR-119/120): weekly/monthly pricing (columns
   exist, unused), delivery to the rider's address, shop opening hours, rental licence number,
-  online payment/deposits, provider actions on the web bookings page, wishlist applying the
-  rider visibility rule, and making partner ID documents private (they are public Cloudinary
-  URLs today).
+  online payment/deposits, extend requests, a dispute workflow, PDF papers from the app,
+  provider actions on the web bookings page, wishlist applying the rider visibility rule, and
+  making partner ID documents private (they are public Cloudinary URLs today).
 - A `PaymentTransaction` ledger for failed/pending/cancelled Razorpay payments (currently only
   `PAID`/`REFUNDED` are visible in admin reporting) — needs a migration + webhook wiring.
 - Extend the subscription-retry 5-minute grace-period fix (currently Rider-only) to
@@ -375,6 +404,22 @@ what had actually shipped — that file's content is now merged into this matrix
 
 ## Latest test results
 
+- 2026-12-29 (ADR-119 + ADR-120, `rental-phase-1`, at the commit): `vitest` 922/922 (880 at the Phase 2 commit + 42 new); `tsc --noEmit` clean on `@bikie/types`,
+  `@bikie/validation`, `@bikie/database`, `@bikie/services`, `apps/web`; OpenAPI regenerated
+  (219 routes; `/api/bike-models` public, the admin model routes admin, the other new ones
+  partner/session/admin); `next build` green. On this machine the build's default page-data
+  workers run out of memory, so it was built with 4 workers via a temporary local
+  `next.config.ts` change that was reverted straight after (not part of this change). The four
+  migrations applied on a fresh local Docker PostGIS database (`prisma migrate status`: up to
+  date), plus 7 throwaway real-Postgres checks there (code storage and visibility, 5 tries then a
+  15-minute lock, 12 parallel tries → only 5 counted, handover once with the right code, return
+  with an extra cost and bill, admin detail, earnings, and the model list: 114 models / 20
+  companies seeded, every category mapped, add / duplicate / correct / switch off, a bike created
+  from a model with no photo), plus 4 model-photo checks (own photo wins, else the model's, else
+  none, in search, detail, owner fleet, admin list, wishlist and bookings; a photo change or removal
+  shows at once, nothing copied onto the bike). Mobile: `flutter analyze` 0 issues; `flutter test` 1261/1261
+  (1246 at the Phase 2 commit + 15 new). Nothing exercised on a device, a shared database or a
+  deployed backend.
 - 2026-12-29 (ADR-117, `rental-phase-1`): `vitest` 880/880 (842 prior + 38 new); `tsc --noEmit`
   clean on `@bikie/types`, `@bikie/validation`, `@bikie/database`, `@bikie/services`, `apps/web`;
   `next build` green; OpenAPI regenerated (213 routes). Migration applied on the local Docker

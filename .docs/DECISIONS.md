@@ -6106,6 +6106,9 @@ rule that BIKIE does **not** approve listings: owners publish, admins can only h
    fields, so the existing one-photo bikes keep working (owner default 2). A draft still needs the
    NOT NULL basics (name, brand, category, city, price, main photo) because those columns are
    required; drafts are "saved but not public", not empty shells.
+   <!-- Superseded in part by ADR-120 (2026-12-29): photos are no longer part of the publish rule
+   or of the NOT NULL basics (a new listing's imageUrl is ""), and make/model/category can come
+   from the shared bike model list. -->
 3. **Rental rules on the bike** — new nullable columns `registrationNumber`, `modelYear`,
    `fuelType`, `transmission`, `color`, `kmLimitPerDay`, `extraKmRate`, `lateChargePerHour`,
    `maxRentalDays`, `helmetCount`, `deliveryCharge`, `pricePerWeek`, `pricePerMonth`, and
@@ -6250,3 +6253,145 @@ app blocked the bike forever. `POST /api/bookings` accepted past dates and an ow
   `web`: the cron image must be rebuilt on the VPS once after this deploys, or `rental-tick`
   never runs.
 - Not verified on a shared database, a real phone, or with real push/cron on the VPS.
+
+## ADR-119: Rental Phase 3 — pickup code, handover and return (odometer, fuel, one extra cost), final bill, provider earnings, admin booking detail
+
+<!-- ADR-118 is reserved for the UAT environment draft on branch `uat-setup` (paused, not committed). -->
+
+**Status.** Accepted, 2026-12-29 (owner approved Phase 3 and its eight defaults). Revised the same
+day, before anything was committed: the owner asked to keep it small — no photos (server storage)
+and no automatic late/extra-km charges; the shop enters one extra cost itself. This entry
+describes the revised version; see ADR-120 for the matching listing change. Code on branch
+`rental-phase-1`, on top of ADR-116 and ADR-117. The migration
+`20261230000000_rental_handover_phase3` is **not applied to any shared database**; it was applied
+and checked only on a throwaway local Docker PostGIS database.
+
+**Context.** After ADR-117 the provider app's "Hand over bike" and "Mark returned" only changed
+the status. Nothing proved the right rider took the bike, nobody recorded km or fuel, the late
+notice had no charge behind it, and the deposit was never recorded. The rider never saw a final
+bill. The plan's bar for Phase 3: a real booking reaches `COMPLETED` and the rider can review it.
+
+**Decision.**
+1. **Pickup code.** A booking gets a random 4-digit code (`crypto.randomInt`) when it becomes
+   `CONFIRMED`, whether instantly or on accept. Only the rider sees it, and only while
+   `CONFIRMED`; partner lists and the admin view never carry it. Bookings already confirmed
+   before this change get a code from the migration, and `GET /api/bookings` fills any still
+   missing (never overwriting one).
+2. **Handover needs the code (owner default 1).** `POST /api/partner/bookings/:id/handover`
+   (JSON) takes the code, the rider's licence number, odometer km, fuel level, the deposit
+   collected (defaults to the booking's deposit) and an optional note. No photos.
+   `PATCH /api/partner/bookings/:id` to `ACTIVE` or `COMPLETED` now answers 409 "Update the
+   BIKIE app…", so an older provider app can't skip the code. Rentals haven't launched, so no
+   real shop is affected.
+3. **Wrong codes lock the form (owner default 2).** Each try is claimed first by one conditional
+   SQL update that counts it before the code is compared (ADR-052), so parallel tries can't get
+   more than 5. The 5th wrong try locks handover for 15 minutes (429); after the lock the count
+   starts again. A right code clears the count. Codes are compared in constant time.
+4. **No photos (replaces owner default 3).** Neither handover nor return takes photos, so nothing
+   is stored on Cloudinary for a booking. Evidence for a dispute is the odometer/fuel readings,
+   the licence number, the notes and the timestamps.
+5. **Licence number (owner default 4).** Stored in full (uppercase, 5–20 characters), shown to the
+   owner and admins only, never in the rider's own DTO.
+6. **Return with one extra cost (replaces owner default 5).** `POST
+   /api/partner/bookings/:id/return` (JSON) takes odometer km (not below the handover reading),
+   fuel level, an optional note, an optional **extra cost** with what it is for
+   (`extraChargeNote`, required when the cost is above zero), and the deposit returned (defaults
+   to deposit held minus the extra cost, never below zero, never above the deposit). Nothing is
+   computed automatically: the return form shows how late the bike is, km driven against the
+   km limit, and the rates the rider agreed to at booking (ADR-117 snapshot), and the shop decides
+   what to charge. Final bill = rent + extra cost; the deposit is not part of it. Stored as
+   `Booking.extraCharge` / `extraChargeNote` (no charges table).
+7. **Notifications.** Two new types: `BOOKING_STARTED` to the rider at handover (return time, and
+   "use SOS in the BIKIE app" for an emergency) and `BOOKING_COMPLETED` at return (final bill, the
+   extra cost and what it was for, deposit returned, "rate your ride"). Reviews stay
+   `COMPLETED`-only, as before.
+8. **Provider earnings (owner default 7).** `GET /api/partner/earnings?month=YYYY-MM` (India
+   time; defaults to this month) totals the owner's `COMPLETED` rides returned that month (rides
+   completed before Phase 3, which have no return time, count by their booked end): rent, extra
+   costs, total, the unpaid part (ADR-117's "mark paid") and a per-bike list. Deposits are not
+   earnings. Mobile: an Earnings tile under the rental business section.
+9. **Admin booking detail, view only (owner default 8).** `GET /api/admin/bookings/:id` returns
+   the booking with rider and owner contacts, licence number, timeline, money, the extra cost and
+   both inspection readings. Each view writes a `VIEW_BOOKING_DETAIL` audit entry (not for a 404).
+   The admin bookings page gets a Details button. There is no dispute workflow.
+10. **No extend request (owner default 6).** A rider can't ask to move the return time in Phase 3.
+11. **Screens.** Provider app: a handover form (code, licence, km, fuel, deposit, note) and a
+    return form (late time, km driven vs allowed, agreed rates, extra cost + note, deposit,
+    running bill); booking cards show the licence and the bill; the active action is renamed
+    "Take back bike". Rider app and web dashboard: the pickup code on a confirmed booking,
+    "return by … / SOS" while on the ride, and the bill (with any extra cost) and deposit
+    returned after the ride.
+
+**Consequences.**
+- One additive, hand-written migration: 2 `NotificationType` values, 2 enums (`FuelLevel`,
+  `InspectionKind`), 11 `Booking` columns (code and lock, licence, handover/return times,
+  deposits, final amount, extra cost and note), 1 table (`BookingInspection`, one row per booking
+  and kind: odometer, fuel, note; cascade on booking delete), and a code for existing `CONFIRMED`
+  bookings. Nothing is dropped. The local check found and fixed a real bug (Postgres sent the lock
+  time inside `CASE` as text until it was cast to `timestamp(3)`).
+- An older provider app can't hand over or take back bikes until it's updated. Riders on older
+  apps don't see their pickup code, so they need the new app (or the website) to collect a bike.
+- Not covered: extend requests, a dispute workflow, deposits held or refunded through the app,
+  online payment, PDF papers from the app, automatic late/extra-km charges.
+- ADR-117's cron caveat still applies: the cron image must be rebuilt on the VPS once after
+  deploy.
+- Not verified on a shared database, a real phone, or real push.
+
+## ADR-120: Shared bike model list, one common photo per model, no provider photos, Commuter category
+
+**Status.** Accepted, 2026-12-29 (owner's request: "common category… list of bikes and models…
+taki wohi list baki Service Providers bhi reuse kar sakein… images se hamara server nahi bharna";
+choices: no photo anywhere, category icon only; a missing model is typed in under "Other").
+Revised 2026-12-30, before anything was committed (owner: "icon ya photo dono ka option chaiye par
+sirf ek he jisse rider dekh kar book toh kar paay jo ki common rahega jese activa 6g"): each model
+can carry one common photo, shown on every listing of it; providers still upload nothing.
+Supersedes ADR-116's photo part of the publish rule. Code on branch `rental-phase-1`. Migrations
+`20261231000000_bike_category_commuter`, `20261231000001_bike_model_catalog` and
+`20261231000002_bike_model_photo` are **not applied to any shared database**; applied and checked
+only on a throwaway local Docker PostGIS database.
+
+**Context.** Every Service Provider typed the bike's name, brand and category by hand and had to
+upload at least 4 photos to publish (ADR-116). The same Activa was spelled ten ways, photos filled
+Cloudinary, and there was no category for everyday commuter motorcycles (Splendor, Shine,
+Pulsar), which are most of the rental fleet in India.
+
+**Decision.**
+1. **One shared list.** New table `BikeModel` (`brand`, `name`, `category` as a `BikeCategory`
+   type, usual `engineCc`, `fuelType`, `transmission`, `isActive`, `sortOrder`; unique per
+   brand + name). Seeded by the migration with 114 current Indian two-wheeler models from 20
+   companies (Honda, Hero, TVS, Bajaj, Royal Enfield, Yamaha, Suzuki, KTM, Ather, Ola, Vida,
+   Revolt, Aprilia, Vespa, Jawa, Yezdi, Harley-Davidson, Triumph, Kawasaki, BMW), every company's
+   scooters included. The seed also inserts a `Category` row for each `BikeCategory` type that
+   has none, so every model maps to a category.
+2. **Picking a model.** `POST`/`PATCH /api/partner/bikes` accept `modelId`. With it the server
+   fills name, brand and category from the list (and engine, fuel, gears unless the owner sent
+   their own); `Bike.modelId` links the bike (set null if a model is ever deleted). Without it
+   ("Other", and every older app) name, brand and category are sent as typed, exactly as before;
+   a new bike with neither answers 400 `MODEL_REQUIRED`, an unknown or switched-off model 400
+   `MODEL_NOT_FOUND`. A bike keeps a model that BIKIE later switched off.
+3. **Admins keep the list.** `GET /api/bike-models` (public, active models only) feeds the
+   pickers. `GET`/`POST /api/admin/bike-models` and `PATCH /api/admin/bike-models/:id` let an
+   admin add a model (409 on a duplicate), correct it, or switch it off (nothing is deleted).
+   Rate limited, audit-logged (`CREATE_BIKE_MODEL`, `UPDATE_BIKE_MODEL`). Admin page
+   `/admin/bike-models`.
+4. **Providers upload no photos; one common photo per model.** The publish rule drops the
+   4-photo requirement (name, brand, category, city, price and registration number remain). Apps
+   don't upload or send photos; a new bike's `imageUrl` is `""`. `BikeModel.imageUrl` (nullable)
+   holds one photo per model, uploaded once by an admin on `/admin/bike-models` through the
+   existing `POST /api/upload` (https links only; `""` or null removes it). The photo riders see is
+   worked out when a bike is read and never copied onto the bike: its own photo (listings made
+   before this ADR), else its model's, else `""`, and web and app then show the category's icon
+   (scooter, electric scooter, motorcycle). One helper, `listingImageUrl` in `bike.repository.ts`,
+   serves search, featured, detail, destination, wishlist, bookings, the owner's fleet and the
+   admin list, so a model photo added or changed later shows on every listing of that model at
+   once. The provider's form previews the photo (or icon) riders will see. The admin page asks
+   for an own or licensed photo, not one copied from a manufacturer's website.
+5. **Commuter category.** `BikeCategory` gains `COMMUTER` (added in its own migration, since
+   Postgres can't use a new enum value in the transaction that adds it).
+
+**Consequences.**
+- Four additive migrations on this branch for Phase 3 + this ADR; nothing dropped.
+- The list is a starting point, not a complete catalogue: admins add missing models; owners are
+  never blocked ("Other"). A typed-in ("Other") bike has no model, so it shows the icon.
+- At most one photo per model is stored on Cloudinary (about 114 today), nothing per listing.
+- Not verified on a shared database or a real phone.

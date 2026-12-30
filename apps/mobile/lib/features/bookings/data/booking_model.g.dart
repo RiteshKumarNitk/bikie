@@ -64,6 +64,14 @@ _$BookingModelImpl _$$BookingModelImplFromJson(Map<String, dynamic> json) =>
       shop: json['shop'] == null
           ? null
           : BookingShop.fromJson(json['shop'] as Map<String, dynamic>),
+      pickupOtp: json['pickupOtp'] as String?,
+      handedOverAt: json['handedOverAt'] as String?,
+      returnedAt: json['returnedAt'] as String?,
+      depositCollected: json['depositCollected'] as num?,
+      depositReturned: json['depositReturned'] as num?,
+      finalAmount: json['finalAmount'] as num?,
+      extraCharge: json['extraCharge'] as num?,
+      extraChargeNote: json['extraChargeNote'] as String?,
     );
 
 Map<String, dynamic> _$$BookingModelImplToJson(_$BookingModelImpl instance) =>
@@ -85,4 +93,12 @@ Map<String, dynamic> _$$BookingModelImplToJson(_$BookingModelImpl instance) =>
       'cancelNote': instance.cancelNote,
       'paymentStatus': instance.paymentStatus,
       'shop': instance.shop,
+      'pickupOtp': instance.pickupOtp,
+      'handedOverAt': instance.handedOverAt,
+      'returnedAt': instance.returnedAt,
+      'depositCollected': instance.depositCollected,
+      'depositReturned': instance.depositReturned,
+      'finalAmount': instance.finalAmount,
+      'extraCharge': instance.extraCharge,
+      'extraChargeNote': instance.extraChargeNote,
     };

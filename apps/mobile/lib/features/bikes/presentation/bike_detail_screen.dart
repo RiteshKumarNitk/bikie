@@ -14,6 +14,7 @@ import '../domain/bike_providers.dart';
 import '../../../core/widgets/app_network_image.dart';
 import '../../../core/widgets/app_toast.dart';
 import '../../../core/router/guarded_navigation.dart';
+import 'widgets/bike_icon.dart';
 
 class BikeDetailScreen extends ConsumerWidget {
   const BikeDetailScreen({super.key, required this.slug});
@@ -51,7 +52,9 @@ class _BikeDetailBody extends ConsumerWidget {
         SliverAppBar(
           expandedHeight: 260,
           pinned: true,
-          flexibleSpace: FlexibleSpaceBar(background: AppNetworkImage(bike.imageUrl, fit: BoxFit.cover)),
+          flexibleSpace: FlexibleSpaceBar(
+            background: AppNetworkImage(bike.imageUrl, fit: BoxFit.cover, fallbackIcon: bikeIconFor(bike.category.slug)),
+          ),
           actions: [
             IconButton(
               icon: Icon(isWishlisted ? Icons.favorite : Icons.favorite_border),

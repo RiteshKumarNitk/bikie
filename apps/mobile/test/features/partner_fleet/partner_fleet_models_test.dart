@@ -118,34 +118,64 @@ void main() {
       expect(json['registrationNumber'], 'rj14 ab 1234');
       expect(json['color'], isNull);
       expect(json['minRentalDays'], 2);
+      // ADR-120: photos are never sent, and a typed-in bike ("Other") sends make/model/category.
+      expect(json.containsKey('imageUrl'), isFalse);
+      expect(json.containsKey('gallery'), isFalse);
+      expect(json['modelId'], isNull);
+      expect(json['name'], 'Wego');
+      expect(json['categoryId'], 'c1');
     });
 
-    test('missingForPublish mirrors the server rule (4 distinct photos, registration number)', () {
-      List<String> check({List<String> gallery = const [], String? reg}) => missingForPublish(
-            name: 'Wego',
-            brand: 'TVS',
-            categoryId: 'c1',
+    test('a bike picked from the model list sends only the model id for make, model and category', () {
+      const bike = FleetBikeInput(modelId: 'bm-1', name: 'Activa 6G', brand: 'Honda', categoryId: '', city: 'Jaipur', pricePerDay: 400);
+      final json = bike.toJson();
+      expect(json['modelId'], 'bm-1');
+      expect(json.containsKey('name'), isFalse);
+      expect(json.containsKey('brand'), isFalse);
+      expect(json.containsKey('categoryId'), isFalse);
+      final option = BikeModelOption.fromJson({
+        'id': 'bm-1',
+        'brand': 'Honda',
+        'name': 'Activa 6G',
+        'category': 'SCOOTER',
+        'engineCc': 110,
+        'fuelType': 'PETROL',
+        'transmission': 'GEARLESS',
+      });
+      expect(option.engineCc, 110);
+      expect(option.category, 'SCOOTER');
+      expect(option.imageUrl, isNull);
+      expect(option.categorySlug, 'scooter');
+
+      final withPhoto = BikeModelOption.fromJson({
+        'id': 'bm-2',
+        'brand': 'Royal Enfield',
+        'name': 'Classic 350',
+        'category': 'ROYAL_ENFIELD',
+        'imageUrl': ' https://res.cloudinary.com/demo/image/upload/classic.jpg ',
+      });
+      expect(withPhoto.imageUrl, 'https://res.cloudinary.com/demo/image/upload/classic.jpg');
+      expect(withPhoto.categorySlug, 'royal-enfield');
+      expect(BikeModelOption.fromJson({'id': 'x', 'brand': 'b', 'name': 'n', 'category': 'SCOOTER', 'imageUrl': ''}).imageUrl, isNull);
+    });
+
+    test('missingForPublish mirrors the server rule: no photos; the model list fills make/model/category', () {
+      List<String> check({String? modelId, String name = 'Wego', String? reg = 'RJ14AB1234'}) => missingForPublish(
+            modelId: modelId,
+            name: name,
+            brand: modelId == null ? 'TVS' : '',
+            categoryId: modelId == null ? 'c1' : null,
             city: 'Jaipur',
             pricePerDay: 650,
-            imageUrl: 'a',
-            gallery: gallery,
             registrationNumber: reg,
           );
-      expect(check(gallery: ['b', 'c', 'd'], reg: 'RJ14AB1234'), isEmpty);
-      expect(check(gallery: ['a', 'b', 'b'], reg: 'RJ14AB1234'), ['At least 4 photos (2 added)']);
-      expect(check(gallery: ['b', 'c', 'd'], reg: ' '), ['Registration number']);
+      expect(check(), isEmpty);
+      expect(check(modelId: 'bm-1', name: ''), isEmpty);
+      expect(check(reg: ' '), ['Registration number']);
+      expect(check(name: ''), ['Model']);
       expect(
-        missingForPublish(
-          name: '',
-          brand: '',
-          categoryId: null,
-          city: '',
-          pricePerDay: null,
-          imageUrl: null,
-          gallery: const [],
-          registrationNumber: null,
-        ),
-        hasLength(7),
+        missingForPublish(modelId: null, name: '', brand: '', categoryId: null, city: '', pricePerDay: null, registrationNumber: null),
+        ['Company', 'Model', 'Category', 'City', 'Daily price', 'Registration number'],
       );
     });
 

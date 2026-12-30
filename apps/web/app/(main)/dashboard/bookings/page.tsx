@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Image from "next/image";
+import { BikeImage } from "@/components/shared/BikeImage";
 import Link from "next/link";
 import type { BookingDTO } from "@bikie/types";
 import { getJson } from "@/lib/api";
@@ -80,7 +80,7 @@ export default async function DashboardBookingsPage({
           {bookings.map((booking) => (
             <div key={booking.id} className="flex items-center gap-4 rounded-3xl bg-card p-4">
               <div className="relative h-20 w-28 shrink-0 overflow-hidden rounded-xl">
-                <Image src={booking.bike.imageUrl} alt={booking.bike.name} fill className="object-cover" />
+                <BikeImage src={booking.bike.imageUrl} alt={booking.bike.name} iconClassName="text-3xl" />
               </div>
               <div className="min-w-0 flex-1">
                 <p className="font-medium">{booking.bike.name}</p>
@@ -95,6 +95,36 @@ export default async function DashboardBookingsPage({
                     {CANCEL_LABEL[booking.cancelReason] ?? "Cancelled"}
                     {booking.cancelNote ? `: "${booking.cancelNote}"` : ""}
                   </p>
+                )}
+                {booking.status === "CONFIRMED" && booking.pickupOtp && (
+                  <p className="mt-2 text-sm">
+                    Pickup code{" "}
+                    <span className="rounded-lg bg-accent/10 px-2 py-0.5 font-mono text-base font-semibold tracking-[0.3em] text-accent-text">
+                      {booking.pickupOtp}
+                    </span>
+                    <span className="ml-2 text-xs text-foreground/60">Tell the shop this code only when you get the bike.</span>
+                  </p>
+                )}
+                {booking.status === "ACTIVE" && (
+                  <p className="mt-1 text-xs text-foreground/70">
+                    Return by {when(booking.endDate)}. In an emergency, use{" "}
+                    <Link href="/dashboard/sos" className="font-medium text-accent-text hover:underline">
+                      SOS
+                    </Link>
+                    .
+                  </p>
+                )}
+                {booking.status === "COMPLETED" && booking.finalAmount !== null && (
+                  <div className="mt-2 space-y-0.5 text-xs text-foreground/70">
+                    <p>Rental {formatCurrency(booking.totalPrice)}</p>
+                    {booking.extraCharge !== null && (
+                      <p>
+                        Extra {formatCurrency(booking.extraCharge)}
+                        {booking.extraChargeNote ? ` (${booking.extraChargeNote})` : ""}
+                      </p>
+                    )}
+                    {booking.depositReturned !== null && <p>Deposit returned {formatCurrency(booking.depositReturned)}</p>}
+                  </div>
                 )}
                 {booking.shop && (
                   <p className="mt-1 text-xs text-foreground/70">
@@ -112,8 +142,8 @@ export default async function DashboardBookingsPage({
                 )}
               </div>
               <div className="text-right">
-                <p className="font-semibold">{formatCurrency(booking.totalPrice)}</p>
-                {booking.securityDeposit ? (
+                <p className="font-semibold">{formatCurrency(booking.finalAmount ?? booking.totalPrice)}</p>
+                {booking.status !== "COMPLETED" && booking.securityDeposit ? (
                   <p className="text-xs text-foreground/50">+ {formatCurrency(booking.securityDeposit)} deposit</p>
                 ) : null}
                 <span className="text-xs font-medium text-foreground/50">{STATUS_LABEL[booking.status] ?? booking.status}</span>

@@ -1,6 +1,104 @@
 # Changelog
 
 
+## 2026-12-29 — Rental Phase 3: pickup code, handover and return, one extra cost, final bill, earnings; shared bike model list with one common photo per model (ADR-119, ADR-120)
+
+Branch `rental-phase-1`, on top of Phase 2. **Committed and pushed 2026-12-30; not merged, not
+deployed; migrations not applied to any shared database.** Phase 3 was first built with handover/return photos and
+automatic late/extra-km/damage charges; before anything was committed the owner asked to keep it
+small (no photos filling the server, the shop adds any extra cost itself) and to give providers a
+shared list of bikes and models. On 2026-12-30, still before any commit, the owner asked for one
+common photo per model (e.g. one Activa 6G photo for every Activa 6G listing) so riders can see
+the bike; providers still upload nothing. This entry describes the final version.
+
+**Features**
+- Riders see a 4-digit pickup code on a confirmed booking (app and web). The shop needs it to
+  hand over the bike; 5 wrong codes lock handover for 15 minutes.
+- Service Provider handover form: pickup code, rider's driving licence number, odometer, fuel,
+  deposit collected, note. No photos.
+- "Take back bike" return form: shows how late the bike is, km driven against the km allowed,
+  and the rates agreed at booking; the shop enters odometer, fuel, one extra cost with what it is
+  for (late return, extra km, damage…), deposit returned (defaults to deposit minus the extra
+  cost) and a note. Nothing is charged automatically. The rider gets the final bill (rent +
+  extra cost) and the deposit returned, and can then leave a review.
+- While on the ride, the rider's booking shows the return time and an SOS button.
+- Service Provider Earnings screen: completed rides, rent, extra costs, total, unpaid, per bike,
+  one month at a time.
+- Admin: Bookings → Details shows rider and shop, licence number, timeline, money, the extra
+  cost and both readings (view only; every view is audit-logged).
+- New notifications: ride started (with the return time and SOS reminder) and ride completed
+  (with the bill).
+- Shared bike model list: 114 models from 20 companies (every company's scooters included),
+  each with its category and usual engine, fuel and gears. Providers pick company → model on
+  mobile and web, or type it under "Other". Admins keep the list at `/admin/bike-models` (add,
+  correct, switch off). New Commuter category.
+- Providers upload no photos: the bike form no longer uploads photos and publishing no longer
+  needs 4 of them. Admins can give each model one common photo on `/admin/bike-models`; every
+  listing of that model shows it. A listing shows its own photo (bikes listed before), else its
+  model's photo, else the category icon. The provider's form previews what riders will see.
+
+**Technical changes**
+- New routes: `POST /api/partner/bookings/:id/handover` and `POST .../return` (JSON),
+  `GET /api/partner/earnings`, `GET /api/admin/bookings/:id`, `GET /api/bike-models` (public),
+  `GET/POST /api/admin/bike-models`, `PATCH /api/admin/bike-models/:id` (rate limited,
+  audit-logged `CREATE_BIKE_MODEL`/`UPDATE_BIKE_MODEL`).
+- `PATCH /api/partner/bookings/:id` to `ACTIVE`/`COMPLETED` now answers 409 "Update the BIKIE
+  app…", so older provider apps can't skip the code.
+- `POST`/`PATCH /api/partner/bikes` accept `modelId` (the server fills name, brand, category and
+  specs); without it name, brand and category are sent as before. 400 `MODEL_REQUIRED` /
+  `MODEL_NOT_FOUND`. `imageUrl` is optional; a new bike stores `""`.
+- `BikeModelDTO.imageUrl` (the model's common photo); admin POST/PATCH accept it (https links
+  only, `""`/null removes it). Every bike `imageUrl` riders, owners and admins get is resolved
+  when read by one helper (`listingImageUrl`: own photo → model photo → `""`), so a model photo
+  change shows on all its listings at once; nothing is copied onto bikes.
+- Wrong-code tries are claimed with one conditional SQL update before the code is compared, so
+  parallel tries can't exceed 5; codes are compared in constant time. Handover and return are
+  conditional status updates in a transaction with the reading write.
+- `BookingDTO` gains `pickupOtp` (rider, `CONFIRMED` only), `handedOverAt`, `returnedAt`,
+  `depositCollected`, `depositReturned`, `extraCharge`, `extraChargeNote`, `finalAmount`,
+  `inspections` (odometer, fuel, note). Partner bookings gain `licenceNumber`.
+- Mobile: handover and return screens, fuel picker, Earnings screen (`/partner/earnings`), rider
+  pickup code / on-ride / bill blocks; bike form steps Bike → Details → Rules → Review with the
+  company/model picker; `bikeIconFor` category icons on bike cards, bike detail and wishlist; the
+  rider booking card's image falls back to an icon and its status chip can shrink, so the price
+  can't overflow on small screens or large font sizes.
+- Web: provider Fleet add form uses the model list, previews the model photo or icon and has no
+  photo upload; listing images fall back to the category icon; admin Bike Models page with one
+  photo upload per model and a photo column.
+
+**Migrations** (hand-written, additive; **applied only on a local Docker PostGIS database**)
+- `20261230000000_rental_handover_phase3`: 2 `NotificationType` values, enums `FuelLevel` and
+  `InspectionKind`, 11 `Booking` columns (pickup code and lock, licence, handover/return times,
+  deposits, final amount, extra cost and note), table `BookingInspection`, and a pickup code for
+  bookings already `CONFIRMED`.
+- `20261231000000_bike_category_commuter`: `COMMUTER` added to `BikeCategory` (its own migration,
+  because Postgres can't use a new enum value in the transaction that adds it).
+- `20261231000001_bike_model_catalog`: table `BikeModel`, `Bike.modelId` (set null on delete), a
+  `Category` row for each category type that has none, and the 114 seeded models.
+- `20261231000002_bike_model_photo`: nullable `BikeModel.imageUrl`. No data changed.
+
+**Bug fixes found while building**
+- The wrong-code counter's SQL sent the lock time inside `CASE` as text, which Postgres refused;
+  found by the local real-Postgres check and fixed with `timestamp(3)` casts.
+
+**Tests**
+- `vitest` 922/922 (880 at the Phase 2 commit + 42 new); `tsc --noEmit` clean on `@bikie/types`,
+  `@bikie/validation`, `@bikie/database`, `@bikie/services`, `apps/web`; OpenAPI regenerated
+  (219 routes; `/api/bike-models` public, the admin model routes admin, the other new ones
+  partner/session/admin); `next build` green. On this machine the build's default page-data
+  workers run out of memory, so it was built with 4 workers via a temporary local
+  `next.config.ts` change that was reverted straight after (not part of this change). The four
+  migrations applied on a fresh local Docker PostGIS database (`prisma migrate status`: up to
+  date), plus 7 throwaway real-Postgres checks there (code storage and visibility, 5 tries then a
+  15-minute lock, 12 parallel tries → only 5 counted, handover once with the right code, return
+  with an extra cost and bill, admin detail, earnings, and the model list: 114 models / 20
+  companies seeded, every category mapped, add / duplicate / correct / switch off, a bike created
+  from a model with no photo), plus 4 model-photo checks (own photo wins, else the model's, else
+  none, in search, detail, owner fleet, admin list, wishlist and bookings; a photo change or removal
+  shows at once, nothing copied onto the bike). Mobile: `flutter analyze` 0 issues; `flutter test` 1261/1261
+  (1246 at the Phase 2 commit + 15 new). Nothing exercised on a device, a shared database or a
+  deployed backend.
+
 ## 2026-12-29 — Rental Phase 2: booking with real times, server price, busy calendar, accept window, notifications (ADR-117)
 
 Branch `rental-phase-1`, on top of Phase 1, committed and pushed on 2026-12-29. **Not merged, not
