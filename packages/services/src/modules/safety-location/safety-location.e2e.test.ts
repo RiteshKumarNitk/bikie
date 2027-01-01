@@ -559,6 +559,7 @@ describe("SOS end-to-end (ADR-045)", () => {
         ...(emptyRepos().sosAlerts as SafetyLocationPorts["sosAlerts"]),
         updateEscalationState,
         findNotifiedUserIdsForAlert: vi.fn(async () => new Set<string>()),
+        findAlertIdsNotifiedToUser: vi.fn(async () => new Set<string>()),
       },
       riderLocation: { ...(emptyRepos().riderLocation as SafetyLocationPorts["riderLocation"]), findNearbyAroundPoint: vi.fn(async () => []) },
       partnerDispatch: {

@@ -469,6 +469,12 @@ Riders and Service Providers are searched together starting at 5 km, widening by
 nobody at all is found at creation, admins are alerted at once **and** the radius keeps widening
 (ADR-104).
 
+**Who can see an SOS (ADR-123).** Outside dispatch, an SOS is visible only to its reporter, the
+assigned helper (contact details only while the alert is open), admins, people who were paged or
+responded, and active riders whose saved location is inside the alert's current radius. The
+starting radius is `SOS_RADIUS_START_KM` (default 5). There is no network-wide SOS feed for
+non-admins, and distances shown before assignment are rounded to 500 m.
+
 **Web implementation**: Admin SOS monitoring views, the global channel on/off toggle
 (`apps/web/app/(dashboard)/admin/sos-settings` or equivalent).
 **Mobile implementation**: `apps/mobile/lib/features/sos/*` (Rider side — trigger, detail,

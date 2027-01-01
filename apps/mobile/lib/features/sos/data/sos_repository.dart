@@ -9,22 +9,41 @@ final sosRepositoryProvider = Provider<SosRepository>((ref) {
   return SosRepository(ref.watch(dioProvider));
 });
 
+/// ADR-123 — the nearby-alerts list plus, when the caller isn't an active rider right now, why:
+/// `LOCATION_SHARING_OFF`, `SOS_ALERTS_OFF` or `LOCATION_STALE`. `null` means the list is the
+/// full set of alerts within range.
+class SosActiveAlerts {
+  const SosActiveAlerts({required this.alerts, this.reason});
+
+  final List<SOSAlert> alerts;
+  final String? reason;
+}
+
 class SosRepository {
   SosRepository(this._dio);
 
   final Dio _dio;
 
-  /// ADR-042: a GPS radius around the caller, not a same-city text match — mirrors the web
-  /// client. Non-admin callers get a `400 LOCATION_REQUIRED` without `lat`/`lng` (privacy —
-  /// see `.docs/API.md`).
-  Future<List<SOSAlert>> getActive({double? latitude, double? longitude}) {
+  /// ADR-123: alerts within the radius each SOS has actually reached, from the caller's SAVED
+  /// location (the same one dispatch pages by). `lat`/`lng`, when given, only refresh that saved
+  /// location first (the server ignores them unless Be findable is on).
+  Future<SosActiveAlerts> getActiveWithReason({double? latitude, double? longitude}) {
     return apiGuard(() async {
       final res = await _dio.get(
         '/api/sos/alerts',
         queryParameters: latitude != null && longitude != null ? {'lat': latitude, 'lng': longitude} : null,
       );
-      return (res.data['alerts'] as List).map((e) => SOSAlert.fromJson(e as Map<String, dynamic>)).toList();
+      final alerts =
+          (res.data['alerts'] as List).map((e) => SOSAlert.fromJson(e as Map<String, dynamic>)).toList();
+      final reason = res.data['reason'];
+      return SosActiveAlerts(alerts: alerts, reason: reason is String ? reason : null);
     });
+  }
+
+  /// The list alone, without the reason — kept for callers that only need the alerts.
+  Future<List<SOSAlert>> getActive({double? latitude, double? longitude}) async {
+    final result = await getActiveWithReason(latitude: latitude, longitude: longitude);
+    return result.alerts;
   }
 
   /// `GET /api/sos/alerts/mine` — this rider's own currently-open alert(s), for a "your active

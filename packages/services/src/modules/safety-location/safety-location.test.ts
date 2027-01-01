@@ -459,6 +459,7 @@ describe("rider-location application", () => {
           autoDisableStaleSharing: vi.fn(async () => 0),
           setReceiveSosAlerts: vi.fn(async () => undefined),
           getReceiveSosAlerts: vi.fn(async () => true),
+          getViewerFix: vi.fn(async () => null),
         },
       }),
       communications: fakeCommunications(),
@@ -482,6 +483,7 @@ describe("rider-location application", () => {
           autoDisableStaleSharing: vi.fn(async () => 0),
           setReceiveSosAlerts: vi.fn(async () => undefined),
           getReceiveSosAlerts: vi.fn(async () => true),
+          getViewerFix: vi.fn(async () => null),
         },
       }),
       communications: fakeCommunications(),
@@ -763,6 +765,7 @@ describe("sos resolveAlert ownership", () => {
           claimAlertForEscalation: vi.fn(async () => true),
           updateEscalationState: vi.fn(async () => undefined),
           findNotifiedUserIdsForAlert: vi.fn(async () => new Set<string>()),
+          findAlertIdsNotifiedToUser: vi.fn(async () => new Set<string>()),
           getOpenAlertsNearPoint: vi.fn(async () => []),
           cancelAlert: vi.fn(async () => 1),
         },
@@ -793,6 +796,7 @@ describe("sos resolveAlert ownership", () => {
           claimAlertForEscalation: vi.fn(async () => true),
           updateEscalationState: vi.fn(async () => undefined),
           findNotifiedUserIdsForAlert: vi.fn(async () => new Set<string>()),
+          findAlertIdsNotifiedToUser: vi.fn(async () => new Set<string>()),
           getOpenAlertsNearPoint: vi.fn(async () => []),
           cancelAlert: vi.fn(async () => 1),
         },
@@ -822,6 +826,7 @@ describe("sos resolveAlert ownership", () => {
           claimAlertForEscalation: vi.fn(async () => true),
           updateEscalationState: vi.fn(async () => undefined),
           findNotifiedUserIdsForAlert: vi.fn(async () => new Set<string>()),
+          findAlertIdsNotifiedToUser: vi.fn(async () => new Set<string>()),
           getOpenAlertsNearPoint: vi.fn(async () => []),
           cancelAlert: vi.fn(async () => 1),
         },
@@ -851,6 +856,7 @@ describe("sos resolveAlert ownership", () => {
           claimAlertForEscalation: vi.fn(async () => true),
           updateEscalationState: vi.fn(async () => undefined),
           findNotifiedUserIdsForAlert: vi.fn(async () => new Set<string>()),
+          findAlertIdsNotifiedToUser: vi.fn(async () => new Set<string>()),
           getOpenAlertsNearPoint: vi.fn(async () => []),
           cancelAlert: vi.fn(async () => 1),
         },
@@ -1078,6 +1084,7 @@ describe("fan-out dispatch", () => {
           autoDisableStaleSharing: vi.fn(async () => 0),
           setReceiveSosAlerts: vi.fn(async () => undefined),
           getReceiveSosAlerts: vi.fn(async () => true),
+          getViewerFix: vi.fn(async () => null),
         },
         partnerDispatch: {
           findEligibleForAlert: vi.fn(async () => []),
@@ -1771,6 +1778,7 @@ describe("escalation application — tier advancement", () => {
         sosAlerts: {
           ...emptyRepos().sosAlerts,
           findNotifiedUserIdsForAlert: vi.fn(async () => new Set(["already-notified"])),
+          findAlertIdsNotifiedToUser: vi.fn(async () => new Set<string>()),
           claimAlertForEscalation,
           updateEscalationState,
         } as any,
@@ -2327,7 +2335,8 @@ describe("partnerDashboard.listNearbyOpenRequests severity gate", () => {
   });
 
   it("includes an AMBER/ASSISTANCE alert for a type-matched, eligible partner", async () => {
-    const getOpenAlertsNearPoint = vi.fn(async () => [sampleAlert({ type: "BIKE_BREAKDOWN" })]);
+    // ~1 km from the partner's 12.9, 77.6 — inside the alert's 5 km current radius (ADR-123).
+    const getOpenAlertsNearPoint = vi.fn(async () => [sampleAlert({ type: "BIKE_BREAKDOWN", latitude: 12.909, longitude: 77.6 })]);
     const getEligibilityFields = vi.fn(async () => eligiblePartner);
     const module = createSafetyLocationModule({
       ...emptyRepos({
@@ -2341,6 +2350,29 @@ describe("partnerDashboard.listNearbyOpenRequests severity gate", () => {
 
     expect(requests).toHaveLength(1);
     expect(requests[0].id).toBe("alert-1");
+    expect(requests[0].distanceMeters % 500).toBe(0); // ADR-123 — rounded, never exact
+  });
+
+  // ADR-123 — "nearby" for a partner browsing is the radius the alert's own dispatch has reached,
+  // not a fixed 25 km.
+  it("hides an alert that is outside its own current dispatch radius, and shows it once the radius widens", async () => {
+    // ~8 km from the partner's 12.9, 77.6.
+    const far = { type: "BIKE_BREAKDOWN", latitude: 12.9716, longitude: 77.5946 };
+    const getEligibilityFields = vi.fn(async () => eligiblePartner);
+    const build = (currentRadiusMeters: number) =>
+      createSafetyLocationModule({
+        ...emptyRepos({
+          sosAlerts: {
+            ...emptyRepos().sosAlerts,
+            getOpenAlertsNearPoint: vi.fn(async () => [sampleAlert({ ...far, currentRadiusMeters })]),
+          } as any,
+          partnerDispatch: { ...emptyRepos().partnerDispatch, getEligibilityFields } as any,
+        }),
+        communications: fakeCommunications(),
+      });
+
+    expect(await build(5_000).partnerDashboard.listNearbyOpenRequests("provider-1", { latitude: 12.9, longitude: 77.6 })).toHaveLength(0);
+    expect(await build(10_000).partnerDashboard.listNearbyOpenRequests("provider-1", { latitude: 12.9, longitude: 77.6 })).toHaveLength(1);
   });
 });
 
@@ -2491,6 +2523,7 @@ describe("escalation application — community prioritization (ADR-033 Phase D)"
         sosAlerts: {
           ...emptyRepos().sosAlerts,
           findNotifiedUserIdsForAlert: vi.fn(async () => new Set(["friend-1"])),
+          findAlertIdsNotifiedToUser: vi.fn(async () => new Set<string>()),
           updateEscalationState,
         } as any,
       }),
@@ -2788,6 +2821,7 @@ describe("ADR-104 — immediate admin alert keeps the radius widening", () => {
           updateEscalationState,
           // Provider at 4 km was dispatched at seed and never responded.
           findNotifiedUserIdsForAlert: vi.fn(async () => new Set(["near-partner"])),
+          findAlertIdsNotifiedToUser: vi.fn(async () => new Set<string>()),
         } as any,
         partnerDispatch: { ...emptyRepos().partnerDispatch, findEligibleForAlert: partnersWithin(partnerAt("near-partner", 4_000)) } as any,
       }),
@@ -2868,6 +2902,7 @@ describe("ADR-104 — immediate admin alert keeps the radius widening", () => {
         sosAlerts: {
           ...emptyRepos().sosAlerts,
           findNotifiedUserIdsForAlert: vi.fn(async () => new Set(["rider-near", "partner-near"])),
+          findAlertIdsNotifiedToUser: vi.fn(async () => new Set<string>()),
         } as any,
         riderLocation: {
           ...emptyRepos().riderLocation,

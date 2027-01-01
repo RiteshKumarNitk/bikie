@@ -1,5 +1,24 @@
 # Changelog
 
+## 2027-01-01 — SOS is visible only inside its own dispatch radius (ADR-123)
+
+Server, web and mobile. No migration.
+
+- **No more network-wide SOS feed.** A new SOS went to every signed-in web user over `/api/sse`
+  (name, type, city, description). It now goes to the admin live feed only.
+- **Nearby list follows the dispatch radius.** `GET /api/sos/alerts` shows an alert only to its
+  reporter, its assigned helper, people who were paged or responded, and active riders (Be findable
+  on, SOS alerts on, fix under 30 min) inside the alert's current radius (5 km, widening to 20 km),
+  from their saved location. It used a fixed 25 km around any point the client sent. A viewer who
+  isn't active gets a `reason`; web and mobile show what to turn on.
+- **Alert links:** `GET /api/sos/alerts/[id]` returns 404 to a Rider outside that rule; the timeline
+  no longer lists who was paged except to the reporter and admins.
+- **Rounded distances:** 500 m steps for anyone who isn't the reporter, assigned helper or admin.
+- **Partner Nearby Requests:** each alert's own current radius instead of 25 km.
+- **After the SOS ends** the assigned helper no longer sees the reporter's phone or exact location.
+- New setting `SOS_RADIUS_START_KM` (default 5).
+- Tests added/updated (see ADR-123); not yet run. Not tried on a phone.
+
 ## 2026-12-30 — Profile fixes, auto-closing toasts, club picker, Google Play in-app updates, UPI back in AutoPay (ADR-121, ADR-122)
 
 Branch `profile-fixes`, committed and fast-forwarded to `master`. Mobile only; no server change, no migration.

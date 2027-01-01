@@ -6461,3 +6461,63 @@ status…" shows straight away and the status refresh relies on the app resuming
 methods appear is still decided by Razorpay and the account's enabled AutoPay methods. Not yet
 tried on a phone.
 
+
+## ADR-123: SOS visibility follows the dispatch radius — no network-wide feed, no fixed 25 km list
+
+**Status:** Accepted (2027-01-01). Not yet run against a live database or on a phone.
+
+**Context.** The owner asked why an SOS reaches everyone when it should reach only active riders
+within 5 or 10 km. Dispatch already works that way: `seedEscalation`/`tickEscalation` page active
+riders (Be findable on, SOS alerts on, fix under 30 minutes old) from 5 km, widening 5 km every
+5 minutes to 20 km, then admins. Four read paths ignored that radius:
+
+1. `POST /api/sos/alerts` broadcast every new alert on the `global` realtime channel, which
+   `GET /api/sse` drains into every signed-in web connection (the Chat screen opens one). ADR-110
+   redacted phone/email/GPS, but name, type, severity, city and description still went to the
+   whole network.
+2. `GET /api/sos/alerts` listed every alert within a fixed 25 km of whatever `lat`/`lng` the
+   client sent, with no check that the viewer was an active rider, and returned the distance to
+   the metre — a few calls from different points could recover the exact location.
+3. `GET /api/sos/alerts/[id]` returned the (redacted) alert and timeline to any signed-in user
+   holding the ID.
+4. A partner's "Nearby Requests" used a fixed 25 km, not the alert's own radius.
+
+The assigned helper also stayed "privileged" (phone, exact GPS) after the alert was resolved.
+
+**Decision.** One read-side rule, enforced in `sos.application.ts`: a non-admin Rider sees an alert
+only if they are its reporter or assigned helper, were paged for it (`Notification` row or
+`HELPER_OFFERED` timeline entry — `findAlertIdsNotifiedToUser`), already offered/declined, or are
+an active rider whose **saved** rider_location is within the alert's `currentRadiusMeters`.
+
+- Realtime: `POST` publishes with `RealtimeService.publishToAdmins`; `GET /api/sse` drops any
+  `sos_alert` left on `global` for non-admin connections. The admin live feed is unchanged.
+- List: `getNearbyAlertsForViewer`. A client `lat`/`lng` only refreshes the saved fix first, via
+  the same `updateLocationIfSharing` write and the same `rider-location-update` rate limit as
+  `PUT /api/rider-location` (over the limit, the refresh is skipped). A viewer who isn't active
+  gets `200 { alerts, reason }` with `LOCATION_SHARING_OFF`, `SOS_ALERTS_OFF` or `LOCATION_STALE`
+  instead of the old `400 LOCATION_REQUIRED`. Admins keep the network-wide list.
+- Detail: `getAlertByIdForViewer` returns `null` (404) outside the rule. The timeline drops the
+  per-candidate `HELPER_OFFERED` rows for anyone but the reporter and admins.
+- Distances shown to non-privileged viewers are rounded to 500 m (minimum 500 m), in the list,
+  the detail and the partner list.
+- Partner "Nearby Requests": each alert is listed only within its own `currentRadiusMeters` of the
+  partner's sent GPS (the query uses `SOS_RADIUS_MAX_KM`), Red filter unchanged.
+- `isPrivilegedViewer`: the assigned helper is privileged only while the alert is `ACTIVE`.
+- `SOS_RADIUS_START_KM` (default 5) replaces the two hard-coded 5000 m starting radii
+  (`domain/sos-visibility.ts`).
+
+No schema change: `SOSAlert.currentRadiusMeters` already exists.
+
+**Not changed.** Who gets paged, the SMS cap, escalation timing, and Service Provider access to
+alert detail (their Nearby Requests run on a live GPS fix that is never saved, so there is nothing
+server-side to check them against; Red stays hidden as before). Session endpoints still show the
+helper the reporter's details after completion. A client can still send a false GPS fix; the
+saved-location refresh, the shared rate limit and the rounding make that slower and less precise,
+not impossible.
+
+**Consequences.** A Rider with Be findable off no longer sees nearby alerts at all (by design);
+older app builds show an empty list for them, the new web and mobile builds show the reason. The
+list does one query for all active alerts plus two per call for the paged/responded lookup.
+Tests: `sos-visibility.test.ts` (new), updated `safety-location.test.ts` partner cases,
+`apps/web/app/api/sos/alerts/route.test.ts`, `apps/web/app/api/sse/route.test.ts`, mobile
+`sos_providers_test.dart`/`sos_repository_test.dart`. Written without running the suites.

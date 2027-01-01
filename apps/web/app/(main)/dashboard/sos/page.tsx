@@ -31,6 +31,14 @@ interface SOSAlert {
   distanceMeters?: number | null;
 }
 
+/** ADR-123 — SOS alerts are shown only to active riders (Be findable on, SOS alerts on, a recent
+ * location), the same riders who get paged. */
+const SOS_INACTIVE_REASON_TEXT: Record<string, string> = {
+  LOCATION_SHARING_OFF: "Turn on Be findable in Settings to see SOS alerts from riders near you.",
+  SOS_ALERTS_OFF: "SOS alerts are turned off in your Settings, so nearby SOS alerts aren't shown.",
+  LOCATION_STALE: "Your saved location is out of date. Share your location again to see nearby SOS alerts.",
+};
+
 const alertTypes = [
   { value: "ACCIDENT", label: "🚑 Accident", desc: "I've been in an accident" },
   { value: "LIFE_THREATENING", label: "🔥 Life Threatening", desc: "Life-threatening emergency" },
@@ -76,6 +84,8 @@ export default function SOSPage() {
   const [location, setLocation] = useState<{ latitude: number; longitude: number } | null>(null);
   const [locationError, setLocationError] = useState<string | null>(null);
   const [activeAlerts, setActiveAlerts] = useState<SOSAlert[]>([]);
+  // ADR-123 — why the list is limited/empty when the viewer isn't an active rider right now.
+  const [activeReason, setActiveReason] = useState<string | null>(null);
   const [alertSent, setAlertSent] = useState(false);
   const [profileWarning, setProfileWarning] = useState<string | null>(null);
 
@@ -120,13 +130,17 @@ export default function SOSPage() {
         : "ready";
 
   useEffect(() => {
-    // Alerts within range of the viewer's own location (the API 400s without one, admins are
-    // exempt) — no longer gated on membership (ADR-108).
+    // Alerts within the radius each SOS has actually reached, from the viewer's saved location
+    // (ADR-123 — sharing this fix refreshes it when Be findable is on) — no longer gated on
+    // membership (ADR-108).
     if (session?.user.role !== "ADMIN" && !location) return;
     const query = location ? `?lat=${location.latitude}&lng=${location.longitude}` : "";
     fetch(`/api/sos/alerts${query}`)
       .then((r) => r.json())
-      .then((data) => setActiveAlerts(data.alerts ?? []));
+      .then((data) => {
+        setActiveAlerts(data.alerts ?? []);
+        setActiveReason(data.reason ?? null);
+      });
   }, [location, session?.user.role]);
 
   function handleAlertSent(warning: string | null) {
@@ -214,6 +228,12 @@ export default function SOSPage() {
               </button>
               {locationError && <p className="mt-3 text-sm text-red-400">{locationError}</p>}
             </div>
+          ) : activeAlerts.length === 0 && activeReason ? (
+            <EmptyState
+              icon="📍"
+              title="Nearby SOS alerts are off for you"
+              description={SOS_INACTIVE_REASON_TEXT[activeReason] ?? SOS_INACTIVE_REASON_TEXT.LOCATION_SHARING_OFF}
+            />
           ) : activeAlerts.length === 0 ? (
             <EmptyState icon="✅" title="No active alerts" description="All clear right now." />
           ) : (

@@ -21,6 +21,27 @@ export const SOSService = {
     return getSafetyLocationModule().sos.getAlertById(alertId, viewer);
   },
 
+  /** ADR-123 — the nearby-alerts list for a non-admin viewer: only alerts inside the radius the
+   * SOS has actually reached (from the viewer's saved fix), or that the viewer was paged for.
+   * `freshFix`, when given, is saved first exactly like `PUT /api/rider-location` would. */
+  async getNearbyAlertsForViewer(viewer: AlertViewer, freshFix?: { latitude: number; longitude: number }) {
+    return getSafetyLocationModule().sos.getNearbyAlertsForViewer(viewer, freshFix);
+  },
+
+  /** ADR-123 — alert detail by ID, `null` for a Rider who is outside the rule above. */
+  async getAlertByIdForViewer(alertId: string, viewer: AlertViewer): Promise<SOSAlertDTO | null> {
+    return getSafetyLocationModule().sos.getAlertByIdForViewer(alertId, viewer);
+  },
+
+  /** ADR-123 — the timeline as one viewer may see it. The per-candidate dispatch rows
+   * (`HELPER_OFFERED`, one per person paged) are for the reporter and admins only; everyone else
+   * gets the alert's own status events. */
+  async getTimelineForViewer(alertId: string, viewer: { userId: string; isAdmin: boolean }, reporterId: string) {
+    const events = await getSafetyLocationModule().ports.sosTimeline.listForAlert(alertId);
+    if (viewer.isAdmin || viewer.userId === reporterId) return events;
+    return events.filter((e) => e.type !== "HELPER_OFFERED");
+  },
+
   /** A rider's own open alerts, regardless of location-sharing state — for a "your active SOS
    * alert" Home banner, distinct from `getActiveAlerts`'s location-gated community browse list. */
   async getMyActiveAlerts(userId: string): Promise<SOSAlertDTO[]> {

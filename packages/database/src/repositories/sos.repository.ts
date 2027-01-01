@@ -315,6 +315,29 @@ export async function updateEscalationState(
   });
 }
 
+/** ADR-123 — which of these alerts this user was actually paged for (the reverse lookup of
+ * `findNotifiedUserIdsForAlert` below, over many alerts in two queries instead of one pair per
+ * alert). Same two sources: an in-app `Notification` row, or a `HELPER_OFFERED` timeline event
+ * whose `metadata.candidateId` is this user. Used by the read-side visibility rule: someone who
+ * was paged keeps seeing that alert even after they move out of its radius. */
+export async function findAlertIdsNotifiedToUser(userId: string, alertIds: string[]): Promise<Set<string>> {
+  if (alertIds.length === 0) return new Set();
+  const [rows, offered] = await Promise.all([
+    prisma.notification.findMany({
+      where: { userId, entity: "sos_alert", entityId: { in: alertIds } },
+      select: { entityId: true },
+    }),
+    prisma.sOSTimelineEvent.findMany({
+      where: { alertId: { in: alertIds }, type: "HELPER_OFFERED", metadata: { path: ["candidateId"], equals: userId } },
+      select: { alertId: true },
+    }),
+  ]);
+  const ids = new Set<string>();
+  for (const r of rows) if (r.entityId) ids.add(r.entityId);
+  for (const e of offered) ids.add(e.alertId);
+  return ids;
+}
+
 /** De-dup source for radius-expansion notifications — who's already been told about this
  * alert, so a wider radius only notifies the newly-in-range riders. Reuses the Notification
  * table every dispatch already writes to, instead of a new join table.

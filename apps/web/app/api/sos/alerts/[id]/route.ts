@@ -2,8 +2,8 @@ import { NextResponse } from "next/server";
 import { SOSService, SOSSessionService, isServiceProviderAccountType } from "@bikie/services";
 import { requireSosAccess } from "@/lib/require-role";
 
-/** Alert detail + timeline — same visibility posture as the active-alerts list (any member,
- * not just the reporter/admin; that list already shows full reporter contact info by city).
+/** Alert detail + timeline — same visibility rule as the active-alerts list (ADR-123: paged,
+ * already responded, or an active rider inside the alert's current radius).
  * The active session, if one exists, is only attached for its participants or an admin.
  * `requireSosAccess` (not `requireMembership`) — a Service Provider clicking in from "Nearby
  * Requests" holds a Partner membership, not a Rider one. ADR-064 — a RED/EMERGENCY alert that
@@ -16,14 +16,18 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const { id } = await params;
   // ADR-045 — redacted (phone/email/exact location nulled) unless this viewer is the reporter,
   // the assigned helper, or an admin.
-  const alert = await SOSService.getAlertById(id, {
+  // ADR-123 — a Rider who is neither the reporter, the assigned helper, nor an admin only gets
+  // this alert if they were paged for it, already offered/declined, or are an active rider inside
+  // its current radius; anyone else gets the same NOT_FOUND as a missing ID.
+  const viewer = {
     userId: authSession.user.id,
     isAdmin: authSession.user.role === "ADMIN",
     isServiceProvider: isServiceProviderAccountType(authSession.user),
-  });
+  };
+  const alert = await SOSService.getAlertByIdForViewer(id, viewer);
   if (!alert) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
 
-  const timeline = await SOSService.getTimeline(id);
+  const timeline = await SOSService.getTimelineForViewer(id, viewer, alert.userId);
 
   let sosSession = null;
   if (alert.assignedHelperId) {

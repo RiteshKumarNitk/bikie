@@ -91,6 +91,7 @@ export function emptyRepos(overrides: Partial<SafetyLocationPorts> = {}): Partia
       autoDisableStaleSharing: vi.fn(async () => 0),
       setReceiveSosAlerts: vi.fn(async () => undefined),
       getReceiveSosAlerts: vi.fn(async () => true),
+      getViewerFix: vi.fn(async () => null),
     },
     partnerDispatch: {
       findNearPoint: vi.fn(async () => []),
@@ -118,6 +119,7 @@ export function emptyRepos(overrides: Partial<SafetyLocationPorts> = {}): Partia
       claimAlertForEscalation: vi.fn(async () => true),
       updateEscalationState: vi.fn(async () => undefined),
       findNotifiedUserIdsForAlert: vi.fn(async () => new Set<string>()),
+      findAlertIdsNotifiedToUser: vi.fn(async () => new Set<string>()),
       getOpenAlertsNearPoint: vi.fn(async () => []),
       cancelAlert: vi.fn(async () => 1),
     },

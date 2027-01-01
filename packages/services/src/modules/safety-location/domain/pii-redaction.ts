@@ -23,12 +23,18 @@ export type RawSOSAlertDTO = Omit<SOSAlertDTO, "userEmail" | "latitude" | "longi
  * pre-assignment viewer and gets the redacted shape.
  */
 export function isPrivilegedViewer(
-  alert: Pick<SOSAlertDTO, "userId" | "assignedHelperId">,
+  alert: Pick<SOSAlertDTO, "userId" | "assignedHelperId"> & { status?: string },
   viewer: { userId: string; isAdmin: boolean },
 ): boolean {
   if (viewer.isAdmin) return true;
   if (alert.userId === viewer.userId) return true;
-  if (alert.assignedHelperId && alert.assignedHelperId === viewer.userId) return true;
+  // ADR-123 — the assigned helper needs the reporter's phone and exact location only while the
+  // emergency is open. Once the alert is RESOLVED/FALSE_ALARM (or any other closed status), the
+  // helper falls back to the redacted shape like any other viewer. `status` is optional only so
+  // older callers that never passed it keep their previous behavior.
+  if (alert.assignedHelperId && alert.assignedHelperId === viewer.userId) {
+    return alert.status === undefined || alert.status === "ACTIVE";
+  }
   return false;
 }
 
