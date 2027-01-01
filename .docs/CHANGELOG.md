@@ -17,7 +17,7 @@ Server, web and mobile. No migration.
 - **Partner Nearby Requests:** each alert's own current radius instead of 25 km.
 - **After the SOS ends** the assigned helper no longer sees the reporter's phone or exact location.
 - New setting `SOS_RADIUS_START_KM` (default 5).
-- Tests added/updated (see ADR-123); not yet run. Not tried on a phone.
+- Tests: `pnpm -w run test` 950/950, `pnpm typecheck` clean. `flutter test`/`flutter analyze` not run. Not tried on a phone.
 
 ## 2026-12-30 — Profile fixes, auto-closing toasts, club picker, Google Play in-app updates, UPI back in AutoPay (ADR-121, ADR-122)
 

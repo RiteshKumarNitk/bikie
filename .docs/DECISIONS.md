@@ -6464,7 +6464,7 @@ tried on a phone.
 
 ## ADR-123: SOS visibility follows the dispatch radius — no network-wide feed, no fixed 25 km list
 
-**Status:** Accepted (2027-01-01). Not yet run against a live database or on a phone.
+**Status:** Accepted (2027-01-01). Unit/route tests pass; not yet run against a live database or on a phone.
 
 **Context.** The owner asked why an SOS reaches everyone when it should reach only active riders
 within 5 or 10 km. Dispatch already works that way: `seedEscalation`/`tickEscalation` page active
@@ -6520,4 +6520,4 @@ older app builds show an empty list for them, the new web and mobile builds show
 list does one query for all active alerts plus two per call for the paged/responded lookup.
 Tests: `sos-visibility.test.ts` (new), updated `safety-location.test.ts` partner cases,
 `apps/web/app/api/sos/alerts/route.test.ts`, `apps/web/app/api/sse/route.test.ts`, mobile
-`sos_providers_test.dart`/`sos_repository_test.dart`. Written without running the suites.
+`sos_providers_test.dart`/`sos_repository_test.dart`. `pnpm -w run test` 950/950, `pnpm typecheck` clean (all 9 packages). Flutter suites not run here (no Flutter SDK).

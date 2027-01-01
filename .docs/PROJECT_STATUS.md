@@ -74,7 +74,7 @@ what had actually shipped — that file's content is now merged into this matrix
 (Newest first — see `.docs/CHANGELOG.md` for full detail on each.)
 
 0. SOS visible only inside its own dispatch radius (ADR-123, 2027-01-01), pull request against
-   `master`, **not merged, tests written but not run, not tried on a phone**. Admin-only realtime
+   `master`, **not merged; vitest 950/950 and typecheck clean, Flutter tests not run, not tried on a phone**. Admin-only realtime
    feed, nearby list and alert detail from the viewer's saved location and the alert's current
    radius, 500 m rounded distances, partner list on the alert's own radius, helper loses contact
    details after the SOS ends, `SOS_RADIUS_START_KM`.
