@@ -2,9 +2,8 @@
  * Coverage for a real PII leak: the `global` broadcast channel fans every event out to every
  * authenticated SSE connection (any Rider/Service Provider with the Chat screen open, not just
  * admins watching the SOS live feed — `ChatArea.tsx`/`use-sse.ts` already opens one on normal
- * use). A raw `sos_alert` event previously went out unredacted to all of them. This asserts the
- * route now redacts it per-connection (ADR-045) before emitting — full detail only for the
- * reporter, the assigned helper, or an admin.
+ * use). A raw `sos_alert` event previously went out unredacted to all of them (ADR-110 redacted
+ * it per connection). ADR-123 goes further: SOS alerts reach only admin connections over SSE.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -74,39 +73,44 @@ describe("GET /api/sse", () => {
     vi.resetAllMocks();
   });
 
-  it("redacts a raw sos_alert broadcast for an unrelated, non-admin viewer", async () => {
-    getServerSession.mockResolvedValueOnce({ user: { id: "bystander-1", role: "RENTER" } });
-    mockOneGlobalAlertEvent();
+  // ADR-123 — a new SOS is published to the admin channel only; any `sos_alert` still sitting on
+  // `global` (from an older server version) is dropped for every non-admin connection, the
+  // reporter's own included, rather than sent network-wide.
+  it.each([["an unrelated viewer", "bystander-1"], ["the reporter", "reporter-1"]])(
+    "never emits a global sos_alert to %s (non-admin)",
+    async (_label, userId) => {
+      getServerSession.mockResolvedValueOnce({ user: { id: userId, role: "RENTER" } });
+      mockOneGlobalAlertEvent();
 
-    const res = await GET();
-    const reader = res.body!.getReader();
-    await readEvent(reader); // "connected"
+      const res = await GET();
+      const reader = res.body!.getReader();
+      await readEvent(reader); // "connected"
 
-    await vi.advanceTimersByTimeAsync(2000);
-    const { event, data } = await readEvent(reader);
+      await vi.advanceTimersByTimeAsync(30_000);
+      const { event } = await readEvent(reader);
 
-    expect(event).toBe("sos_alert");
-    expect(data.userPhone).toBeNull();
-    expect(data.userEmail).toBeNull();
-    expect(data.latitude).toBeNull();
-    expect(data.longitude).toBeNull();
-    expect(data.formattedAddress).toBeNull();
-    expect(data.userName).toBe("Reporter One"); // non-PII fields stay usable
-  });
+      expect(event).toBe("heartbeat");
+    },
+  );
 
-  it("keeps the full alert intact on the reporter's own connection", async () => {
-    getServerSession.mockResolvedValueOnce({ user: { id: "reporter-1", role: "RENTER" } });
-    mockOneGlobalAlertEvent();
+  it("still delivers the admin-channel sos_alert to an admin connection", async () => {
+    getServerSession.mockResolvedValueOnce({ user: { id: "admin-1", role: "ADMIN" } });
+    drainBroadcastSince.mockImplementation(async (channel: string) => {
+      if (channel === "admin") {
+        return { events: [{ event: "sos_alert", data: rawAlert, ts: Date.now() }], cursor: 1 };
+      }
+      return { events: [], cursor: 0 };
+    });
 
     const res = await GET();
     const reader = res.body!.getReader();
     await readEvent(reader);
 
     await vi.advanceTimersByTimeAsync(2000);
-    const { data } = await readEvent(reader);
+    const { event, data } = await readEvent(reader);
 
+    expect(event).toBe("sos_alert");
     expect(data.userPhone).toBe("+91-9999999999");
-    expect(data.latitude).toBe(26.9);
   });
 
   it("keeps the full alert intact for an admin connection", async () => {

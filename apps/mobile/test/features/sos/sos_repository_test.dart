@@ -248,6 +248,21 @@ void main() {
       verify(() => dio.get('/api/sos/alerts', queryParameters: {'lat': 12.9716, 'lng': 77.5946})).called(1);
     });
 
+    test('getActiveWithReason() returns the server reason when the caller is not an active rider (ADR-123)', () async {
+      when(() => dio.get(any())).thenAnswer(
+        (_) async => Response(
+          requestOptions: RequestOptions(path: '/api/sos/alerts'),
+          statusCode: 200,
+          data: {'alerts': [], 'reason': 'LOCATION_STALE'},
+        ),
+      );
+
+      final result = await repository.getActiveWithReason();
+
+      expect(result.alerts, isEmpty);
+      expect(result.reason, 'LOCATION_STALE');
+    });
+
     test('getHistory() gets /api/sos/alerts/history and parses the alerts list', () async {
       when(() => dio.get(any())).thenAnswer(
         (_) async => Response(

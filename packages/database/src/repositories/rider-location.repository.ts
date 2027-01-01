@@ -39,6 +39,32 @@ export async function getReceiveSosAlerts(userId: string): Promise<boolean> {
   return row?.receiveSosAlerts ?? true;
 }
 
+/** ADR-123 — the caller's own saved fix plus both SOS toggles, for the read-side SOS visibility
+ * rule (who may see an alert outside dispatch). `null` when the rider has never touched either
+ * toggle or shared a fix. Latitude/longitude come out of the PostGIS point the same way every
+ * other read here gets at it — via raw SQL, since Prisma can't see the `location` column. */
+export async function getViewerFix(userId: string): Promise<{
+  sharingEnabled: boolean;
+  receiveSosAlerts: boolean;
+  latitude: number | null;
+  longitude: number | null;
+  updatedAt: Date;
+} | null> {
+  const rows = await prisma.$queryRaw<
+    Array<{ sharingEnabled: boolean; receiveSosAlerts: boolean; latitude: number | null; longitude: number | null; updatedAt: Date }>
+  >`
+    SELECT rl."sharingEnabled" AS "sharingEnabled",
+           rl."receiveSosAlerts" AS "receiveSosAlerts",
+           ST_Y(rl."location"::geometry) AS "latitude",
+           ST_X(rl."location"::geometry) AS "longitude",
+           rl."updatedAt" AS "updatedAt"
+    FROM "rider_location" rl
+    WHERE rl."userId" = ${userId}
+    LIMIT 1
+  `;
+  return rows[0] ?? null;
+}
+
 /**
  * Updates the GPS fix. Requires sharing to already be enabled — returns the affected row
  * count so the caller can reject if consent isn't on, rather than trusting the client to only

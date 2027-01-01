@@ -4,13 +4,16 @@ import { sosAlertCreateSchema, sosActiveAlertsQuerySchema } from "@bikie/validat
 import { requireMembership, requireSosAccess } from "@/lib/require-role";
 import { enforceRateLimit } from "@/lib/rate-limit";
 
-// ADR-042: GPS radius around the viewer, not a same-city text match — matches the radius used
-// for GET /api/partners/nearby.
-const ALERT_VISIBILITY_RADIUS_METERS = 25_000;
-
 /** ADR-108 — browsing nearby alerts to respond to is part of the same free-for-Riders path as
  * viewing/offering on one directly; `requireSosAccess()`, not `requireMembership()`. Creating an
- * alert below (`POST`) is unaffected and stays on `requireMembership()` — sending stays paid. */
+ * alert below (`POST`) is unaffected and stays on `requireMembership()` — sending stays paid.
+ *
+ * ADR-123 — visibility follows the radius the SOS has actually been dispatched to, from the
+ * viewer's SAVED location (the same one dispatch pages by), not a fixed 25 km around whatever
+ * `lat`/`lng` the client sends. A `lat`/`lng` pair is still accepted, but only to refresh the
+ * viewer's saved fix first (a no-op unless Be findable is on). A viewer who isn't an active rider
+ * gets `200 { alerts: [...], reason }` — `reason` says what to turn on — instead of the old
+ * `400 LOCATION_REQUIRED`. Admins still see every alert network-wide. */
 export async function GET(request: Request) {
   const { session, error } = await requireSosAccess();
   if (error) return error;
@@ -22,38 +25,38 @@ export async function GET(request: Request) {
   }
   const { lat, lng } = parsed.data;
 
-  // Admins monitor the whole network and are allowed to see every alert (the admin SOS page
-  // says so explicitly); everyone else only sees alerts — including reporter name/phone/email
-  // and exact GPS — within range of their own current location. Enforced server-side rather
-  // than left to the client to opt into, since a member could otherwise just omit the filter to
-  // see every alert network-wide.
-  if (session.user.role !== "ADMIN" && (lat === undefined || lng === undefined)) {
-    return NextResponse.json(
-      { error: "LOCATION_REQUIRED", message: "Share your location to see nearby SOS alerts." },
-      { status: 400 },
-    );
-  }
-
-  const location = lat !== undefined && lng !== undefined
-    ? { latitude: lat, longitude: lng, radiusMeters: ALERT_VISIBILITY_RADIUS_METERS }
-    : undefined;
-  // ADR-045 — each returned alert is redacted (phone/email/exact location nulled) unless this
-  // viewer is its reporter, its assigned helper, or an admin. ADR-064 — a RED/EMERGENCY alert is
-  // additionally hidden from a Service Provider (other than their own) viewer entirely, same as
-  // it's already excluded from dispatch and from their own "Nearby Requests" browse list.
-  const alerts = await SOSService.getActiveAlerts(location, {
+  const viewer = {
     userId: session.user.id,
     isAdmin: session.user.role === "ADMIN",
     isServiceProvider: isServiceProviderAccountType(session.user),
-  });
-  return NextResponse.json({ alerts });
+  };
+
+  if (viewer.isAdmin) {
+    const alerts = await SOSService.getActiveAlerts(undefined, viewer);
+    return NextResponse.json({ alerts, reason: null });
+  }
+
+  // The fix refresh shares the `PUT /api/rider-location` budget, so polling this list can't be
+  // used to move the saved location around faster than the location endpoint itself allows. Over
+  // budget just skips the refresh; the list still comes back from the last saved fix.
+  let freshFix: { latitude: number; longitude: number } | undefined;
+  if (lat !== undefined && lng !== undefined) {
+    const limited = await enforceRateLimit("rider-location-update", session.user.id, {
+      requests: 30,
+      windowSeconds: 300,
+    });
+    if (!limited) freshFix = { latitude: lat, longitude: lng };
+  }
+
+  const { alerts, reason } = await SOSService.getNearbyAlertsForViewer(viewer, freshFix);
+  return NextResponse.json({ alerts, reason });
 }
 
 export async function POST(request: Request) {
   const { session, error } = await requireMembership();
   if (error) return error;
 
-  // SOS alerts fan out to every connected client + SMS/WhatsApp/email — cap how often one
+  // SOS alerts fan out to nearby riders + SMS/WhatsApp/email — cap how often one
   // account can trigger that (real emergencies are rare; 5 per 5 minutes is generous
   // headroom over a genuine false-alarm-then-correction flow while blocking spam/abuse).
   const rateLimitError = await enforceRateLimit("sos-alert-create", session.user.id, {
@@ -80,10 +83,12 @@ export async function POST(request: Request) {
     return null;
   });
 
-  // Broadcast to all connected clients (admin live feed + SSE subscribers). Best-effort only —
-  // a Redis failure here must never abort the response or block the real dispatch above, which
-  // has already run by this point regardless of what happens next.
-  await RealtimeService.publishGlobal("sos_alert", alert).catch((err) => {
+  // Admin live feed only (ADR-123). The `global` channel reaches every signed-in SSE connection
+  // (any Rider/Service Provider with Chat open), so an SOS broadcast there went to the whole
+  // network regardless of distance — nearby riders are reached by the dispatch above instead.
+  // Best-effort only — a Redis failure here must never abort the response or block the real
+  // dispatch above, which has already run by this point regardless of what happens next.
+  await RealtimeService.publishToAdmins("sos_alert", alert).catch((err) => {
     console.error("[SOS][BROADCAST] failed", err);
   });
 

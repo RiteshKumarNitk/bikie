@@ -3,6 +3,7 @@ import { maskPhone, toE164Phone } from "../../communications/domain/phone";
 import type { CommunicationsPorts } from "../../communications/public";
 import { partnerMatchesAlertType } from "../domain/partner-mapping";
 import { deriveSeverity } from "../domain/severity";
+import { sosRadiusMaxMeters, sosRadiusStartMeters } from "../domain/sos-visibility";
 import type { SOSRecipient } from "../domain/dispatch-message";
 import type { RawSOSAlertDTO, SafetyLocationPorts } from "../ports";
 import {
@@ -15,9 +16,10 @@ import {
   type SOSDispatchSummary,
 } from "./fan-out.application";
 
-const INITIAL_RADIUS_METERS = 5000;
+// ADR-123 — the starting radius is a setting (SOS_RADIUS_START_KM, default 5 km) shared with
+// alert creation and the read-side visibility rule, not a constant repeated per file.
 const radiusStepMeters = () => Number(process.env.SOS_RADIUS_STEP_KM ?? "5") * 1000;
-const radiusMaxMeters = () => Number(process.env.SOS_RADIUS_MAX_KM ?? "20") * 1000;
+const radiusMaxMeters = sosRadiusMaxMeters;
 const tierTimeoutMs = () => Number(process.env.SOS_TIER_TIMEOUT_SECONDS ?? "300") * 1000;
 // Shorter window before falling through to the general population — community members get
 // first crack, not the only crack (ADR-033 Phase D).
@@ -230,8 +232,8 @@ export function createEscalationApplication(ports: SafetyLocationPorts) {
     const availability = resolveChannelAvailability(communications, settings);
 
     const [nearby, providers] = await Promise.all([
-      resolveNearbyRiders(alert, ports, INITIAL_RADIUS_METERS),
-      resolveServiceProviders(alert, ports, INITIAL_RADIUS_METERS),
+      resolveNearbyRiders(alert, ports, sosRadiusStartMeters()),
+      resolveServiceProviders(alert, ports, sosRadiusStartMeters()),
     ]);
     const nearbyUserIds = nearby.filter((r): r is SOSRecipient & { userId: string } => Boolean(r.userId)).map((r) => r.userId);
     const communityIds = nearbyUserIds.length > 0
@@ -259,12 +261,12 @@ export function createEscalationApplication(ports: SafetyLocationPorts) {
 
     await ports.sosAlerts.updateEscalationState(alert.id, {
       escalationTier: tier,
-      currentRadiusMeters: INITIAL_RADIUS_METERS,
+      currentRadiusMeters: sosRadiusStartMeters(),
       nextEscalationAt: new Date(Date.now() + timeoutMs),
     });
 
     console.log(
-      `[SOS][ESCALATE][SEED] alert=${alert.id} tier=${tier} radius=${INITIAL_RADIUS_METERS}m ` +
+      `[SOS][ESCALATE][SEED] alert=${alert.id} tier=${tier} radius=${sosRadiusStartMeters()}m ` +
         `ridersNotified=${ridersToNotify.length} providersNotified=${providers.length} totalNearby=${nearby.length}`,
     );
 
@@ -294,8 +296,8 @@ export function createEscalationApplication(ports: SafetyLocationPorts) {
     if (alert.escalationTier === "NEARBY_RIDERS_COMMUNITY") {
       const alreadyNotified = await ports.sosAlerts.findNotifiedUserIdsForAlert(alert.id);
       const [nearby, providers] = await Promise.all([
-        resolveNearbyRiders(alert, ports, INITIAL_RADIUS_METERS),
-        resolveServiceProviders(alert, ports, INITIAL_RADIUS_METERS, alreadyNotified),
+        resolveNearbyRiders(alert, ports, sosRadiusStartMeters()),
+        resolveServiceProviders(alert, ports, sosRadiusStartMeters(), alreadyNotified),
       ]);
       const freshRiders = nearby.filter((r) => !r.userId || !alreadyNotified.has(r.userId));
       const freshCandidates = [...freshRiders, ...providers];
@@ -313,7 +315,7 @@ export function createEscalationApplication(ports: SafetyLocationPorts) {
       });
       await ports.sosAlerts.updateEscalationState(alert.id, {
         escalationTier: "NEARBY_RIDERS_GENERAL",
-        currentRadiusMeters: INITIAL_RADIUS_METERS,
+        currentRadiusMeters: sosRadiusStartMeters(),
         nextEscalationAt: new Date(Date.now() + tierTimeoutMs()),
       });
       console.log(

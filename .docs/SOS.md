@@ -303,6 +303,23 @@ failure is always a safe no-op, never a bug that quietly drops an alert).
 
 ---
 
+### 4c. Who can see an alert outside dispatch (ADR-123)
+
+The read paths follow the same radius as paging. A non-admin Rider sees an alert (nearby list or
+detail by ID) only if they are its reporter or assigned helper, were paged for it, already
+offered/declined, or are an active rider (Be findable on, SOS alerts on, saved fix under 30
+minutes old) whose **saved** location is inside the alert's `currentRadiusMeters`. A client
+`lat`/`lng` on `GET /api/sos/alerts` only refreshes the saved fix (same write and rate limit as
+`PUT /api/rider-location`). An inactive viewer gets `{ alerts, reason }`
+(`LOCATION_SHARING_OFF` / `SOS_ALERTS_OFF` / `LOCATION_STALE`). New alerts go to the admin realtime
+channel only; `GET /api/sse` never sends `sos_alert` to a non-admin. Distances for non-privileged
+viewers are rounded to 500 m. A partner's Nearby Requests list each alert only within its own
+current radius. Service Providers keep the ADR-064 detail rule (their GPS fix is never saved).
+Code: `domain/sos-visibility.ts`, `sos.application.ts` (`getNearbyAlertsForViewer`,
+`getAlertByIdForViewer`).
+
+---
+
 ## 5. Offer → accept → session lifecycle
 
 Not a simple "notify → done" flow. A responder's relationship to an alert is tracked as an
@@ -401,7 +418,7 @@ exactly where).
 
 | Route | Method | Who | Notes |
 | ----------------------------------------------- | ------ | ------------------ | -------------------------------------------------------------------- |
-| `/api/sos/alerts` | GET | Member | `?lat=&lng=` (ADR-042) — 25km radius around the viewer; non-admin must supply both. Results redacted per §6. Admin sees every alert network-wide, unfiltered. Open to approved Service Providers too (ADR-046b) — they're always also Riders. |
+| `/api/sos/alerts` | GET | Member | ADR-123: alerts inside each alert's current radius of the viewer's saved fix, or that the viewer was paged for (§4c); `?lat=&lng=` only refreshes the saved fix; inactive viewers get a `reason`. Was: 25km around the supplied point (ADR-042). Results redacted per §6. Admin sees every alert network-wide, unfiltered. Open to approved Service Providers too (ADR-046b) — they're always also Riders. |
 | `/api/sos/alerts` | POST | Member | Create + immediate fan-out + tier-1 escalation seed. Tier-1 Service Providers only seeded for an Amber/Assistance alert (ADR-064) — a Red/Emergency alert's tier-1 leg is riders-only. |
 | `/api/sos/alerts/history` | GET | Session | Caller's own past alerts. |
 | `/api/sos/alerts/[id]` | GET | Member | Alert + timeline. Redacted per §6 unless privileged. |

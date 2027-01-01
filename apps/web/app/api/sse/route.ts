@@ -41,7 +41,12 @@ export async function GET() {
           adminCursor = admin.cursor;
           adminEvents = admin.events;
         }
-        for (const { event, data } of [...inboxEvents, ...global.events, ...adminEvents]) {
+        // ADR-123 — SOS alerts are published to the admin channel only. Any `sos_alert` still
+        // found on `global` (an older server version's broadcast, still in Redis) is dropped for
+        // non-admin connections rather than sent network-wide; nearby riders are reached by
+        // dispatch, not by this feed.
+        const globalEvents = isAdmin ? global.events : global.events.filter((e) => e.event !== "sos_alert");
+        for (const { event, data } of [...inboxEvents, ...globalEvents, ...adminEvents]) {
           // ADR-045 — the `global` broadcast channel is fanned out to every authenticated
           // connection (any Rider/Service Provider with the Chat screen open included, not just
           // admins watching the SOS feed), so a raw `sos_alert` payload must be redacted

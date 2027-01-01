@@ -8,12 +8,10 @@ import type {
 import { haversineDistanceMeters } from "../domain/eta";
 import { partnerMatchesAlertType } from "../domain/partner-mapping";
 import { deriveSeverity } from "../domain/severity";
+import { roundDistanceForViewer, sosRadiusMaxMeters } from "../domain/sos-visibility";
 import { getReputationModule, type ReputationApplication } from "../../reputation/public";
 import type { SafetyLocationPorts } from "../ports";
 
-/** Same fixed radius `resolveServiceProviders` (escalation.application.ts) uses for dispatch —
- * one "nearby" meaning, whether a partner is being paged automatically or browsing on their own. */
-const SOS_PARTNER_ELIGIBILITY_RADIUS_METERS = 25_000;
 
 function startOfTodayUtc(): Date {
   const now = new Date();
@@ -52,13 +50,19 @@ export function createPartnerDashboardApplication(
     const partner = await ports.partnerDispatch.getEligibilityFields(userId);
     if (!partner || partner.verificationStatus === "SUSPENDED" || !partner.isAvailable) return [];
 
+    // ADR-123 — each alert is listed only inside the radius its own dispatch has reached
+    // (`currentRadiusMeters`, widening 5 -> 20 km), the same "nearby" that paging uses, instead of
+    // a fixed 25 km. The query itself only needs the largest radius escalation can ever reach.
     const open = await ports.sosAlerts.getOpenAlertsNearPoint(
       location.latitude,
       location.longitude,
-      SOS_PARTNER_ELIGIBILITY_RADIUS_METERS,
+      sosRadiusMaxMeters(),
     );
     const typeMatched = open.filter(
-      (a) => deriveSeverity(a.type) !== "EMERGENCY" && partnerMatchesAlertType(partner, a.type),
+      (a) =>
+        deriveSeverity(a.type) !== "EMERGENCY" &&
+        partnerMatchesAlertType(partner, a.type) &&
+        haversineDistanceMeters(location.latitude, location.longitude, a.latitude, a.longitude) <= a.currentRadiusMeters,
     );
 
     // ADR-045 — an alert this partner already offered on or declined shouldn't keep reappearing
@@ -72,7 +76,8 @@ export function createPartnerDashboardApplication(
         type: a.type,
         severity: a.severity,
         city: a.city,
-        distanceMeters: Math.round(haversineDistanceMeters(location.latitude, location.longitude, a.latitude, a.longitude)),
+        // Rounded to 500 m (ADR-123), like every other pre-assignment view of an alert.
+        distanceMeters: roundDistanceForViewer(haversineDistanceMeters(location.latitude, location.longitude, a.latitude, a.longitude)),
         createdAt: a.createdAt,
       }))
       .sort((a, b) => a.distanceMeters - b.distanceMeters);

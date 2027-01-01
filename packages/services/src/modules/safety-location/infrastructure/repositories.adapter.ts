@@ -49,6 +49,7 @@ export function createSosAlertRepositoryAdapter(): SosAlertRepositoryPort {
     claimAlertForEscalation: (alertId, dueBefore) => sosRepository.claimAlertForEscalation(alertId, dueBefore),
     updateEscalationState: (alertId, data) => sosRepository.updateEscalationState(alertId, data),
     findNotifiedUserIdsForAlert: (alertId) => sosRepository.findNotifiedUserIdsForAlert(alertId),
+    findAlertIdsNotifiedToUser: (userId, alertIds) => sosRepository.findAlertIdsNotifiedToUser(userId, alertIds),
     getOpenAlertsNearPoint: (latitude, longitude, radiusMeters) =>
       sosRepository.getOpenAlertsNearPoint(latitude, longitude, radiusMeters),
     cancelAlert: (alertId, userId) => sosRepository.cancelAlert(alertId, userId),
@@ -160,6 +161,7 @@ export function createRiderLocationRepositoryAdapter(): RiderLocationRepositoryP
     autoDisableStaleSharing: (minutes) => riderLocationRepository.autoDisableStaleSharing(minutes),
     setReceiveSosAlerts: (userId, enabled) => riderLocationRepository.setReceiveSosAlerts(userId, enabled),
     getReceiveSosAlerts: (userId) => riderLocationRepository.getReceiveSosAlerts(userId),
+    getViewerFix: (userId) => riderLocationRepository.getViewerFix(userId),
   };
 }
 

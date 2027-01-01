@@ -45,7 +45,17 @@ class SosScreen extends ConsumerWidget {
         label: const Text('Send SOS'),
       ),
       body: alerts.when(
-        data: (list) {
+        data: (result) {
+          final list = result.alerts;
+          if (list.isEmpty && result.reason != null) {
+            return EmptyState(
+              icon: Icons.location_off_outlined,
+              title: 'Nearby SOS alerts are off for you',
+              message: _inactiveReasonText(result.reason!),
+              actionLabel: result.reason == 'LOCATION_STALE' ? 'Share my location' : null,
+              onAction: result.reason == 'LOCATION_STALE' ? () => _shareLocation(context, ref) : null,
+            );
+          }
           if (list.isEmpty) {
             return EmptyState(
               icon: Icons.shield_outlined,
@@ -86,6 +96,19 @@ class SosScreen extends ConsumerWidget {
         },
       ),
     );
+  }
+
+  /// ADR-123: SOS alerts are shown only to active riders (Be findable on, SOS alerts on, a
+  /// recent location) — the same riders who get paged.
+  static String _inactiveReasonText(String reason) {
+    switch (reason) {
+      case 'SOS_ALERTS_OFF':
+        return "SOS alerts are turned off in your settings, so nearby SOS alerts aren't shown.";
+      case 'LOCATION_STALE':
+        return 'Your saved location is out of date. Share your location again to see nearby SOS alerts.';
+      default:
+        return 'Turn on Be findable in settings to see SOS alerts from riders near you.';
+    }
   }
 
   /// ADR-042: a one-shot GPS fix, same permission flow as sending an alert

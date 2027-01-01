@@ -46,15 +46,26 @@ void main() {
     addTearDown(container.dispose);
   });
 
-  test('activeSosAlertsProvider delegates to SosRepository.getActive', () async {
-    when(() => repository.getActive(latitude: any(named: 'latitude'), longitude: any(named: 'longitude')))
-        .thenAnswer((_) async => [_alert()]);
+  test('activeSosAlertsProvider delegates to SosRepository.getActiveWithReason', () async {
+    when(() => repository.getActiveWithReason(latitude: any(named: 'latitude'), longitude: any(named: 'longitude')))
+        .thenAnswer((_) async => SosActiveAlerts(alerts: [_alert()]));
 
     final result = await container.read(activeSosAlertsProvider.future);
 
-    expect(result, hasLength(1));
-    expect(result.single.status, 'ACTIVE');
-    verify(() => repository.getActive(latitude: null, longitude: null)).called(1);
+    expect(result.alerts, hasLength(1));
+    expect(result.alerts.single.status, 'ACTIVE');
+    expect(result.reason, isNull);
+    verify(() => repository.getActiveWithReason(latitude: null, longitude: null)).called(1);
+  });
+
+  test('activeSosAlertsProvider passes through why the list is empty (ADR-123)', () async {
+    when(() => repository.getActiveWithReason(latitude: any(named: 'latitude'), longitude: any(named: 'longitude')))
+        .thenAnswer((_) async => const SosActiveAlerts(alerts: [], reason: 'LOCATION_SHARING_OFF'));
+
+    final result = await container.read(activeSosAlertsProvider.future);
+
+    expect(result.alerts, isEmpty);
+    expect(result.reason, 'LOCATION_SHARING_OFF');
   });
 
   test('sosHistoryProvider delegates to SosRepository.getHistory', () async {
@@ -68,7 +79,7 @@ void main() {
   });
 
   test('activeSosAlertsProvider surfaces an ApiException as an AsyncError rather than throwing synchronously', () async {
-    when(() => repository.getActive(latitude: any(named: 'latitude'), longitude: any(named: 'longitude')))
+    when(() => repository.getActiveWithReason(latitude: any(named: 'latitude'), longitude: any(named: 'longitude')))
         .thenThrow(ApiException(statusCode: 500, message: 'Something went wrong'));
 
     await expectLater(

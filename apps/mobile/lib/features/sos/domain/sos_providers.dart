@@ -36,9 +36,11 @@ final oneShotLocationProvider = Provider<Future<({double latitude, double longit
   (ref) => captureOneShotLocation,
 );
 
-final activeSosAlertsProvider = FutureProvider.autoDispose<List<SOSAlert>>((ref) {
+final activeSosAlertsProvider = FutureProvider.autoDispose<SosActiveAlerts>((ref) {
   final location = ref.watch(sosActiveAlertsLocationProvider);
-  return ref.watch(sosRepositoryProvider).getActive(latitude: location?.latitude, longitude: location?.longitude);
+  return ref
+      .watch(sosRepositoryProvider)
+      .getActiveWithReason(latitude: location?.latitude, longitude: location?.longitude);
 });
 
 /// This rider's own currently-open alert(s), for a "your active SOS alert" Home banner —

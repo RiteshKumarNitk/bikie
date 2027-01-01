@@ -2,6 +2,7 @@ import type { SOSAlertCreateInput, SOSAlertDTO } from "@bikie/types";
 import type { CommunicationsPorts } from "../../communications/ports";
 import type { SOSRecipient } from "../domain/dispatch-message";
 import type { RawSOSAlertDTO } from "../domain/pii-redaction";
+import type { SosViewerFix } from "../domain/sos-visibility";
 
 export type { RawSOSAlertDTO };
 
@@ -74,6 +75,9 @@ export interface SosAlertRepositoryPort {
   ): Promise<void>;
   /** De-dup source for radius-expansion notifications. */
   findNotifiedUserIdsForAlert(alertId: string): Promise<Set<string>>;
+  /** ADR-123 — which of `alertIds` this user was paged for (in-app notification or a dispatch
+   * timeline entry). Backs the read-side visibility rule: a paged viewer keeps access. */
+  findAlertIdsNotifiedToUser(userId: string, alertIds: string[]): Promise<Set<string>>;
   /** ADR-044 — open (unassigned, ACTIVE) alerts within a radius, for a partner's own "Nearby
    * Requests" list. Distinct from `getActiveAlerts(location)`: that one intentionally still
    * shows already-assigned alerts to riders/admins browsing; a partner shouldn't see a request
@@ -270,6 +274,9 @@ export interface RiderLocationRepositoryPort {
    * dispatch candidate. */
   setReceiveSosAlerts(userId: string, enabled: boolean): Promise<void>;
   getReceiveSosAlerts(userId: string): Promise<boolean>;
+  /** ADR-123 — the viewer's saved fix and both SOS toggles, for the read-side visibility rule.
+   * `null` when the rider has no rider_location row at all. */
+  getViewerFix(userId: string): Promise<SosViewerFix | null>;
 }
 
 /** Partner-shaped DTO for SOS fan-out — no Prisma types. */

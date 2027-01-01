@@ -1,9 +1,14 @@
 import type { SOSAlertCreateInput, SOSAlertDTO } from "@bikie/types";
 import { isPrivilegedViewer, redactAlertForViewer, type RawSOSAlertDTO } from "../domain/pii-redaction";
+import { haversineDistanceMeters } from "../domain/eta";
 import { deriveSeverity } from "../domain/severity";
+import {
+  evaluateViewerFix,
+  roundDistanceForViewer,
+  sosRadiusStartMeters,
+  type SosViewerInactiveReason,
+} from "../domain/sos-visibility";
 import type { SafetyLocationPorts, SosLocationFilter } from "../ports";
-
-const INITIAL_RADIUS_METERS = 5000;
 
 /** ADR-045 — the caller's identity, used to decide how much of each alert they get to see.
  * Required (not optional) on every read below — redaction must never silently default to
@@ -33,7 +38,45 @@ function isRedAlertHiddenFromServiceProvider(
   );
 }
 
+/** ADR-123 — what `getNearbyAlertsForViewer` returns: the alerts this viewer may see, and, when
+ * they aren't an active rider right now, why (so the client can tell them what to turn on). */
+export type NearbyAlertsForViewer = { alerts: SOSAlertDTO[]; reason: SosViewerInactiveReason | null };
+
 export function createSosApplication(ports: SafetyLocationPorts) {
+  /** ADR-123 — the viewer's own saved fix, optionally refreshed from a fix the client just sent.
+   * The refresh goes through the same `updateLocationIfSharing` write as `PUT /api/rider-location`
+   * (a no-op unless sharing is already on), so a client-sent coordinate is never trusted on its
+   * own: it only counts once it's the viewer's saved location, the same one dispatch pages by. */
+  async function loadViewerFix(userId: string, freshFix?: { latitude: number; longitude: number }) {
+    if (freshFix) {
+      await ports.riderLocation
+        .updateLocationIfSharing(userId, freshFix.latitude, freshFix.longitude)
+        .catch(() => 0);
+    }
+    const saved = await ports.riderLocation.getViewerFix(userId).catch(() => null);
+    return evaluateViewerFix(saved);
+  }
+
+  function withViewerDistance(
+    alert: RawSOSAlertDTO,
+    viewerPoint: { latitude: number; longitude: number } | null,
+  ): RawSOSAlertDTO & { distanceMeters?: number | null } {
+    if (!viewerPoint) return { ...alert, distanceMeters: null };
+    return {
+      ...alert,
+      distanceMeters: haversineDistanceMeters(viewerPoint.latitude, viewerPoint.longitude, alert.latitude, alert.longitude),
+    };
+  }
+
+  /** Redaction for one viewer, plus ADR-123's distance rounding for anyone who isn't privileged
+   * — an exact distance from a few different points would give the exact location back. */
+  function presentForViewer(alert: RawSOSAlertDTO & { distanceMeters?: number | null }, viewer: AlertViewer): SOSAlertDTO {
+    const privileged = isPrivilegedViewer(alert, viewer);
+    const redacted = redactAlertForViewer(alert, privileged);
+    if (privileged || typeof redacted.distanceMeters !== "number") return redacted;
+    return { ...redacted, distanceMeters: roundDistanceForViewer(redacted.distanceMeters) };
+  }
+
   return {
     async createAlert(userId: string, data: SOSAlertCreateInput): Promise<RawSOSAlertDTO> {
       // Best-effort (ADR-038): a failed/timed-out lookup must never block sending the alert —
@@ -45,7 +88,7 @@ export function createSosApplication(ports: SafetyLocationPorts) {
         userId,
         ...data,
         severity: deriveSeverity(data.type),
-        currentRadiusMeters: INITIAL_RADIUS_METERS,
+        currentRadiusMeters: sosRadiusStartMeters(),
         // Set to the real value by escalation.seedEscalation() right after creation — the
         // repository just needs a non-throwing value at insert time.
         nextEscalationAt: null,
@@ -66,6 +109,79 @@ export function createSosApplication(ports: SafetyLocationPorts) {
       return alerts
         .filter((alert) => !isRedAlertHiddenFromServiceProvider(alert, viewer))
         .map((alert) => redactAlertForViewer(alert, isPrivilegedViewer(alert, viewer)));
+    },
+
+    /**
+     * ADR-123 — the nearby-alerts list for a non-admin viewer. An alert is shown only if the
+     * viewer is its reporter or assigned helper, was paged for it (or already offered/declined),
+     * or is an active rider — Be findable on, SOS alerts on, saved fix under 30 minutes old, the
+     * same terms dispatch uses — whose saved fix is inside the alert's *current* radius (the one
+     * escalation has actually widened to), not a fixed 25 km around whatever point the client
+     * sends. Admins keep using `getActiveAlerts(undefined, …)` for the network-wide view.
+     */
+    async getNearbyAlertsForViewer(
+      viewer: AlertViewer,
+      freshFix?: { latitude: number; longitude: number },
+    ): Promise<NearbyAlertsForViewer> {
+      const fix = await loadViewerFix(viewer.userId, freshFix);
+      const viewerPoint = fix.ok ? { latitude: fix.latitude, longitude: fix.longitude } : null;
+
+      const active = (await ports.sosAlerts.getActiveAlerts(undefined)).filter(
+        (alert) => !isRedAlertHiddenFromServiceProvider(alert, viewer),
+      );
+      const withDistance = active.map((alert) => withViewerDistance(alert, viewerPoint));
+
+      const inRadius = (a: (typeof withDistance)[number]) =>
+        typeof a.distanceMeters === "number" && a.distanceMeters <= a.currentRadiusMeters;
+      const isOwnOrAssigned = (a: RawSOSAlertDTO) =>
+        a.userId === viewer.userId || a.assignedHelperId === viewer.userId;
+
+      const needLookup = withDistance.filter((a) => !isOwnOrAssigned(a) && !inRadius(a)).map((a) => a.id);
+      const [notified, responded] = needLookup.length
+        ? await Promise.all([
+            ports.sosAlerts.findAlertIdsNotifiedToUser(viewer.userId, needLookup).catch(() => new Set<string>()),
+            ports.sosOffers.findRespondedAlertIds(viewer.userId, needLookup).catch(() => new Set<string>()),
+          ])
+        : [new Set<string>(), new Set<string>()];
+
+      const visible = withDistance
+        .filter((a) => isOwnOrAssigned(a) || inRadius(a) || notified.has(a.id) || responded.has(a.id))
+        .sort((a, b) => (a.distanceMeters ?? Number.POSITIVE_INFINITY) - (b.distanceMeters ?? Number.POSITIVE_INFINITY));
+
+      return {
+        alerts: visible.map((a) => presentForViewer(a, viewer)),
+        reason: fix.ok ? null : fix.reason,
+      };
+    },
+
+    /**
+     * ADR-123 — alert detail by ID under the same rule as `getNearbyAlertsForViewer`: a Rider who
+     * is not the reporter/assigned helper/admin gets `null` (the route's 404) unless they were
+     * paged for it, already offered/declined, or are an active rider inside its current radius.
+     * Service Providers keep the existing ADR-064 behavior (Red hidden, Amber visible): their own
+     * "Nearby Requests" list and its detail screen run on a live GPS fix that is never saved, so
+     * there is no saved location to check them against here.
+     */
+    async getAlertByIdForViewer(alertId: string, viewer: AlertViewer): Promise<SOSAlertDTO | null> {
+      const alert = await ports.sosAlerts.getAlertById(alertId);
+      if (!alert) return null;
+      if (isRedAlertHiddenFromServiceProvider(alert, viewer)) return null;
+
+      const ownOrAssigned = alert.userId === viewer.userId || alert.assignedHelperId === viewer.userId;
+      if (viewer.isAdmin || ownOrAssigned || viewer.isServiceProvider) return presentForViewer(alert, viewer);
+
+      const [notified, responded] = await Promise.all([
+        ports.sosAlerts.findAlertIdsNotifiedToUser(viewer.userId, [alert.id]).catch(() => new Set<string>()),
+        ports.sosOffers.findRespondedAlertIds(viewer.userId, [alert.id]).catch(() => new Set<string>()),
+      ]);
+      if (notified.has(alert.id) || responded.has(alert.id)) return presentForViewer(alert, viewer);
+
+      if (alert.status !== "ACTIVE") return null;
+      const fix = await loadViewerFix(viewer.userId);
+      if (!fix.ok) return null;
+      const located = withViewerDistance(alert, { latitude: fix.latitude, longitude: fix.longitude });
+      if (typeof located.distanceMeters !== "number" || located.distanceMeters > alert.currentRadiusMeters) return null;
+      return presentForViewer(located, viewer);
     },
 
     /** A rider's own currently-open alerts — for surfacing "your active SOS alert" on Home,
