@@ -554,7 +554,13 @@ missing a setter entirely for Service Provider accounts, now fixed, ADR-083).
 add, edit, delete), **Bike bookings** (`/partner/bookings`: Confirm/Decline → Hand over bike →
 Take back bike; ADR-119 handover/return forms with pickup code, odometer/fuel and one extra
 cost) and **Earnings**
-(`/partner/earnings`, ADR-119). Hidden for every other provider type; the bottom tab bar is unchanged.
+(`/partner/earnings`, ADR-119). Hidden for every other provider type.
+*Bottom menu for rental providers (ADR-123)*: Home, **SOS** (the SOS request list, called
+"Requests" for other providers), Active, **Bookings** (`/partner/bookings`, now a shell tab, with a
+badge counting PENDING requests; refreshed on app resume and when the tab is tapped), Profile.
+Messages moves off the bar to a chat button on Home and Profile → Explore. Every other provider
+type keeps Home, Requests, Active, Messages, Profile. The menu follows `GET /api/partner/profile`'s
+`features`, re-fetched per signed-in account; while it loads, or if it fails, the old menu shows.
 
 **Feature access by service type (ADR-101)**: `partnerFeaturesForType(Partner.type)` in
 `@bikie/services` is the one map — `RENTAL` → `SOS` + `FLEET`, `MECHANIC` → `SOS` +

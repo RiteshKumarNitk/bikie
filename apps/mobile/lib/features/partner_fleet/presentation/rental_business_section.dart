@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../domain/partner_fleet_providers.dart';
 import '../../../core/router/guarded_navigation.dart';
@@ -19,12 +20,19 @@ class RentalBusinessSection extends ConsumerWidget {
     final pendingCount =
         ref.watch(partnerBookingsProvider).valueOrNull?.where((b) => b.status == 'PENDING').length;
 
-    Widget tile({required IconData icon, required String title, required String subtitle, required String route}) {
+    Widget tile({
+      required IconData icon,
+      required String title,
+      required String subtitle,
+      required String route,
+      bool isTab = false,
+    }) {
       return Expanded(
         child: Card(
           child: InkWell(
             borderRadius: BorderRadius.circular(12),
-            onTap: () => context.pushGuarded(route),
+            // Bookings is a bottom tab for rental providers (ADR-123): switch to it.
+            onTap: () => isTab ? context.go(route) : context.pushGuarded(route),
             child: Padding(
               padding: const EdgeInsets.all(14),
               child: Column(
@@ -65,6 +73,7 @@ class RentalBusinessSection extends ConsumerWidget {
                   title: 'Bookings',
                   subtitle: pendingCount == null || pendingCount == 0 ? 'Manage rentals' : '$pendingCount waiting for you',
                   route: '/partner/bookings',
+                  isTab: true,
                 ),
               ],
             ),

@@ -15,7 +15,7 @@ updated, as part of every non-trivial change (see `AGENTS.md`'s future-feature w
   is **not** rebuilt by the deploy workflow — rental reminders, the 2-hour accept timeout and the
   late-return notice start only after `docker compose build cron && docker compose up -d cron` on
   the VPS.
-- Mobile app version: `12.0.13+25` on `master` (`apps/mobile/pubspec.yaml`) — versioning convention:
+- Mobile app version: `12.0.14+26` on `master` (`apps/mobile/pubspec.yaml`) — versioning convention:
   `versionName` increments `12.0.1`, `12.0.2`, `12.0.3`, ... per release, build number (`+N`)
   increments alongside it; never a fixed version string.
 - Web: `apps/web`'s `next build` is green; backend `vitest` was last reported **610/611**
@@ -73,6 +73,10 @@ what had actually shipped — that file's content is now merged into this matrix
 
 (Newest first — see `.docs/CHANGELOG.md` for full detail on each.)
 
+0. Bookings tab for rental Service Providers (ADR-123, 2026-12-31), branch
+   `rental-provider-menu`, merged to `master`; release APK built. Mobile only. Rental providers' bottom
+   menu: Home, SOS, Active, Bookings (badge for waiting requests), Profile; Messages moved to Home
+   and Profile. Widget-tested; **not yet tried on a phone**. Mobile `12.0.14+26`.
 0. Profile, toasts, club picker, Play Store updates, AutoPay in a Custom Tab
    (ADR-121, ADR-122, 2026-12-30), branch `profile-fixes`,
    merged to `master`; release APK built, **not yet tested on a phone or uploaded to Play**. Mobile only, no server change. Profile shows the registered

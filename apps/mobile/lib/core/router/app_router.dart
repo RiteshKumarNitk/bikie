@@ -161,6 +161,8 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(path: '/profile', builder: (context, state) => const ProfileScreen()),
           GoRoute(path: '/partner/requests', builder: (context, state) => const PartnerRequestsScreen()),
           GoRoute(path: '/partner/active', builder: (context, state) => const PartnerActiveScreen()),
+          // ADR-123: inside the shell so it can be the rental providers' Bookings tab.
+          GoRoute(path: '/partner/bookings', builder: (context, state) => const PartnerBookingsScreen()),
           GoRoute(path: '/messages', builder: (context, state) => const ConversationsListScreen()),
           GoRoute(
             path: '/messages/:id',
@@ -222,7 +224,6 @@ final routerProvider = Provider<GoRouter>((ref) {
           bikeName: state.extra is String ? state.extra as String : null,
         ),
       ),
-      GoRoute(path: '/partner/bookings', builder: (context, state) => const PartnerBookingsScreen()),
       // ADR-119
       GoRoute(path: '/partner/earnings', builder: (context, state) => const PartnerEarningsScreen()),
       GoRoute(

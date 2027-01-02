@@ -6461,3 +6461,30 @@ status…" shows straight away and the status refresh relies on the app resuming
 methods appear is still decided by Razorpay and the account's enabled AutoPay methods. Not yet
 tried on a phone.
 
+## ADR-123: Rental Service Providers get a Bookings tab in the bottom menu
+
+**Status.** Accepted, 2026-12-31. Mobile only, branch `rental-provider-menu`, merged to `master`. Extends ADR-044
+(role-based tab sets); not superseded.
+
+**Context.** A Rider's bike booking reached the provider's Bookings screen, but the only ways in
+were a card on Home, a button on My bikes, or a push tap. The bottom menu (ADR-044: Home,
+Requests, Active, Messages, Profile) is built for SOS, and its "Requests" tab is the SOS request
+list, so a rental provider looking for a booking request opened the wrong tab. With instant
+booking on by default, most bookings also skip "New" and land in "Upcoming".
+
+**Decision.** Only for providers whose features include `FLEET` (service type `RENTAL`, ADR-101):
+- Bottom menu: Home, **SOS** (same `/partner/requests` screen, renamed), Active, **Bookings**
+  (`/partner/bookings`, moved inside the ShellRoute), Profile.
+- The Bookings tab shows a badge with the number of PENDING requests, refreshed on app resume
+  and when the tab is tapped.
+- Messages leaves the bar; it stays one tap away via a chat button on Home and Profile → Explore.
+- The Home "Bookings" tile and the My bikes button switch to the tab (`go`) instead of pushing
+  a second copy. Push taps still `go('/')` then `push`, which go_router 15 supports for shell
+  routes.
+Every other provider type keeps the ADR-044 menu unchanged.
+
+**Consequences.** The menu depends on `partnerFeaturesProvider`; while it loads or on error the
+old menu shows, so the bar can change once just after login. `partnerFeaturesProvider` and
+`partnerBookingsProvider` now re-fetch when the signed-in account changes, because the shell
+keeps them alive for the session. A Bookings screen opened from a push shows its own back arrow.
+Widget-tested; not yet tried on a phone.

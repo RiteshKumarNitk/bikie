@@ -34,7 +34,20 @@ class PartnerHomeScreen extends ConsumerWidget {
     final activeAsync = ref.watch(partnerActiveSessionsProvider);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('BIKIE Service Provider', style: TextStyle(fontWeight: FontWeight.bold))),
+      appBar: AppBar(
+        title: const Text('BIKIE Service Provider', style: TextStyle(fontWeight: FontWeight.bold)),
+        actions: [
+          // ADR-123: a rental provider's bottom menu has Bookings instead of Messages, so Messages
+          // is one tap away here (and under Profile → Explore).
+          if (ref.watch(partnerFeaturesProvider).valueOrNull?.fleet ?? false)
+            IconButton(
+              key: const Key('partner-home-messages'),
+              tooltip: 'Messages',
+              icon: const Icon(Icons.chat_outlined),
+              onPressed: () => context.pushGuarded('/messages'),
+            ),
+        ],
+      ),
       body: RefreshIndicator(
         onRefresh: () async {
           ref.invalidate(partnerLocationBootstrapProvider);

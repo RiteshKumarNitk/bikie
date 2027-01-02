@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-31 — Bookings tab for rental Service Providers (ADR-123)
+
+Branch `rental-provider-menu`, committed and fast-forwarded to `master`. Mobile only; no server change, no
+migration.
+
+- **Booking requests were hard to find.** They only appeared through a card on Home, a button on
+  My bikes, or a push tap; the bottom menu's "Requests" tab is the SOS list. Rental providers now
+  get Home, SOS, Active, **Bookings** (badge = requests waiting), Profile. Messages moved to a chat
+  button on Home and Profile → Explore. Other provider types keep their menu.
+- `partnerFeaturesProvider` / `partnerBookingsProvider` re-fetch when the signed-in account
+  changes.
+- Mobile version `12.0.14+26`.
+- Tests: new `app_shell_rental_menu_test.dart` (6); `flutter test` 1282/1282, `flutter analyze` clean. Not yet tried on a phone.
+
 ## 2026-12-30 — Profile fixes, auto-closing toasts, club picker, Google Play in-app updates, UPI back in AutoPay (ADR-121, ADR-122)
 
 Branch `profile-fixes`, committed and fast-forwarded to `master`. Mobile only; no server change, no migration.

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/network/api_exception.dart';
 import '../../../core/router/guarded_navigation.dart';
@@ -27,7 +28,8 @@ class PartnerFleetScreen extends ConsumerWidget {
           IconButton(
             tooltip: 'Bookings',
             icon: const Icon(Icons.event_note_outlined),
-            onPressed: () => context.pushGuarded('/partner/bookings'),
+            // ADR-123: Bookings is a bottom tab now — go to it rather than stacking a copy.
+            onPressed: () => context.go('/partner/bookings'),
           ),
         ],
       ),

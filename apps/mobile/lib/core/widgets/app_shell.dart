@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../features/auth/domain/auth_controller.dart';
 import '../../features/auth/domain/role_provider.dart';
 import '../../features/home/presentation/widgets/rider_findability_banner.dart';
+import '../../features/partner_fleet/domain/partner_fleet_providers.dart';
 import '../../features/partner_dashboard/presentation/widgets/partner_availability_banner.dart';
 import 'be_findable_prompt.dart';
 import 'notification_permission_prompt.dart';
@@ -21,7 +22,16 @@ int indexForTab(List<String> tabs, String location) {
   return index == -1 ? 0 : index;
 }
 
-class AppShell extends ConsumerWidget {
+/// Which tab set the bottom menu uses. A rental Service Provider (feature FLEET) gets a Bookings
+/// tab; every other Service Provider keeps the ADR-044 set unchanged.
+enum ShellTabSet { rider, partner, rentalPartner }
+
+ShellTabSet shellTabSetFor({required bool isPartner, required bool hasFleet}) {
+  if (!isPartner) return ShellTabSet.rider;
+  return hasFleet ? ShellTabSet.rentalPartner : ShellTabSet.partner;
+}
+
+class AppShell extends ConsumerStatefulWidget {
   const AppShell({super.key, required this.child});
 
   final Widget child;
@@ -30,6 +40,15 @@ class AppShell extends ConsumerWidget {
   // ADR-044: Home/Requests/Active/Messages/Profile — a partner has no rides/bikes/bookings of
   // their own, so those renter tabs are replaced rather than appended to.
   static const partnerTabs = ['/', '/partner/requests', '/partner/active', '/messages', '/profile'];
+  // ADR-123: a rental provider's bike bookings get their own tab, and "Requests" is called "SOS"
+  // so it isn't mistaken for booking requests. Messages moves to Profile → Explore (and Home).
+  static const rentalPartnerTabs = ['/', '/partner/requests', '/partner/active', '/partner/bookings', '/profile'];
+
+  static List<String> tabsFor(ShellTabSet set) => switch (set) {
+        ShellTabSet.rider => riderTabs,
+        ShellTabSet.partner => partnerTabs,
+        ShellTabSet.rentalPartner => rentalPartnerTabs,
+      };
 
   static const _riderDestinations = [
     NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'),
@@ -47,12 +66,69 @@ class AppShell extends ConsumerWidget {
     NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'Profile'),
   ];
 
+  static List<NavigationDestination> _rentalPartnerDestinations(int pendingBookings) => [
+        const NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'),
+        const NavigationDestination(icon: Icon(Icons.sos_outlined), selectedIcon: Icon(Icons.sos), label: 'SOS'),
+        const NavigationDestination(
+          icon: Icon(Icons.support_outlined),
+          selectedIcon: Icon(Icons.support),
+          label: 'Active',
+        ),
+        NavigationDestination(
+          key: const Key('nav-partner-bookings'),
+          icon: Badge(
+            isLabelVisible: pendingBookings > 0,
+            label: Text(pendingBookings > 99 ? '99+' : '$pendingBookings'),
+            child: const Icon(Icons.event_note_outlined),
+          ),
+          selectedIcon: Badge(
+            isLabelVisible: pendingBookings > 0,
+            label: Text(pendingBookings > 99 ? '99+' : '$pendingBookings'),
+            child: const Icon(Icons.event_note),
+          ),
+          label: 'Bookings',
+        ),
+        const NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'Profile'),
+      ];
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends ConsumerState<AppShell> {
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    // A booking request may arrive while BIKIE is in the background: refresh the badge on return.
+    _lifecycle = AppLifecycleListener(onResume: () {
+      if (_tabSet == ShellTabSet.rentalPartner) ref.invalidate(partnerBookingsProvider);
+    });
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  ShellTabSet _tabSet = ShellTabSet.rider;
+
+  @override
+  Widget build(BuildContext context) {
+    final child = widget.child;
     final accountType = ref.watch(authControllerProvider.select((s) => s.user?.accountType));
     final isPartner = isServiceProviderAccountType(accountType);
-    final tabs = isPartner ? partnerTabs : riderTabs;
-    final destinations = isPartner ? _partnerDestinations : _riderDestinations;
+    final hasFleet = isPartner && (ref.watch(partnerFeaturesProvider).valueOrNull?.fleet ?? false);
+    final tabSet = shellTabSetFor(isPartner: isPartner, hasFleet: hasFleet);
+    _tabSet = tabSet;
+    final tabs = AppShell.tabsFor(tabSet);
+    final destinations = switch (tabSet) {
+      ShellTabSet.rider => AppShell._riderDestinations,
+      ShellTabSet.partner => AppShell._partnerDestinations,
+      ShellTabSet.rentalPartner => AppShell._rentalPartnerDestinations(ref.watch(pendingPartnerBookingsCountProvider)),
+    };
 
     final location = GoRouterState.of(context).matchedLocation;
     final currentIndex = indexForTab(tabs, location);
@@ -83,7 +159,11 @@ class AppShell extends ConsumerWidget {
               ),
               bottomNavigationBar: NavigationBar(
                 selectedIndex: currentIndex,
-                onDestinationSelected: (index) => context.go(tabs[index]),
+                onDestinationSelected: (index) {
+                  // Opening Bookings always shows fresh requests.
+                  if (tabs[index] == '/partner/bookings') ref.invalidate(partnerBookingsProvider);
+                  context.go(tabs[index]);
+                },
                 destinations: destinations,
               ),
             ),
