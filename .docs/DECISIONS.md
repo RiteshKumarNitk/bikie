@@ -6256,7 +6256,7 @@ app blocked the bike forever. `POST /api/bookings` accepted past dates and an ow
 
 ## ADR-119: Rental Phase 3 — pickup code, handover and return (odometer, fuel, one extra cost), final bill, provider earnings, admin booking detail
 
-<!-- ADR-118 is reserved for the UAT environment draft on branch `uat-setup` (paused, not committed). -->
+<!-- ADR-118 is unused: it was reserved for a UAT-environment draft (branch `uat-setup`, never committed) that the owner dropped on 2027-01-02. The number is left empty rather than reused. -->
 
 **Status.** Accepted, 2026-12-29 (owner approved Phase 3 and its eight defaults). Revised the same
 day, before anything was committed: the owner asked to keep it small — no photos (server storage)
